@@ -513,6 +513,12 @@ const buildReceiptEmailHtml = (application, transaction = null, user = null, the
 ${feeRowsHtml.join('')}
 <tr><td style="padding:14px 0 6px;border-top:1px solid ${borderCol}"><div style="font-size:11px;letter-spacing:2px;color:${t.muted}">TOTAL PAID &middot; ${d.paymentMethod.toUpperCase()} &middot; ${d.paidDate.toUpperCase()}</div></td>
 <td align="right" style="padding:10px 0 6px;border-top:1px solid ${borderCol};font-size:34px;font-weight:700;color:${accentDark}">${formatInrHtml(d.totalAmount)}</td></tr>
+<tr><td colspan="2" style="padding:10px 0 4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${pillBg};border:1px solid ${borderCol};border-radius:12px"><tr><td style="padding:12px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:12px">
+<tr><td style="padding:3px 0;color:${t.muted}">Payment Status</td><td align="right" style="padding:3px 0;font-weight:700;color:${t.accent}">&#10003; Payment Successful</td></tr>
+<tr><td style="padding:3px 0;color:${t.muted}">Transaction ID</td><td align="right" style="padding:3px 0;font-weight:600;font-family:'Courier New',monospace;color:${t.ink}">${d.txnId}</td></tr>
+<tr><td style="padding:3px 0;color:${t.muted}">Receipt No</td><td align="right" style="padding:3px 0;font-weight:600;color:${t.ink}">${d.receiptNo}</td></tr>
+<tr><td style="padding:3px 0;color:${t.muted}">Paid Via &amp; Date</td><td align="right" style="padding:3px 0;font-weight:600;color:${t.ink}">${d.paymentMethod} &middot; ${d.paidDate}</td></tr>
+</table></td></tr></table></td></tr>
 </table></td></tr>
 
 <tr><td align="center" style="background:${cardBg};padding:14px 32px 6px"><table role="presentation" cellpadding="0" cellspacing="0" height="44"><tr>${barcodeCells}</tr></table>
