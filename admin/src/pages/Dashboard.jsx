@@ -12319,6 +12319,17 @@ const Dashboard = () => {
                           buttonText: "#FFFFFF",
                           isBuiltIn: true,
                         },
+                        {
+                          preset: "terracotta-peach",
+                          name: "Terracotta Peach",
+                          bg: "#FFEBD2",
+                          surfaceBg: "#E9D0BA",
+                          ink: "#48220D",
+                          muted: "#8C6F5B",
+                          accent: "#D56648",
+                          buttonText: "#FFFFFF",
+                          isBuiltIn: true,
+                        },
                         ...(Array.isArray(settingsForm.frontendThemePresets)
                           ? settingsForm.frontendThemePresets.map((p) => ({ ...p, isBuiltIn: false }))
                           : []),

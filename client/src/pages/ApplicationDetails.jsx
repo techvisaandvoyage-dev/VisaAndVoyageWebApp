@@ -31,7 +31,14 @@ import {
   ScrollText,
   HeartHandshake,
   MessageSquare,
+  Link2,
+  Clipboard,
+  Eye,
+  Trash2,
+  PlusCircle,
+  RefreshCw,
 } from "lucide-react";
+import "./applicationDetailsSplit.css";
 import Navbar from "../components/layout/Navbar";
 import Footer from "../components/layout/Footer";
 import PassportUploadRow from "../components/application/PassportUploadRow";
@@ -60,6 +67,7 @@ import SharedGoogleDriveLinkSection from "../components/application/SharedGoogle
 import FilePreviewModal from "../components/ui/FilePreviewModal";
 import { getFileUrl } from "../utils/fileUrl";
 import CountryFlagBadge from "../components/ui/CountryFlagBadge";
+import AtlasLoader from "../components/ui/AtlasLoader";
 import { saveTravelDraft } from "../utils/travelDraftStorage";
 
 const MAX_DOCUMENT_SIZE_BYTES = FINAL_UPLOAD_TARGET_BYTES;
@@ -357,6 +365,11 @@ const ApplicationDetails = () => {
   const [razorpayReady, setRazorpayReady] = useState(false);
   const [razorpayMessage, setRazorpayMessage] = useState("");
   const [documentPreview, setDocumentPreview] = useState(null);
+  const [addingTraveler, setAddingTraveler] = useState(false);
+  const [newTravelerName, setNewTravelerName] = useState("");
+  const [savingNewTraveler, setSavingNewTraveler] = useState(false);
+  const [removingTravelerNo, setRemovingTravelerNo] = useState(null);
+  const [downloadingReceipt, setDownloadingReceipt] = useState(false);
   const autoUploadTimersRef = useRef({});
   const bookingRef = useRef(null);
   const docFieldsRef = useRef([]);
@@ -444,7 +457,31 @@ const ApplicationDetails = () => {
       setRazorpayMessage(result.ok ? "" : result.message || "Razorpay unavailable.");
     };
     check();
-    return () => {
+    const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return () => {
       mounted = false;
     };
   }, []);
@@ -471,7 +508,31 @@ const ApplicationDetails = () => {
     };
 
     loadTerms();
-    return () => {
+    const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return () => {
       cancelled = true;
     };
   }, [termsModalOpen, termsPage]);
@@ -1010,19 +1071,63 @@ const ApplicationDetails = () => {
         block: "start",
       });
     }, 150);
-    return () => window.clearTimeout(timer);
+    const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return () => window.clearTimeout(timer);
   }, [loading, booking, hashExpandedTravelerNo]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-cyan animate-spin" />
-      </div>
-    );
+    return <AtlasLoader />;
   }
 
   if (!booking) {
-    return (
+    const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return (
       <div className="min-h-screen bg-background flex flex-col">
         <Navbar />
         <div className="flex-1 flex flex-col items-center justify-center p-4 text-center">
@@ -1249,7 +1354,31 @@ const ApplicationDetails = () => {
             if (field.key === "otherDocument") {
               return file.name || "Additional document";
             } else {
-              return (field.label || "").replace(" Upload", "");
+              const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return (field.label || "").replace(" Upload", "");
             }
           });
 
@@ -1300,6 +1429,7 @@ const ApplicationDetails = () => {
     const appId = booking?._id || booking?.id;
     if (!appId) return;
     setUploadingState(`traveler-upload-${travelerNo}`, true);
+    setUploadingState(`traveler-doc-${travelerNo}-${docKey}`, true);
     try {
       const { data } = await api.put(`/users/applications/${appId}`, {
         travelerUpdate: {
@@ -1331,6 +1461,7 @@ const ApplicationDetails = () => {
       showToast("Could not remove document.", "error");
     } finally {
       setUploadingState(`traveler-upload-${travelerNo}`, false);
+      setUploadingState(`traveler-doc-${travelerNo}-${docKey}`, false);
     }
   };
 
@@ -1345,6 +1476,7 @@ const ApplicationDetails = () => {
     const gdriveFurtherInfoLink = getSavedTravelerGdriveFurtherInfoLink(travelerNo);
 
     setUploadingState(`traveler-upload-${travelerNo}`, true);
+    setUploadingState(`traveler-doc-${travelerNo}-${docKey}`, true);
     try {
       const { data } = await api.put(`/users/applications/${appId}`, {
         travelerUpdate: {
@@ -1365,6 +1497,7 @@ const ApplicationDetails = () => {
       showToast(err.response?.data?.message || "Could not delete additional document.", "error");
     } finally {
       setUploadingState(`traveler-upload-${travelerNo}`, false);
+      setUploadingState(`traveler-doc-${travelerNo}-${docKey}`, false);
     }
   };
 
@@ -1760,1239 +1893,1241 @@ const ApplicationDetails = () => {
       (canUploadDocuments && uploadSettings.enableGDriveUpload) ||
       (canUploadDocuments && uploadSettings.enableFileUpload));
 
-  return (
-    <div className="min-h-screen bg-background flex flex-col pb-20">
-      <style>{`
-        @keyframes popIn {
-          0% { transform: scale(0.96); opacity: 0; }
-          70% { transform: scale(1.02); }
-          100% { transform: scale(1); opacity: 1; }
-        }
-        @keyframes checkPop {
-          0% { transform: scale(0) rotate(-45deg); opacity: 0; }
-          70% { transform: scale(1.3) rotate(15deg); }
-          100% { transform: scale(1) rotate(0); opacity: 1; }
-        }
-        .animate-pop-in {
-          animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-        }
-        .animate-check-pop {
-          animation: checkPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-        }
-      `}</style>
-      <Navbar />
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
+  const savedDriveLink = String(getSharedDriveLink() || "").trim();
+  const driveLinkSaved = Boolean(savedDriveLink);
+  const uploadedPassportCount = travelers.filter((traveler) => {
+    const tNo = traveler.travelerNo;
+    const tNoStr = String(tNo);
+    const savedDocuments = getSavedTravelerDocuments(tNo);
+    const passportInputKey = `${tNoStr}-passport`;
+    const selectedPassport = selectedDocs[passportInputKey];
+    return !selectedPassport && hasEffectiveTravelerDocument(tNo, "passport", savedDocuments);
+  }).length;
+  const isPaymentDone = booking.paymentStatus === "completed";
+  const isDocsDone = allTravelersComplete || (uploadedPassportCount === travelerCount && (!uploadSettings.enableGDriveUpload || driveLinkSaved));
+  const isApprovedOrVisaReady = booking.status === "approved" || Boolean(booking.visaFilePath);
+  const progressStepsDone = [true, isPaymentDone, isDocsDone, isApprovedOrVisaReady, Boolean(booking.visaFilePath)];
+  const activeProgressIndex = progressStepsDone.indexOf(false);
+  const statusChipClass =
+    booking.status === "approved"
+      ? "c-ok"
+      : booking.status === "rejected"
+        ? "c-err"
+        : isPaymentDone
+          ? "c-rev"
+          : "c-pay";
+  const statusChipLabel =
+    booking.status === "approved"
+      ? "Approved"
+      : booking.status === "rejected"
+        ? "Rejected"
+        : detailsHeaderStatus === "pending_payment"
+          ? "Pending Payment"
+          : detailsHeaderStatus === "under_review" || isPaymentDone
+            ? "Under Review"
+            : "Pending Upload Doc";
+  const requiredDriveDocs = visibleRequiredDocFields.filter((field) => field.key !== "passport");
+  const optionalDriveDocs = visibleOtherDocFields;
 
-        {/* Back */}
-        <button
-          onClick={handleBack}
-          type="button"
-          aria-label="Back"
-          title="Back"
-          className="group inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-border bg-surface text-text-muted shadow-sm transition-all duration-200 hover:-translate-x-0.5 hover:border-cyan/40 hover:bg-cyan/5 hover:text-cyan"
-        >
-          <ArrowLeft size={18} className="transition-transform duration-200 group-hover:-translate-x-0.5" />
+  const handleAddTraveler = async (e) => {
+    e?.preventDefault?.();
+    const cleanName = String(newTravelerName || "").trim();
+    if (!cleanName) {
+      showToast("Please enter the traveler's full name.", "error");
+      return;
+    }
+    const appId = booking?._id || booking?.id;
+    if (!appId) return;
+    setSavingNewTraveler(true);
+    try {
+      const { data } = await api.put(`/users/applications/${appId}`, {
+        addTraveler: { travelerName: cleanName },
+      });
+      if (data?.success && data.application) {
+        setLiveBooking(data.application);
+        updateBookingDetails(appId, data.application);
+        await fetchUserApplications();
+        setNewTravelerName("");
+        setAddingTraveler(false);
+        showToast(
+          `Traveler "${cleanName}" added! Updated total: ₹${Number(data.application.totalAmount ?? data.application.fee ?? 0).toLocaleString("en-IN")}`,
+          "success"
+        );
+      } else {
+        showToast(data?.message || "Could not add traveler.", "error");
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not add traveler.", "error");
+    } finally {
+      setSavingNewTraveler(false);
+    }
+  };
+
+  const handleRemoveTraveler = async (targetNo, targetName) => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || travelerCount <= 1 || isPaymentDone) return;
+    setRemovingTravelerNo(targetNo);
+    try {
+      const { data } = await api.put(`/users/applications/${appId}`, {
+        removeTravelerNo: targetNo,
+      });
+      if (data?.success && data.application) {
+        setLiveBooking(data.application);
+        updateBookingDetails(appId, data.application);
+        setSelectedDocs({});
+        setUnlockedDocs({});
+        setDocErrors({});
+        setUploadedDocSuccesses(buildSuccessMapFromApplication(data.application));
+        await fetchUserApplications();
+        showToast(
+          `Removed ${targetName || `Traveler ${targetNo}`}. Updated total: ₹${Number(data.application.totalAmount ?? data.application.fee ?? 0).toLocaleString("en-IN")}`,
+          "success"
+        );
+      } else {
+        showToast(data?.message || "Could not remove traveler.", "error");
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not remove traveler.", "error");
+    } finally {
+      setRemovingTravelerNo(null);
+    }
+  };
+
+  const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return (
+    <div className="ad-page">
+      <Navbar />
+      <main className="ad-main">
+        <button onClick={handleBack} type="button" className="ad-back">
+          <ArrowLeft size={16} />
+          Back to applications
         </button>
 
-        {/* Header */}
-        <div className="rounded-3xl border border-border bg-surface p-6 sm:p-8">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan">
-                <CountryFlagBadge countryName={booking.countryName} flagEmoji={booking.flagEmoji} sizeClass="h-5 w-5" className="text-lg" />
-                <span>{booking.countryName}</span>
+        <div className="ad-sp">
+          {/* Left Sticky Accent Panel */}
+          <aside className="ad-card ad-gpn">
+            <div className="flex items-center gap-3.5">
+              <div className="ad-flg">
+                <CountryFlagBadge
+                  countryName={booking.countryName}
+                  flagEmoji={booking.flagEmoji}
+                  sizeClass="h-9 w-9"
+                  className="text-2xl"
+                />
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-text-primary">Application Details</h2>
-              <p className="text-sm text-text-secondary mt-2 max-w-2xl">
-                Review your full application, payment summary, and traveler-specific document status in one place.
-              </p>
+              <div className="min-w-0">
+                <div className="ad-gpn-eyebrow">Application Details</div>
+                <h2 className="ad-gpn-title">{booking.countryName}</h2>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {detailsHeaderStatus ? <StatusBadge status={detailsHeaderStatus} /> : null}
-              {/* Payment status intentionally shown only in the Payment Summary card below. */}
-            </div>
-          </div>
-        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <Card className="lg:col-span-2">
-            <div className="flex items-center gap-2 mb-5">
-              <Plane size={18} className="text-cyan" />
-              <h3 className="text-lg font-semibold text-text-primary">Application Summary</h3>
+            <div className="my-2.5">
+              <span className={`ad-chip ${statusChipClass}`}>{statusChipLabel}</span>
             </div>
-            <div className="grid grid-cols-2 xl:grid-cols-3 gap-4">
-              <div className="rounded-xl bg-white p-4">
-                <p className="text-xs text-text-muted mb-1">Destination</p>
-                <p className="text-sm font-semibold text-text-primary">{booking.countryName}</p>
-              </div>
-              <div className="rounded-xl bg-white p-4">
-                <p className="text-xs text-text-muted mb-1">Visa Type</p>
-                <p className="text-sm font-semibold text-text-primary">{booking.visaType || "N/A"}</p>
-              </div>
-              <div className="rounded-xl bg-white p-4">
-                <p className="text-xs text-text-muted mb-1">Application ID</p>
-                <p className="text-sm font-semibold text-text-primary break-all">{booking.applicationId || booking._id || booking.id}</p>
-              </div>
-              <div className="rounded-xl bg-white p-4">
-                <p className="text-xs text-text-muted mb-1">Applied On</p>
-                <p className="text-sm font-semibold text-text-primary">{formatOrdinalDate(booking.createdAt)}</p>
-              </div>
-              <div className="rounded-xl bg-white p-4">
-                <p className="text-xs text-text-muted mb-1">Travel Date</p>
-                <p className="text-sm font-semibold text-text-primary">{booking.travelDate ? formatOrdinalDate(booking.travelDate) : "N/A"}</p>
-              </div>
-              <div className="rounded-xl bg-white p-4">
-                <p className="text-xs text-text-muted mb-1">Return Date</p>
-                <p className="text-sm font-semibold text-text-primary">{booking.returnDate ? formatOrdinalDate(booking.returnDate) : "Not specified"}</p>
-              </div>
-            </div>
-          </Card>
 
-          <Card>
-            <div className="flex items-center gap-2 mb-5">
-              <Wallet size={18} className="text-cyan" />
-              <h3 className="text-lg font-semibold text-text-primary">Payment Summary</h3>
-            </div>
-            <div className="space-y-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-text-muted">Payment Status</span>
-                <StatusBadge status={booking.paymentStatus || "pending_payment"} size="sm" />
+            <div className="ad-rows">
+              <div>
+                <span>Destination</span>
+                <b>{booking.countryName}</b>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-text-muted">Amount</span>
-                <div className="group relative inline-flex flex-col items-end">
-                  <span className="font-semibold text-text-primary cursor-default">{"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}</span>
-                  <div className="pointer-events-none invisible absolute right-0 top-full z-30 mt-2 w-64 translate-y-1 rounded-2xl border border-cyan/20 bg-surface px-3 py-3 text-left opacity-0 shadow-[0_18px_40px_-20px_rgba(0,212,255,0.28)] transition duration-200 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100">
-                    <div className="space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-3 text-text-secondary">
-                        <span>
-                          Government Fee
-                          {Number(booking.travellerCount || 1) > 1 ? ` x${Number(booking.travellerCount || 1)}` : ""}
-                        </span>
-                        <span className="font-semibold text-text-primary">
-                          {"\u20B9"}{Number(booking.governmentFeeTotal || 0).toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 text-text-secondary">
-                        <span>
-                          Our Service Fee
-                          {Number(booking.travellerCount || 1) > 1 ? ` x${Number(booking.travellerCount || 1)}` : ""}
-                        </span>
-                        <span className="font-semibold text-text-primary">
-                          {"\u20B9"}{Number(booking.serviceFeeTotal || 0).toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 text-text-secondary">
-                        <span>GST</span>
-                        <span className="font-semibold text-text-primary">
-                          {"\u20B9"}{Number(booking.gstAmount || 0).toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                      <div className="border-t border-border pt-2">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="font-semibold text-text-primary">Total Amount</span>
-                          <span className="font-bold text-cyan">
-                            {"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}
-                          </span>
-                        </div>
-                      </div>
+              <div>
+                <span>Visa Type</span>
+                <b>{booking.visaType || "N/A"}</b>
+              </div>
+              <div>
+                <span>Application ID</span>
+                <b>{booking.applicationId || booking._id || booking.id}</b>
+              </div>
+              <div>
+                <span>Applied On</span>
+                <b>{formatOrdinalDate(booking.createdAt)}</b>
+              </div>
+              <div>
+                <span>Travel Date</span>
+                <b>{booking.travelDate ? formatOrdinalDate(booking.travelDate) : "N/A"}</b>
+              </div>
+              <div>
+                <span>Return Date</span>
+                <b>{booking.returnDate ? formatOrdinalDate(booking.returnDate) : "Not specified"}</b>
+              </div>
+              {isPaymentDone && (
+                <>
+                  <div>
+                    <span>Payment Status</span>
+                    <b>Completed</b>
+                  </div>
+                  <div>
+                    <span>Transaction ID</span>
+                    <b className="font-mono text-xs">{booking.transactionId || "N/A"}</b>
+                  </div>
+                  <div>
+                    <span>Payment Method</span>
+                    <b>{booking.paymentMethod || "Razorpay"}</b>
+                  </div>
+                </>
+              )}
+              <div>
+                <span>Travellers</span>
+                <b>{travelerCount}</b>
+              </div>
+            </div>
+
+            <div className="mt-3.5">
+              <div className="group relative inline-block">
+                <div className="text-xs opacity-80">
+                  {isPaymentDone ? "Amount paid" : "Amount due"}
+                </div>
+                <div className="ad-big cursor-default">
+                  {"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}
+                </div>
+                <div className="pointer-events-none invisible absolute left-0 top-full z-30 mt-1 w-64 rounded-2xl border border-black/10 bg-[var(--bg,#ecdfc7)] px-3.5 py-3 text-left text-[var(--ink,#2b2a1e)] opacity-0 shadow-xl transition duration-200 group-hover:visible group-hover:opacity-100">
+                  <div className="space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-3 opacity-80">
+                      <span>
+                        Government Fee
+                        {travelerCount > 1 ? ` x${travelerCount}` : ""}
+                      </span>
+                      <span className="font-semibold">
+                        {"\u20B9"}{Number(booking.governmentFeeTotal || 0).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 opacity-80">
+                      <span>
+                        Our Service Fee
+                        {travelerCount > 1 ? ` x${travelerCount}` : ""}
+                      </span>
+                      <span className="font-semibold">
+                        {"\u20B9"}{Number(booking.serviceFeeTotal || 0).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 opacity-80">
+                      <span>GST</span>
+                      <span className="font-semibold">
+                        {"\u20B9"}{Number(booking.gstAmount || 0).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <div className="border-t border-black/15 pt-2 flex items-center justify-between gap-3 font-bold">
+                      <span>Total Amount</span>
+                      <span>{"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}</span>
                     </div>
                   </div>
                 </div>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-text-muted">Transaction ID</span>
-                <span className="font-medium text-text-primary text-right break-all">{booking.transactionId || "N/A"}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-text-muted">Payment Method</span>
-                <span className="font-medium text-text-primary">{booking.paymentMethod || "Razorpay"}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-text-muted">Travellers</span>
-                <span className="font-medium text-text-primary">{travelerCount}</span>
-              </div>
-            </div>
-          </Card>
-        </div>
 
-        <Card>
-          <div className="flex items-center gap-2 mb-5">
-            <Users size={18} className="text-cyan" />
-            <h3 className="text-lg font-semibold text-text-primary">Traveler Details</h3>
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {travelers.map((traveler) => {
-              const travelerNo = traveler.travelerNo;
-              const travelerNoStr = String(travelerNo);
-              const savedDocuments = getSavedTravelerDocuments(travelerNo);
-              const passportInputKey = `${travelerNoStr}-passport`;
-              const savedPassportUrl = unlockedDocs[passportInputKey]
-                ? ""
-                : (getStoredDocumentValue(savedDocuments, "passport") || traveler.passportUrl || traveler.passportFile);
-              const localSuccess = uploadedDocSuccesses[passportInputKey];
-              const selectedFile = selectedDocs[passportInputKey];
-              const isPassportUploading =
-                isUploadingState(`traveler-upload-${travelerNo}`)
-                || isUploadingState(`traveler-auto-${travelerNo}`)
-                || isUploadingState(`traveler-prepare-${travelerNoStr}-passport`);
-              const isPassportOptimizing = isOptimizingState(`traveler-prepare-${travelerNoStr}-passport`);
-              const passportError = docErrors[passportInputKey];
-              const hasSuccessfulUpload = !selectedFile
-                && (Boolean(savedPassportUrl) || Boolean(localSuccess));
-
-              const resetPassportUploadState = () => {
-                setUnlockedDocs((prev) => ({ ...prev, [passportInputKey]: true }));
-                setUploadedDocSuccesses((prev) => {
-                  const next = { ...prev };
-                  delete next[passportInputKey];
-                  return next;
-                });
-                setUploadedDocDetails((prev) => { const n = { ...prev }; delete n[passportInputKey]; return n; });
-                try {
-                  const appId = booking?._id || booking?.id;
-                  if (appId) {
-                    const key = getApplicationDocSuccessStorageKey(appId);
-                    if (key) { const raw = localStorage.getItem(key); if (raw) { const p = JSON.parse(raw); delete p[passportInputKey]; localStorage.setItem(key, JSON.stringify(p)); } }
-                    const detailsKey = `application-doc-details:${appId}`;
-                    const raw = localStorage.getItem(detailsKey);
-                    if (raw) { const p = JSON.parse(raw); delete p[passportInputKey]; localStorage.setItem(detailsKey, JSON.stringify(p)); }
-                  }
-                } catch { /* ignore */ }
-              };
-
-              const renderPassportUpload = (disabled = isPassportUploading) => (
-                <PassportUploadRow
-                  inputId={`passport-reupload-${travelerNoStr}`}
-                  label="Passport Upload"
-                  file={selectedFile}
-                  error={passportError}
-                  uploading={isPassportUploading}
-                  optimizing={isPassportOptimizing}
-                  saved={hasSuccessfulUpload}
-                  disabled={disabled}
-                  helperText={
-                    selectedFile
-                      ? selectedFile.name
-                      : "JPG, JPEG, PNG - max 300 KB"
-                  }
-                  fileSizeText={selectedFile ? formatFileSize(selectedFile.size) : ""}
-                  savedText="Passport uploaded"
-                  onChange={(file) => handleDocFieldChange(travelerNo, "passport", file)}
-                  onReupload={canUploadDocuments ? resetPassportUploadState : undefined}
-                  onRemove={() => {
-                    if (selectedFile) handleDocFieldChange(travelerNo, "passport", null);
-                    else if (hasSuccessfulUpload && canUploadDocuments) {
-                      handleRemoveSavedDocument(travelerNo, "passport", passportInputKey);
-                    }
-                  }}
-                  onPreview={(selectedFile || savedPassportUrl) ? () => {
-                    const savedUrl = savedPassportUrl;
-                    if (selectedFile) {
-                      setDocumentPreview({ url: URL.createObjectURL(selectedFile), fileName: selectedFile.name, mimeType: selectedFile.type });
-                    } else if (savedUrl) {
-                      setDocumentPreview({ url: getFileUrl(savedUrl), fileName: "Passport Document", type: "application/pdf" });
-                    }
-                  } : undefined}
-                />
-              );
-              return (
-                <div
-                  key={`summary-traveler-${traveler.travelerNo}`}
-                  id={`document-upload-section-${traveler.travelerNo}`}
-                  className="rounded-2xl border border-border bg-white p-4"
+              {isPaymentDone && (
+                <button
+                  type="button"
+                  onClick={handleDownloadReceipt}
+                  disabled={downloadingReceipt}
+                  className="ad-btn sec wide mb-3"
                 >
-                  <div className="flex items-start justify-between gap-3 mb-3">
-                    <div>
-                      <p className="text-sm font-semibold text-text-primary">Traveler {traveler.travelerNo}</p>
-                      <p className="text-sm text-text-secondary mt-1">{traveler.travelerName}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={traveler.status === "submitted" ? "review" : traveler.status} />
-                      {traveler.isComplete ? (
-                        <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-400">
-                          Complete
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {!canUploadDocuments && (
-                    <>
-                      {renderPassportUpload()}
-
-                    </>
+                  {downloadingReceipt ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Download size={16} />
                   )}
+                  {downloadingReceipt ? "Preparing receipt..." : "Download receipt"}
+                </button>
+              )}
 
-                  <div className="space-y-2 text-sm">
-                    {uploadSettings.enableFileUpload && (
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-text-muted">Other documents</span>
-                        <span className="font-medium text-text-primary">{traveler.uploadedOtherDocumentsCount}</span>
-                      </div>
+              {booking.visaFilePath && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDocumentPreview({
+                      url: getFileUrl(booking.visaFilePath),
+                      fileName: booking.visaFileName || "Visa File",
+                      type: "application/pdf",
+                    })
+                  }
+                  className="ad-btn sec wide mb-3"
+                >
+                  <Download size={16} />
+                  Open Visa File
+                </button>
+              )}
+
+              {!isPaymentDone && (
+                <div className="flex flex-col gap-2.5">
+                  <label className="ad-terms">
+                    <input
+                      type="checkbox"
+                      checked={termsAccepted}
+                      onChange={(e) => setTermsAccepted(e.target.checked)}
+                    />
+                    <span>
+                      I agree to the{" "}
+                      <button type="button" onClick={handleOpenPaymentTerms}>
+                        Terms &amp; Conditions
+                      </button>{" "}
+                      and understand that the amount above covers service charges only.
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    className="ad-btn pri wide"
+                    disabled={summarySyncing || paying || docUploading || !termsAccepted}
+                    onClick={handleProceedToPaymentSummary}
+                  >
+                    {summarySyncing || paying ? (
+                      <Loader2 size={16} className="animate-spin" />
+                    ) : (
+                      <CreditCard size={16} />
                     )}
+                    {summarySyncing || paying ? "Processing..." : "Proceed to Payment"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </aside>
+
+          {/* Right Main Column */}
+          <div>
+            {booking.visaFilePath && (
+              <section className="ad-visa-banner" aria-label="Approved Visa File">
+                <div className="ad-visa-banner-left">
+                  <span className="ad-visa-ic">
+                    <CheckCircle size={22} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="ad-visa-eyebrow">Visa Approved &amp; Received</div>
+                    <div className="ad-visa-title">Your approved visa is ready</div>
+                    <div className="ad-visa-file">
+                      {booking.visaFileName || booking.visaFilePath.split("/").pop()}
+                    </div>
                   </div>
+                </div>
+                <div className="ad-visa-actions">
+                  <button
+                    type="button"
+                    className="ad-btn sec sm"
+                    onClick={() =>
+                      setDocumentPreview({
+                        url: getFileUrl(booking.visaFilePath),
+                        fileName: booking.visaFileName || "Visa File",
+                        type: "application/pdf",
+                      })
+                    }
+                  >
+                    <Eye size={14} />
+                    Preview
+                  </button>
+                  <a
+                    href={getFileUrl(booking.visaFilePath)}
+                    download={booking.visaFileName || "visa.pdf"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ad-btn pri sm"
+                  >
+                    <Download size={14} />
+                    Download Visa
+                  </a>
+                </div>
+              </section>
+            )}
 
-                  {canUploadDocuments && (
-                    <div className="mt-4 space-y-4 border-t border-border pt-4">
-                        <>
-                          {(() => {
-                            const travelerNo = traveler.travelerNo;
-                            const travelerNoStr = String(travelerNo);
-                            const serverComplete = travelerServerComplete(travelerNo);
-                            const submissionLocked = travelerSubmissionLocked(travelerNo);
-                            const isTravelerUploadLoading = isUploadingState(`traveler-upload-${travelerNo}`);
-                            const isAnyFileUploading =
-                              isTravelerUploadLoading
-                              || isUploadingState(`traveler-auto-${travelerNo}`)
-                              || isUploadingState(`traveler-prepare-${travelerNoStr}-passport`);
-                            const isPassportOptimizing = isOptimizingState(`traveler-prepare-${travelerNoStr}-passport`);
-                            const dirty = travelerHasUnsavedChanges(travelerNo);
-                            const headerShowsComplete = serverComplete && !dirty;
-                            const otherList = selectedDocs[`${travelerNoStr}-otherDocuments`] || [];
-                            const hasOtherPending = Array.isArray(otherList) && otherList.length > 0;
-                            const savedDocuments = getSavedTravelerDocuments(travelerNo);
-                            const passportInputKey = `${travelerNoStr}-passport`;
-                            const passportSelectedFile = selectedDocs[passportInputKey];
-                            const passportSavedDocUrl = getEffectiveSavedTravelerDocumentValue(
-                              travelerNo,
-                              "passport",
-                              savedDocuments
-                            ) || traveler.passportUrl || traveler.passportFile;
-                            const passportHasSuccessfulUpload = !passportSelectedFile
-                              && hasEffectiveTravelerDocument(travelerNo, "passport", savedDocuments);
-                            const savedOtherDocuments = getSavedTravelerOtherDocuments(travelerNo);
-                            const totalOtherDocumentsCount = savedOtherDocuments.length + otherList.length;
-                            const submittedRequiredFields = docFields.filter((field) =>
-                              hasEffectiveTravelerDocument(travelerNo, field.key, savedDocuments)
-                            );
-                            const derivedMissingLabels = docFields
-                              .filter((field) => !submittedRequiredFields.some((submitted) => submitted.key === field.key))
-                              .map((field) => (field.label || field.key).replace(" Upload", ""));
-                            const cardShowsComplete = uploadSettings.enableFileUpload
-                              ? derivedMissingLabels.length === 0
-                              : headerShowsComplete;
+            {/* 1. Application Progress */}
+            <section className="ad-card ad-sec">
+              <h2 className="ad-sh">
+                <CheckCircle size={20} />
+                Application progress
+              </h2>
+              <ol className="ad-pg" aria-label="Application progress">
+                {["Applied", "Payment", "Documents", "Review", "Visa"].map((label, idx, arr) => {
+                  const isDone = activeProgressIndex === -1 || idx < activeProgressIndex;
+                  const isNow = idx === activeProgressIndex;
+                  const isBarDone = activeProgressIndex === -1 || idx < activeProgressIndex;
+                  const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
 
-                            return (
-                              <>
-                                <div>
-                                  <h4 className="text-sm font-semibold text-text-primary">Traveler details</h4>
-                                  <p className="text-xs text-text-muted">
-                                    {submissionLocked
-                                      ? "This traveler has already submitted details and documents. Editing is locked."
-                                      : "Enter details for this traveler."}
-                                  </p>
+  return (
+                    <li
+                      key={label}
+                      className={`ad-pg-step ${isDone ? "done" : isNow ? "now" : ""}`}
+                    >
+                      <span className="ad-pg-dot" aria-hidden="true" />
+                      <span className="ad-pg-lbl">{label}</span>
+                      {idx < arr.length - 1 && (
+                        <span
+                          className={`ad-pg-bar ${isBarDone ? "done" : ""}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+
+            {/* 2. Traveler Details */}
+            <section className="ad-card ad-sec" id="trav">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <div>
+                  <h2 className="ad-sh" style={{ margin: 0 }}>
+                    <Users size={20} />
+                    Traveler Details
+                  </h2>
+                  <p className="text-xs opacity-70 mt-0.5 pl-8">
+                    {getFileValidationRules(uploadSettings?.allowedFileFormats).displayLabel} · max 300 KB (auto-compressed)
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`ad-chip ${uploadedPassportCount === travelerCount ? "c-ok" : "c-doc"}`}>
+                    {uploadedPassportCount} of {travelerCount} passports uploaded
+                  </span>
+                  {!isPaymentDone && canUploadDocuments && travelerCount < 20 && !addingTraveler && (
+                    <button
+                      type="button"
+                      className="ad-btn sec sm ad-add-btn"
+                      onClick={() => setAddingTraveler(true)}
+                    >
+                      <PlusCircle size={14} />
+                      Add traveler
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="ad-trwrap">
+                {travelers.map((traveler) => {
+                  const travelerNo = traveler.travelerNo;
+                  const travelerNoStr = String(travelerNo);
+                  const savedDocuments = getSavedTravelerDocuments(travelerNo);
+                  const passportInputKey = `${travelerNoStr}-passport`;
+                  const savedPassportUrl = unlockedDocs[passportInputKey]
+                    ? ""
+                    : (getStoredDocumentValue(savedDocuments, "passport") || traveler.passportUrl || traveler.passportFile);
+                  const localSuccess = uploadedDocSuccesses[passportInputKey];
+                  const selectedFile = selectedDocs[passportInputKey];
+                  const isPassportUploading =
+                    isUploadingState(`traveler-upload-${travelerNo}`) ||
+                    isUploadingState(`traveler-auto-${travelerNo}`) ||
+                    isUploadingState(`traveler-prepare-${travelerNoStr}-passport`);
+                  const isPassportOptimizing = isOptimizingState(`traveler-prepare-${travelerNoStr}-passport`);
+                  const passportError = docErrors[passportInputKey];
+                  const hasSuccessfulUpload = !selectedFile && (Boolean(savedPassportUrl) || Boolean(localSuccess));
+                  const travelerDocsOk = hasSuccessfulUpload && (!uploadSettings.enableGDriveUpload || driveLinkSaved);
+
+                  const resetPassportUploadState = () => {
+                    setUnlockedDocs((prev) => ({ ...prev, [passportInputKey]: true }));
+                    setUploadedDocSuccesses((prev) => {
+                      const next = { ...prev };
+                      delete next[passportInputKey];
+                      return next;
+                    });
+                    setUploadedDocDetails((prev) => {
+                      const n = { ...prev };
+                      delete n[passportInputKey];
+                      return n;
+                    });
+                    try {
+                      const appId = booking?._id || booking?.id;
+                      if (appId) {
+                        const key = getApplicationDocSuccessStorageKey(appId);
+                        if (key) {
+                          const raw = localStorage.getItem(key);
+                          if (raw) {
+                            const p = JSON.parse(raw);
+                            delete p[passportInputKey];
+                            localStorage.setItem(key, JSON.stringify(p));
+                          }
+                        }
+                        const detailsKey = `application-doc-details:${appId}`;
+                        const raw = localStorage.getItem(detailsKey);
+                        if (raw) {
+                          const p = JSON.parse(raw);
+                          delete p[passportInputKey];
+                          localStorage.setItem(detailsKey, JSON.stringify(p));
+                        }
+                      }
+                    } catch {
+                      /* ignore */
+                    }
+                  };
+
+                  const canPreview = Boolean(selectedFile || savedPassportUrl);
+                  const openPassportPreview = () => {
+                    if (selectedFile) {
+                      setDocumentPreview({
+                        url: URL.createObjectURL(selectedFile),
+                        fileName: selectedFile.name,
+                        mimeType: selectedFile.type,
+                      });
+                    } else if (savedPassportUrl) {
+                      setDocumentPreview({
+                        url: getFileUrl(savedPassportUrl),
+                        fileName: "Passport Document",
+                        type: "application/pdf",
+                      });
+                    }
+                  };
+
+                  const showRemoveTraveler = !isPaymentDone && canUploadDocuments && travelerCount > 1;
+                  const isFileMode = Boolean(uploadSettings.enableFileUpload);
+                  const isAccordionOpen = isFileMode && Number(activeExpandedTravelerNo) === Number(travelerNo);
+                  const submittedDocCount = isFileMode
+                    ? docFields.filter((field) => {
+                        const fk = `${travelerNoStr}-${field.key}`;
+                        return !selectedDocs[fk] && hasEffectiveTravelerDocument(travelerNo, field.key, savedDocuments);
+                      }).length
+                    : (hasSuccessfulUpload ? 1 : 0);
+                  const totalDocCount = isFileMode ? docFields.length : 1;
+                  const allTravelerDocsUploaded = submittedDocCount === totalDocCount && totalDocCount > 0;
+
+                  const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return (
+                    <div
+                      key={`summary-traveler-${travelerNo}`}
+                      id={`document-upload-section-${travelerNo}`}
+                    >
+                      <div className={`ad-trow ${showRemoveTraveler ? "has-rm" : ""}`}>
+                        <div className="ad-av">{travelerNo}</div>
+                        <div className="min-w-0">
+                          <b className="ad-tn block">{traveler.travelerName}</b>
+                          {passportError && (
+                            <span className="block text-xs text-red-600 mt-0.5">{passportError}</span>
+                          )}
+                        </div>
+                        <span
+                          className={`ad-chip ${
+                            (isFileMode ? allTravelerDocsUploaded : (travelerDocsOk || hasSuccessfulUpload))
+                              ? "c-ok"
+                              : "c-doc"
+                          } ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
+                          title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
+                          onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
+                        >
+                          {isFileMode
+                            ? allTravelerDocsUploaded
+                              ? "Docs submitted"
+                              : "Pending Upload Doc"
+                            : travelerDocsOk
+                              ? "Docs submitted"
+                              : hasSuccessfulUpload
+                                ? "Passport uploaded"
+                                : "Pending Upload Doc"}
+                        </span>
+                        <div className="ad-trb">
+                          {isFileMode ? (
+                            <button
+                              type="button"
+                              className={`ad-doc-toggle ${isAccordionOpen ? "is-open" : ""} ${allTravelerDocsUploaded ? "is-complete" : ""}`}
+                              aria-expanded={isAccordionOpen}
+                              aria-controls={`ad-trav-panel-${travelerNoStr}`}
+                              onClick={() => setExpandedTravelerNo(isAccordionOpen ? 0 : travelerNo)}
+                            >
+                              {allTravelerDocsUploaded ? <CheckCircle size={14} /> : <Upload size={14} />}
+                              <span>
+                                {isAccordionOpen
+                                  ? `Hide docs (${submittedDocCount}/${totalDocCount})`
+                                  : allTravelerDocsUploaded
+                                    ? `Docs ready (${submittedDocCount}/${totalDocCount})`
+                                    : `Upload docs (${submittedDocCount}/${totalDocCount})`}
+                              </span>
+                              <ChevronDown size={15} className="ad-doc-toggle-chev" />
+                            </button>
+                          ) : (
+                            <>
+                              <input
+                                id={`passport-input-${travelerNoStr}`}
+                                type="file"
+                                accept={getFileValidationRules(uploadSettings?.allowedFileFormats).acceptString}
+                                disabled={isPassportUploading || !canUploadDocuments}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0] || null;
+                                  if (file) handleDocFieldChange(travelerNo, "passport", file);
+                                  e.target.value = "";
+                                }}
+                                className="sr-only"
+                              />
+                              {canUploadDocuments && (isPassportOptimizing || isPassportUploading) ? (
+                                <div className="ad-upload-busy-box">
+                                  <div className="ad-upload-progress">
+                                    <div className="ad-upload-progress-bar" />
+                                  </div>
+                                  <span className="ad-upload-spinner-badge" aria-hidden="true">
+                                    <Loader2 size={14} className="ad-upload-spinner" />
+                                  </span>
+                                  <span className="ad-upload-busy-text">
+                                    {isPassportOptimizing ? "Optimizing file\u2026" : "Uploading document\u2026"}
+                                  </span>
+                                  <span className="ad-upload-busy-pill">
+                                    <span className="ad-upload-busy-dot" />
+                                    {isPassportOptimizing ? "Compressing" : "Saving"}
+                                  </span>
                                 </div>
-
-                                <div>
-                                  <label className="text-xs text-text-muted block mb-1.5">
-                                    Full name (as on passport)
+                              ) : hasSuccessfulUpload && canUploadDocuments ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="ad-btn sec sm"
+                                    disabled={isPassportUploading}
+                                    onClick={() => handleRemoveSavedDocument(travelerNo, "passport", passportInputKey)}
+                                  >
+                                    Remove
+                                  </button>
+                                  <label
+                                    htmlFor={`passport-input-${travelerNoStr}`}
+                                    className="ad-btn sec sm"
+                                    onClick={resetPassportUploadState}
+                                  >
+                                    Re-upload
                                   </label>
-                                  <input
-                                    type="text"
-                                    autoComplete="off"
-                                    value={travelerNames[travelerNoStr] ?? getSavedTravelerName(travelerNo)}
-                                    placeholder="Enter name"
-                                    disabled={true}
-                                    className="w-full bg-white border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary outline-none focus:border-cyan/50 placeholder:text-text-muted disabled:opacity-50 disabled:cursor-not-allowed"
-                                  />
-                                </div>
+                                </>
+                              ) : !hasSuccessfulUpload && canUploadDocuments ? (
+                                <label
+                                  htmlFor={`passport-input-${travelerNoStr}`}
+                                  className="ad-btn pri sm"
+                                >
+                                  <Upload size={14} />
+                                  Upload passport
+                                </label>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                        {showRemoveTraveler && (
+                          <button
+                            type="button"
+                            className="ad-rm-trav"
+                            title={`Remove ${traveler.travelerName || `Traveler ${travelerNo}`}`}
+                            aria-label={`Remove ${traveler.travelerName || `Traveler ${travelerNo}`}`}
+                            disabled={removingTravelerNo === travelerNo}
+                            onClick={() => handleRemoveTraveler(travelerNo, traveler.travelerName)}
+                          >
+                            {removingTravelerNo === travelerNo ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                              <Trash2 size={14} />
+                            )}
+                          </button>
+                        )}
+                      </div>
 
-                                {(uploadSettings.enableFileUpload ? docFields : docFields.filter((f) => f.key === "passport")).map((field) => {
+                      {isFileMode && (
+                        <div
+                          id={`ad-trav-panel-${travelerNoStr}`}
+                          role="region"
+                          aria-hidden={!isAccordionOpen}
+                          className={`ad-acc-collapse ${isAccordionOpen ? "is-open" : ""}`}
+                        >
+                          <div className="ad-acc-collapse-inner">
+                            <div className="ad-acc-body">
+                              <div className="ad-doc-grid">
+                                {docFields.map((field) => {
                                   const inputKey = `${travelerNoStr}-${field.key}`;
-                                  const selectedFile = selectedDocs[inputKey];
-                                  const savedDocUrl = getEffectiveSavedTravelerDocumentValue(travelerNo, field.key, savedDocuments) || traveler[field.key + 'Url'] || traveler[field.key + 'File'];
-                                  const hasSuccessfulUpload = !selectedFile && hasEffectiveTravelerDocument(travelerNo, field.key, savedDocuments);
-                                  const isOptimizing = isOptimizingState(`traveler-prepare-${travelerNoStr}-${field.key}`);
-                                  const displayName = field.label || `${field.key.charAt(0).toUpperCase() + field.key.slice(1)} Upload`;
+                                  const fieldSelectedFile = selectedDocs[inputKey];
+                                  const savedDocUrl =
+                                    getEffectiveSavedTravelerDocumentValue(travelerNo, field.key, savedDocuments) ||
+                                    traveler[field.key + "Url"] ||
+                                    traveler[field.key + "File"];
+                                  const fieldSaved = !fieldSelectedFile && hasEffectiveTravelerDocument(travelerNo, field.key, savedDocuments);
+                                  const fieldOptimizing = isOptimizingState(`traveler-prepare-${travelerNoStr}-${field.key}`);
+                                  const fieldRemoving = isUploadingState(`traveler-doc-${travelerNo}-${field.key}`);
+                                  const fieldUploading =
+                                    (Boolean(fieldSelectedFile) &&
+                                      (isUploadingState(`traveler-upload-${travelerNo}`) ||
+                                        isUploadingState(`traveler-auto-${travelerNo}`))) ||
+                                    isUploadingState(`traveler-prepare-${travelerNoStr}-${field.key}`);
+                                  const fieldBusy = fieldOptimizing || fieldUploading || fieldRemoving;
+                                  const fieldError = docErrors[inputKey];
+                                  const FieldIcon = field.Icon || FileText;
+                                  const fieldLabel = getDocumentDisplayName(field.label || field.key);
 
-                                  return (
-                                    <>
-                                    <PassportUploadRow
-                                      key={field.key}
-                                      inputId={`file-${inputKey}`}
-                                      label={displayName}
-                                      file={selectedFile}
-                                      error={docErrors[inputKey]}
-                                      uploading={isAnyFileUploading}
-                                      optimizing={isOptimizing}
-                                      saved={hasSuccessfulUpload}
-                                      disabled={isTravelerUploadLoading}
-                                      helperText={
-                                        selectedFile
-                                          ? selectedFile.name
-                                          : field.description || "JPG, JPEG, PNG - max 300 KB"
-                                      }
-                                      fileSizeText={selectedFile ? formatFileSize(selectedFile.size) : ""}
-                                      savedText={`${displayName.replace(" Upload", "")} uploaded`}
-                                      onChange={(file) => handleDocFieldChange(travelerNo, field.key, file)}
-                                      onReupload={() => {
-                                        setUnlockedDocs((prev) => ({ ...prev, [inputKey]: true }));
-                                        setUploadedDocSuccesses((prev) => {
-                                          const next = { ...prev };
-                                          delete next[inputKey];
-                                          return next;
-                                        });
-                                          setUploadedDocDetails((prev) => { const n = { ...prev }; delete n[inputKey]; return n; });
-                                          try {
-                                            const appId = booking?._id || booking?.id;
-                                            if (appId) {
-                                              const key = getApplicationDocSuccessStorageKey(appId);
-                                              if (key) { const raw = localStorage.getItem(key); if (raw) { const p = JSON.parse(raw); delete p[inputKey]; localStorage.setItem(key, JSON.stringify(p)); } }
-                                              const detailsKey = `application-doc-details:${appId}`;
-                                              const raw = localStorage.getItem(detailsKey);
-                                              if (raw) { const p = JSON.parse(raw); delete p[inputKey]; localStorage.setItem(detailsKey, JSON.stringify(p)); }
-                                            }
-                                          } catch { /* ignore */ }
-                                        }}
-                                        onRemove={() => {
-                                          if (selectedFile) {
-                                            handleDocFieldChange(travelerNo, field.key, null);
-                                          } else if (hasSuccessfulUpload) {
-                                            handleRemoveSavedDocument(travelerNo, field.key, inputKey);
-                                          }
-                                        }}
-                                      onPreview={(selectedFile || savedDocUrl) ? () => {
-                                        if (selectedFile) {
-                                          setDocumentPreview({ url: URL.createObjectURL(selectedFile), fileName: selectedFile.name, mimeType: selectedFile.type });
-                                        } else if (savedDocUrl) {
-                                          setDocumentPreview({ url: getFileUrl(savedDocUrl), fileName: `${displayName} Document`, type: "application/pdf" });
-                                        }
-                                      } : undefined}
-                                    />
+                                  const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
 
-                                    </>
-                                  );
-                                })}
-                                {uploadSettings.enableFileUpload && (
-                                  <div className="space-y-2 rounded-2xl border border-border bg-white p-4">
-                                    <div className="flex items-center gap-2 rounded-xl border border-border bg-white px-2.5 py-2">
-                                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan/10 text-cyan">
-                                        <FileText size={14} strokeWidth={2} />
-                                      </span>
-                                      <div className="min-w-0 flex-1">
-                                        <p className="text-xs font-medium text-text-primary">Additional documents</p>
-                                        <p className="text-[10px] text-text-muted">
-                                          {totalOtherDocumentsCount} {totalOtherDocumentsCount === 1 ? "file" : "files"} uploaded
-                                        </p>
+  return (
+                                    <div key={inputKey} className="ad-doc-item">
+                                      <div className="ad-doc-item-top">
+                                        <span className="ad-doc-item-ic">
+                                          <FieldIcon size={16} />
+                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                          <b className="block text-sm truncate">{fieldLabel}</b>
+                                          <span className="block text-xs opacity-70 truncate">
+                                            {fieldSelectedFile
+                                              ? fieldSelectedFile.name
+                                              : fieldSaved
+                                                ? "Uploaded"
+                                                : "JPG, JPEG, PNG - max 300 KB"}
+                                          </span>
+                                        </div>
+                                        {fieldSaved && (
+                                          <span className="ad-chip c-ok text-[11px]">Uploaded</span>
+                                        )}
                                       </div>
-                                      {otherList.length > 0 && isAnyFileUploading ? (
-                                        <div className="text-[10px] text-cyan animate-pulse flex items-center gap-1.5 shrink-0 bg-cyan/5 px-2.5 py-1.5 rounded-xl border border-cyan/20">
-                                          <span className="h-1.5 w-1.5 rounded-full bg-cyan animate-ping" />
-                                          Uploading...
-                                        </div>
-                                      ) : isOptimizingState(`traveler-prepare-other-${travelerNoStr}`) ? (
-                                        <div className="text-[10px] text-cyan animate-pulse flex items-center gap-1.5 shrink-0 bg-cyan/5 px-2.5 py-1.5 rounded-xl border border-cyan/20">
-                                          <span className="h-1.5 w-1.5 rounded-full bg-cyan animate-ping" />
-                                          Optimizing...
-                                        </div>
-                                      ) : (
-                                        <label
-                                          htmlFor={`further-other-docs-${travelerNoStr}`}
-                                          className="shrink-0 cursor-pointer rounded-xl border border-cyan/20 bg-cyan/10 px-3 py-1.5 text-[11px] font-semibold text-cyan hover:bg-cyan/15 transition-colors"
-                                        >
-                                          Upload
-                                        </label>
+
+                                      {fieldError && (
+                                        <span className="text-xs text-red-600">{fieldError}</span>
                                       )}
+
                                       <input
-                                        id={`further-other-docs-${travelerNoStr}`}
+                                        id={`ad-file-${inputKey}`}
                                         type="file"
-                                        multiple
                                         accept={getFileValidationRules(uploadSettings?.allowedFileFormats).acceptString}
-                                        disabled={
-                                          isTravelerUploadLoading ||
-                                          !canUploadDocuments
-                                        }
+                                        disabled={fieldBusy || !canUploadDocuments}
                                         onChange={(e) => {
-                                          handleOtherDocsChange(travelerNo, e.target.files || []);
+                                          const f = e.target.files?.[0] || null;
+                                          if (f) handleDocFieldChange(travelerNo, field.key, f);
                                           e.target.value = "";
                                         }}
                                         className="sr-only"
                                       />
-                                    </div>
-                                    {(savedOtherDocuments.length > 0 || hasOtherPending) && (
-                                      <div className="space-y-2">
-                                        {savedOtherDocuments.map((filePath, docIdx) => (
-                                          <div
-                                            key={`further-saved-other-${travelerNoStr}-${docIdx}`}
-                                            className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2"
-                                          >
-                                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-400">
-                                              <CheckCircle size={13} />
-                                            </span>
-                                            <div className="min-w-0 flex-1">
-                                              <p className="text-xs font-medium text-text-primary truncate" title={getStoredFilename(filePath, `File ${docIdx + 1}`)}>
-                                                {getStoredFilename(filePath, `File ${docIdx + 1}`)}
-                                              </p>
-                                              <p className="text-[10px] text-emerald-400">Successful</p>
+
+                                      <div className="ad-doc-item-actions">
+                                        {canUploadDocuments && fieldBusy ? (
+                                          <div className="ad-upload-busy-box" style={{ height: "36px" }}>
+                                            <div className="ad-upload-progress">
+                                              <div className="ad-upload-progress-bar" />
                                             </div>
-                                            <button
-                                              type="button"
-                                              disabled={isUploadingState(`traveler-upload-${travelerNo}`)}
-                                              onClick={() => handleDeleteSavedOtherDoc(travelerNo, docIdx)}
-                                              className="shrink-0 rounded-md bg-red-500/15 hover:bg-red-500/25 text-red-400 px-2 py-1 text-[10px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                            >
-                                              Delete
-                                            </button>
-                                          </div>
-                                        ))}
-                                        {otherList.map((file, docIdx) => (
-                                          <div
-                                            key={`further-selected-other-${travelerNoStr}-${docIdx}`}
-                                            className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2"
-                                          >
-                                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-cyan/10 text-cyan">
-                                              <FileText size={13} />
+                                            <span className="ad-upload-spinner-badge" aria-hidden="true">
+                                              <Loader2 size={13} className="ad-upload-spinner" />
                                             </span>
-                                            <div className="min-w-0 flex-1">
-                                              <p className="text-xs text-text-primary truncate" title={file?.name || ""}>
-                                                {file?.name || `File ${savedOtherDocuments.length + docIdx + 1}`}
-                                              </p>
-                                              <p className="text-[10px] text-text-muted">Ready to upload</p>
-                                            </div>
+                                            <span className="ad-upload-busy-text">
+                                              {fieldOptimizing
+                                                ? "Optimizing file\u2026"
+                                                : fieldRemoving
+                                                  ? "Removing\u2026"
+                                                  : "Uploading document\u2026"}
+                                            </span>
+                                            <span className="ad-upload-busy-pill">
+                                              <span className="ad-upload-busy-dot" />
+                                              {fieldOptimizing
+                                                ? "Compressing"
+                                                : fieldRemoving
+                                                  ? "Deleting"
+                                                  : "Saving"}
+                                            </span>
                                           </div>
-                                        ))}
+                                        ) : fieldSaved ? (
+                                          <>
+                                            {(fieldSelectedFile || savedDocUrl) && (
+                                              <button
+                                                type="button"
+                                                className="ad-btn sec sm ad-doc-act-btn"
+                                                onClick={() => {
+                                                  if (fieldSelectedFile) {
+                                                    setDocumentPreview({
+                                                      url: URL.createObjectURL(fieldSelectedFile),
+                                                      fileName: fieldSelectedFile.name,
+                                                      mimeType: fieldSelectedFile.type,
+                                                    });
+                                                  } else if (savedDocUrl) {
+                                                    setDocumentPreview({
+                                                      url: getFileUrl(savedDocUrl),
+                                                      fileName: `${fieldLabel} Document`,
+                                                      type: "application/pdf",
+                                                    });
+                                                  }
+                                                }}
+                                              >
+                                                <Eye size={13} />
+                                                Preview
+                                              </button>
+                                            )}
+                                            {canUploadDocuments && (
+                                              <>
+                                                <label
+                                                  htmlFor={`ad-file-${inputKey}`}
+                                                  className="ad-btn sec sm ad-doc-act-btn"
+                                                  onClick={() => {
+                                                    setUnlockedDocs((prev) => ({ ...prev, [inputKey]: true }));
+                                                    setUploadedDocSuccesses((prev) => {
+                                                      const next = { ...prev };
+                                                      delete next[inputKey];
+                                                      return next;
+                                                    });
+                                                  }}
+                                                >
+                                                  <RefreshCw size={12} />
+                                                  Replace
+                                                </label>
+                                                <button
+                                                  type="button"
+                                                  className="ad-btn sec sm ad-doc-act-btn ad-doc-rm-btn"
+                                                  title={`Remove ${fieldLabel}`}
+                                                  aria-label={`Remove ${fieldLabel}`}
+                                                  onClick={() => handleRemoveSavedDocument(travelerNo, field.key, inputKey)}
+                                                >
+                                                  <Trash2 size={12} />
+                                                  Remove
+                                                </button>
+                                              </>
+                                            )}
+                                          </>
+                                        ) : canUploadDocuments ? (
+                                          <label
+                                            htmlFor={`ad-file-${inputKey}`}
+                                            className="ad-btn pri sm ad-doc-act-btn"
+                                          >
+                                            <Upload size={13} />
+                                            Upload
+                                          </label>
+                                        ) : null}
                                       </div>
-                                    )}
-                                  </div>
-                                )}
-
-                                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                                  {cardShowsComplete ? (
-                                    <p className="text-xs text-emerald-400 sm:min-w-0 sm:flex-1">
-                                      All required documents are submitted
-                                    </p>
-                                  ) : uploadSettings.enableFileUpload && derivedMissingLabels.length > 0 && (
-                                    <p className="text-xs text-amber-400 sm:min-w-0 sm:flex-1">
-                                      Missing: {derivedMissingLabels.join(", ")}
-                                    </p>
-                                  )}
-                                </div>
-
-                              </>
-                            );
-                          })()}
-                        </>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {uploadSettings.enableGDriveUpload && (
-            <div className="mt-6">
-              <SharedGoogleDriveLinkSection
-                value={sharedDriveLink}
-                onChange={setSharedDriveLink}
-                onSave={canUploadDocuments ? handleSaveSharedDriveLink : undefined}
-                savedLink={getSharedDriveLink()}
-                loading={isUploadingState("shared-gdrive")}
-                disabled={!canUploadDocuments || docUploading}
-                showSkipHint={booking?.paymentStatus !== "completed"}
-                className="mt-0"
-              />
-            </div>
-          )}
-
-          {visibleRequiredDocFields.filter((field) => field.key !== "passport").length > 0 && display?.showDestinationRequiredDocs !== false && (
-            <div className="mt-6 overflow-hidden rounded-[32px] border border-slate-200 bg-[radial-gradient(circle_at_top,rgba(59,130,246,0.08),transparent_42%),linear-gradient(180deg,#ffffff_0%,#f8fbff_100%)] shadow-[0_24px_70px_-42px_rgba(15,23,42,0.24)]">
-              <div className="flex flex-col sm:flex-row items-start gap-4 px-5 py-6 sm:px-7">
-                <span className="self-center sm:self-start flex h-[64px] w-[64px] shrink-0 items-center justify-center rounded-[24px] bg-sky-50 text-cyan shadow-inner shadow-sky-100/60">
-                  <ShieldCheck size={20} strokeWidth={2} />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-[26px] font-semibold tracking-tight text-slate-950 sm:text-[28px]">{documentSectionCopy.requiredHeading}</h3>
-                  <p className="mt-1 text-sm text-slate-500 sm:text-[15px]">
-                    {documentSectionCopy.requiredDescription}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid gap-3 px-5 pb-6 sm:grid-cols-2 sm:px-7 sm:pb-7 xl:grid-cols-3">
-                {visibleRequiredDocFields.filter((field) => field.key !== "passport").map((field) => {
-                  const Icon = field.Icon;
-
-                  return (
-                    <div
-                      key={`required-doc-${field.key}`}
-                      className="group relative flex items-center gap-3 rounded-[1.5rem] bg-white px-3 py-3 shadow-[0_12px_30px_rgba(15,23,42,0.06)] sm:px-4 sm:py-4"
-                    >
-                      <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-cyan/8 text-cyan">
-                        {field.iconClass ? (
-                          <i className={`${field.iconClass} text-lg leading-none`} aria-hidden="true" />
-                        ) : (
-                          <Icon size={16} strokeWidth={2.1} />
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1 text-left">
-                        <p className="text-sm font-normal leading-tight text-text-primary">
-                          {getDocumentDisplayName(field.label)}
-                        </p>
-                        {field.description ? (
-                          <p className="mt-1 text-xs leading-snug text-text-muted">
-                            {field.description}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {visibleOtherDocFields.length > 0 && display?.showDestinationOptionalDocs !== false && (
-            <div className="mt-6 overflow-hidden rounded-[32px] border border-slate-200 bg-[radial-gradient(circle_at_top,rgba(59,130,246,0.08),transparent_42%),linear-gradient(180deg,#ffffff_0%,#f8fbff_100%)] shadow-[0_24px_70px_-42px_rgba(15,23,42,0.24)]">
-              <div className="flex flex-col sm:flex-row items-start gap-4 px-5 py-6 sm:px-7">
-                <span className="self-center sm:self-start flex h-[64px] w-[64px] shrink-0 items-center justify-center rounded-[24px] bg-sky-50 text-cyan shadow-inner shadow-sky-100/60">
-                  <FileText size={20} strokeWidth={2} />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-[26px] font-semibold tracking-tight text-slate-950 sm:text-[28px]">{documentSectionCopy.optionalHeading}</h3>
-                  <p className="mt-1 text-sm text-slate-500 sm:text-[15px]">
-                    {documentSectionCopy.optionalDescription}
-                  </p>
-                </div>
-              </div>
-
-              <div className="px-5 pb-6 sm:px-7 sm:pb-7">
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {visibleOtherDocFields.map((field) => {
-                    const inputKey = `${resolvedActiveOtherDocsTravelerNo}-${field.key}`;
-                    const hasError = Boolean(docErrors[inputKey]);
-                    const Icon = field.Icon;
-                    return (
-                      <div
-                        key={`other-doc-option-${inputKey}`}
-                        className="group relative flex items-center gap-3 rounded-[1.5rem] bg-white px-3 py-3 shadow-[0_12px_30px_rgba(15,23,42,0.06)] sm:px-4 sm:py-4"
-                      >
-                        <span className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full ${
-                          hasError
-                            ? "bg-red-50 text-red-400"
-                            : "bg-cyan/8 text-cyan"
-                        }`}>
-                          {field.iconClass ? (
-                            <i className={`${field.iconClass} text-lg leading-none`} aria-hidden="true" />
-                          ) : (
-                            <Icon size={16} strokeWidth={2.1} />
-                          )}
-                        </span>
-                        <div className="min-w-0 flex-1 text-left">
-                          <p className="text-sm font-normal leading-tight text-text-primary">
-                            {getDocumentDisplayName(field.label)}
-                          </p>
-                          {field.description ? (
-                            <p className="mt-1 text-xs leading-snug text-text-muted">
-                              {field.description}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-        </Card>
-
-
-
-        {showFurtherInfoCard && (
-          <Card>
-            <div className="flex items-center gap-2 mb-5">
-              <MessageSquare size={18} className="text-cyan shrink-0" />
-              <h3 className="text-lg font-semibold text-text-primary">Further information</h3>
-            </div>
-
-            {(canSaveApplicantNotes || String(booking.applicantNotes || "").trim()) && (
-              <div className="space-y-2 mb-6 pb-6 border-b border-border">
-                <label htmlFor="applicant-notes" className="text-xs text-text-muted block">
-                  Message for our team (optional)
-                </label>
-                {canSaveApplicantNotes ? (
-                  <>
-                    <textarea
-                      id="applicant-notes"
-                      value={activeApplicantNotes}
-                      onChange={(e) => setApplicantNotesDraft(e.target.value)}
-                      disabled={notesSaving}
-                      rows={5}
-                      maxLength={8000}
-                      placeholder="Special requests, travel context, document explanations"
-                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted outline-none focus:border-cyan/50 min-h-[120px] resize-y"
-                    />
-                    <div className="flex flex-wrap justify-between items-center gap-2">
-                      <p className="text-[10px] text-text-muted">{activeApplicantNotes.length} / 8000</p>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        loading={notesSaving}
-                        disabled={!notesDirty}
-                        onClick={handleSaveApplicantNotes}
-                      >
-                        Save message
-                      </Button>
-                    </div>
-                    {String(booking.applicantNotes || "").trim() && (
-                      <div className="rounded-xl border border-border bg-surface-2 p-4 text-sm text-text-secondary whitespace-pre-wrap">
-                        {String(booking.applicantNotes || "").trim()}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="rounded-xl border border-border bg-surface-2 p-4 text-sm text-text-secondary whitespace-pre-wrap">
-                    {String(booking.applicantNotes || "").trim() || "ÃƒÂ¢Ã¢”šÂ¬Ã¢â‚¬Â"}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {showLegacyUploadSections &&
-              uploadSettings.enableGDriveUpload &&
-              !uploadSettings.enableFileUpload && false && (
-                <div className="space-y-4 mb-6">
-                  <h4 className="text-sm font-semibold text-text-primary">
-                    Further information ÃƒÂ¢Ã¢”šÂ¬Ã¢â‚¬Â Google Drive (optional)
-                  </h4>
-                  <p className="text-[11px] text-text-muted leading-relaxed">
-                    Optional second folder per traveler (references, samples, etc.). Does not replace the main documents folder above.
-                  </p>
-                  {Array.from({ length: travelerCount }).map((_, idx) => {
-                    const travelerNo = idx + 1;
-                    const travelerNoStr = String(travelerNo);
-                    const serverComplete = travelerServerComplete(travelerNo);
-                    const submissionLocked = travelerSubmissionLocked(travelerNo);
-                    const dirty = travelerHasUnsavedChanges(travelerNo);
-                    const saveDisabled = docUploading || (serverComplete && !dirty);
-                    const headerShowsComplete = serverComplete && !dirty;
-
-                    return (
-                      <div
-                        key={`further-drive-only-${travelerNo}`}
-                        className="rounded-2xl border border-border bg-surface-2 p-4 space-y-3"
-                      >
-                        <p className="text-sm font-semibold text-text-primary">Traveler {travelerNo}</p>
-                        <div>
-                          <label className="text-xs text-text-muted block mb-1.5">
-                            Google Drive ÃƒÂ¢Ã¢”šÂ¬Ã¢â‚¬Â further information (optional)
-                          </label>
-                          <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-                            <input
-                            type="text"
-                            value={
-                              travelerGdriveFurtherInfoLinks[travelerNoStr] ??
-                              getSavedTravelerGdriveFurtherInfoLink(travelerNo)
-                            }
-                            onChange={(e) =>
-                              setTravelerGdriveFurtherInfoLinks((prev) => ({
-                                ...prev,
-                                [travelerNoStr]: e.target.value,
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") e.preventDefault();
-                            }}
-                            placeholder="https://drive.google.com/..."
-                            disabled={docUploading || submissionLocked}
-                            className="min-w-0 flex-1 bg-background border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary outline-none focus:border-cyan/50 placeholder:text-text-muted"
-                            autoComplete="off"
-                            />
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              className="shrink-0 sm:min-w-[132px]"
-                              leftIcon={<Upload size={14} />}
-                              loading={docUploading}
-                              disabled={docUploading || submissionLocked}
-                              onClick={() => handleSaveTravelerDriveLink(travelerNo, "further")}
-                            >
-                              Upload Link
-                            </Button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-            {showLegacyUploadSections && uploadSettings.enableFileUpload && (
-              <div className="space-y-5">
-                <h4 className="text-sm font-semibold text-text-primary">Other documents</h4>
-                {Array.from({ length: travelerCount }).map((_, idx) => {
-                  const travelerNo = idx + 1;
-                  
-                  const serverComplete = travelerServerComplete(travelerNo);
-                  const submissionLocked = travelerSubmissionLocked(travelerNo);
-                  const dirty = travelerHasUnsavedChanges(travelerNo);
-                  const saveDisabled = docUploading || (serverComplete && !dirty);
-                  const headerShowsComplete = serverComplete && !dirty;
-                  const travelerProgress = progress.missingByTraveler.find((item) => item.travelerNo === travelerNo);
-                  const otherList = selectedDocs[`${travelerNoStr}-otherDocuments`] || [];
-                  const hasOtherPending = Array.isArray(otherList) && otherList.length > 0;
-                  const savedOtherDocuments = getSavedTravelerOtherDocuments(travelerNo);
-                  const totalOtherDocumentsCount = savedOtherDocuments.length + otherList.length;
-
-                  return (
-                    <div
-                      key={`further-other-${travelerNo}`}
-                      className="rounded-2xl border border-border bg-surface-2 p-4 space-y-3"
-                    >
-                      <div className="flex items-center justify-end">
-                        {headerShowsComplete ? (
-                          <span className="text-[11px] font-medium text-emerald-400">Required docs done</span>
-                        ) : (
-                          <span className="text-[11px] font-medium text-amber-400">Complete required docs above</span>
-                        )}
-                      </div>
-
-                      {false && uploadSettings.enableGDriveUpload && (
-                        <div className="space-y-1.5 pb-3 border-b border-border">
-                          <label className="text-xs text-text-muted block">
-                            Google Drive ÃƒÂ¢Ã¢”šÂ¬Ã¢â‚¬Â further information (optional)
-                          </label>
-                          <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-                            <input
-                            type="text"
-                            value={
-                              travelerGdriveFurtherInfoLinks[travelerNoStr] ??
-                              getSavedTravelerGdriveFurtherInfoLink(travelerNo)
-                            }
-                            onChange={(e) =>
-                              setTravelerGdriveFurtherInfoLinks((prev) => ({
-                                ...prev,
-                                [travelerNoStr]: e.target.value,
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") e.preventDefault();
-                            }}
-                            placeholder="Extra folder for references, samplesÃƒÂ¢Ã¢”šÂ¬Ã‚Â¦"
-                            disabled={docUploading || submissionLocked}
-                            className="min-w-0 flex-1 bg-background border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary outline-none focus:border-cyan/50 placeholder:text-text-muted"
-                            autoComplete="off"
-                            />
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              className="shrink-0 sm:min-w-[132px]"
-                              leftIcon={<Upload size={14} />}
-                              loading={docUploading}
-                              disabled={docUploading || submissionLocked}
-                              onClick={() => handleSaveTravelerDriveLink(travelerNo, "further")}
-                            >
-                              Upload Link
-                            </Button>
-                          </div>
-                          <p className="text-[10px] text-text-muted">
-                            Saved together with other files when you use the button below.
-                          </p>
                         </div>
                       )}
-
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-2.5 py-2">
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-cyan/10 text-cyan">
-                            <FileText size={14} strokeWidth={2} />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-medium text-text-primary">Other documents</p>
-                            <p className="text-[10px] text-text-muted">
-                              {totalOtherDocumentsCount} {totalOtherDocumentsCount === 1 ? "file" : "files"} uploaded
-                            </p>
-                          </div>
-                          <label
-                            htmlFor={`further-other-docs-${travelerNoStr}`}
-                            className="shrink-0 cursor-pointer rounded-md bg-cyan/15 px-2.5 py-1.5 text-[11px] font-semibold text-cyan hover:bg-cyan/25 transition-colors"
-                          >
-                            Upload
-                          </label>
-                          <input
-                            id={`further-other-docs-${travelerNoStr}`}
-                            type="file"
-                            multiple
-                            accept={getFileValidationRules(uploadSettings?.allowedFileFormats).acceptString}
-                            disabled={docUploading || submissionLocked}
-                            onChange={(e) => {
-                              handleOtherDocsChange(travelerNo, e.target.files || []);
-                              e.target.value = "";
-                            }}
-                            className="sr-only"
-                          />
-                        </div>
-                        {(savedOtherDocuments.length > 0 || hasOtherPending) && (
-                          <div className="space-y-2">
-                            {savedOtherDocuments.map((filePath, docIdx) => (
-                              <div
-                                key={`further-saved-other-${travelerNoStr}-${docIdx}`}
-                                className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2"
-                              >
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-400">
-                                  <CheckCircle size={13} />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-xs font-medium text-text-primary truncate" title={getStoredFilename(filePath, `File ${docIdx + 1}`)}>
-                                    {getStoredFilename(filePath, `File ${docIdx + 1}`)}
-                                  </p>
-                                  <p className="text-[10px] text-emerald-400">Successful</p>
-                                </div>
-                              </div>
-                            ))}
-                            {otherList.map((file, docIdx) => (
-                              <div
-                                key={`further-selected-other-${travelerNoStr}-${docIdx}`}
-                                className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2"
-                              >
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-cyan/10 text-cyan">
-                                  <FileText size={13} />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-xs text-text-primary truncate" title={file?.name || ""}>
-                                    {file?.name || `File ${savedOtherDocuments.length + docIdx + 1}`}
-                                  </p>
-                                  <p className="text-[10px] text-text-muted">Ready to upload</p>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 pt-1">
-                        <Button
-                          type="button"
-                          variant={headerShowsComplete && !hasOtherPending ? "ghost" : "secondary"}
-                          size="sm"
-                          leftIcon={headerShowsComplete && !hasOtherPending ? <CheckCircle size={14} /> : <Upload size={14} />}
-                          loading={docUploading}
-                          disabled={saveDisabled || submissionLocked}
-                          onClick={() => handleUploadTraveler(travelerNo)}
-                          className="w-full shrink-0 sm:w-auto sm:min-w-[200px]"
-                        >
-                          {submissionLocked
-                            ? "Submitted"
-                            : headerShowsComplete && !hasOtherPending
-                            ? "Nothing to upload"
-                            : headerShowsComplete
-                              ? "Upload additional documents"
-                              : `Save traveler ${travelerNo} & files`}
-                        </Button>
-                        {!cardShowsComplete && derivedMissingLabels.length > 0 && (
-                          <p className="text-xs text-amber-400 sm:min-w-0 sm:flex-1 sm:text-right">
-                            Missing: {derivedMissingLabels.join(", ")}
-                          </p>
-                        )}
-                      </div>
                     </div>
                   );
                 })}
+
+                {!isPaymentDone && canUploadDocuments && addingTraveler && (
+                  <form className="ad-add-trav" onSubmit={handleAddTraveler}>
+                    <input
+                      type="text"
+                      className="ad-inp"
+                      value={newTravelerName}
+                      onChange={(e) => setNewTravelerName(e.target.value)}
+                      placeholder={`Traveler ${travelerCount + 1} full name (as on passport)`}
+                      disabled={savingNewTraveler}
+                      autoFocus
+                    />
+                    <button
+                      type="submit"
+                      className="ad-btn pri sm"
+                      disabled={savingNewTraveler || !newTravelerName.trim()}
+                    >
+                      {savingNewTraveler ? <Loader2 size={14} className="animate-spin" /> : <PlusCircle size={14} />}
+                      {savingNewTraveler ? "Adding..." : "Add"}
+                    </button>
+                    <button
+                      type="button"
+                      className="ad-btn sec sm"
+                      disabled={savingNewTraveler}
+                      onClick={() => {
+                        setAddingTraveler(false);
+                        setNewTravelerName("");
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                )}
               </div>
-            )}
-          </Card>
-        )}
+            </section>
 
-        {booking.visaFilePath && (
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5 space-y-3">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-emerald-400 font-semibold mb-1">
-                Visa Received
-              </p>
-              <h3 className="text-sm font-semibold text-text-primary">
-                Your approved visa file is ready
-              </h3>
-              <p className="text-xs text-text-muted mt-1 break-all">
-                {booking.visaFileName || booking.visaFilePath.split("/").pop()}
-              </p>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Download size={14} />}
-              onClick={() => setDocumentPreview({ url: getFileUrl(booking.visaFilePath), fileName: "Visa File", type: "application/pdf" })}
-            >
-              Open Visa File
-            </Button>
-          </div>
-        )}
-
-        {/* Traveler cards */}
-
-        {/* Upload Sections */}
-        {showLegacyUploadSections ? (
-          allTravelersComplete ? (
-            null
-          ) : (
-            <section id="document-upload-section" className="space-y-4 scroll-mt-28 mt-8 pt-8 border-t border-border">
-              <div className="flex items-center gap-2 mb-2">
-                <Upload size={18} className="text-cyan shrink-0" />
-                <div>
-                  <h3 className="text-base font-semibold text-text-primary">Upload documents</h3>
-                  <p className="text-xs text-text-muted">Per traveler ÃƒÂ¢Ã¢”šÂ¬Ã¢â‚¬Â all documents max 300 KB.</p>
-                </div>
-              </div>
-              {(uploadSettings.enableFileUpload || uploadSettings.enableGDriveUpload) && (
-                <div className="rounded-2xl border border-border bg-surface-2 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-cyan mb-3">Required documents for this country</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
-                    {(uploadSettings.enableFileUpload ? docFields : docFields.filter((f) => f.key === "passport")).map((field) => {
-                      const Icon = field.Icon;
-                      return (
-                        <div
-                          key={`legacy-guide-${field.key}`}
-                          className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2"
-                        >
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan/10 text-cyan">
-                            <Icon size={15} strokeWidth={2} />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-xs font-medium text-text-primary truncate">{field.label}</p>
-                            <p className="text-[10px] text-text-muted">Upload this document for each traveler</p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              {(uploadSettings.enableFileUpload || uploadSettings.enableGDriveUpload) && (
-                <>
-                {uploadSettings.enableGDriveUpload && (
-                  <div
-                    id="shared-drive-link-section"
-                    className="mb-6 rounded-[2rem] border border-slate-200 bg-white p-5 space-y-4 shadow-[0_24px_60px_-36px_rgba(15,23,42,0.22)]"
-                  >
-                    <div>
-                      <h3 className="text-base font-semibold text-text-primary">Google Drive Link (For All Travelers)</h3>
-                      <p className="text-xs text-slate-600 mt-1">Add a single Google Drive folder link containing all the required documents for all travelers.</p>
+            {/* 3. Documents & Google Drive */}
+            {(uploadSettings.enableGDriveUpload || requiredDriveDocs.length > 0 || optionalDriveDocs.length > 0) && (
+              <section className="ad-card ad-sec" id="drive">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-1">
+                  <div className="flex items-center gap-3">
+                    <div className="ad-ic">
+                      <Link2 size={20} />
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-2 items-stretch">
+                    <div>
+                      <h2 className="ad-sh" style={{ margin: 0 }}>
+                        Documents &amp; Google Drive
+                      </h2>
+                      <p className="text-xs opacity-70 mt-0.5">
+                        One shared Drive folder for all {travelerCount} {travelerCount === 1 ? "traveler" : "travelers"}.
+                      </p>
+                    </div>
+                  </div>
+                  {uploadSettings.enableGDriveUpload && (
+                    <span className={`ad-chip ${driveLinkSaved ? "c-ok" : "c-doc"}`}>
+                      {driveLinkSaved ? "Link saved" : "Link needed"}
+                    </span>
+                  )}
+                </div>
+
+                {(requiredDriveDocs.length > 0 || optionalDriveDocs.length > 0) && (
+                  <>
+                    <div className="ad-dstep">
+                      <i className="ad-sn">1</i>
+                      <div>
+                        <div>Add these documents to your Drive folder</div>
+                        <p className="ad-dsub">Upload the files below for each traveler.</p>
+                      </div>
+                    </div>
+
+                    <div className="ad-dwrap">
+                      <div
+                        className={`ad-dcols ${
+                          requiredDriveDocs.length > 4 ||
+                          optionalDriveDocs.length > 4 ||
+                          requiredDriveDocs.length === 0 ||
+                          optionalDriveDocs.length === 0
+                            ? "stacked"
+                            : ""
+                        }`}
+                      >
+                        {requiredDriveDocs.length > 0 && display?.showDestinationRequiredDocs !== false && (
+                          <div className="ad-dpan rq">
+                            <div className="ad-dpan-h">
+                              <span className="ad-dpan-ic">
+                                <ShieldCheck size={18} />
+                              </span>
+                              <div className="ad-dpan-t">
+                                <h3>{documentSectionCopy?.requiredHeading || "Required documents"}</h3>
+                                <p>{documentSectionCopy?.requiredDescription || "Must be added for every traveler"}</p>
+                              </div>
+                              <em className="ad-dpan-n">{requiredDriveDocs.length}</em>
+                            </div>
+                            <div className="ad-dpan-l">
+                              {requiredDriveDocs.map((field) => {
+                                const Icon = field.Icon || FileText;
+                                const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return (
+                                  <div key={`req-doc-${field.key}`} className="ad-doc">
+                                    <Icon size={18} />
+                                    <div>
+                                      <b>{getDocumentDisplayName(field.label)}</b>
+                                      {field.description && <span>{field.description}</span>}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {optionalDriveDocs.length > 0 && display?.showDestinationOptionalDocs !== false && (
+                          <div className="ad-dpan op">
+                            <div className="ad-dpan-h">
+                              <span className="ad-dpan-ic">
+                                <PlusCircle size={18} />
+                              </span>
+                              <div className="ad-dpan-t">
+                                <h3>{documentSectionCopy?.optionalHeading || "Optional documents"}</h3>
+                                <p>{documentSectionCopy?.optionalDescription || "Add only if applicable"}</p>
+                              </div>
+                              <em className="ad-dpan-n">{optionalDriveDocs.length}</em>
+                            </div>
+                            <div className="ad-dpan-l">
+                              {optionalDriveDocs.map((field) => {
+                                const Icon = field.Icon || FileText;
+                                const handleDownloadReceipt = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId || downloadingReceipt) return;
+    setDownloadingReceipt(true);
+    try {
+      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
+    } finally {
+      setDownloadingReceipt(false);
+    }
+  };
+
+  return (
+                                  <div key={`opt-doc-${field.key}`} className="ad-doc">
+                                    <Icon size={18} />
+                                    <div>
+                                      <b>{getDocumentDisplayName(field.label)}</b>
+                                      {field.description && <span>{field.description}</span>}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="ad-tips">
+                      <Info size={18} />
+                      <span>
+                        Tip: name files with the traveler&apos;s name (for example <b>Aarav_Aadhaar.pdf</b>) and set sharing to &ldquo;Anyone with the link can view&rdquo;.
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                {uploadSettings.enableGDriveUpload && (
+                  <div className={`ad-dpaste ${driveLinkSaved ? "ok" : ""}`}>
+                    <div className="ad-dpaste-h">
+                      <i className="ad-sn">2</i>
+                      <div className="flex-1 min-w-0">
+                        <div className="ad-dpaste-t">Paste your Google Drive link here</div>
+                        <p className="ad-dsub">
+                          Share the folder as &ldquo;Anyone with the link can view&rdquo;, then paste its link in the box below.
+                        </p>
+                      </div>
+                      <span className="ad-dpaste-b">{driveLinkSaved ? "Saved" : "Action needed"}</span>
+                    </div>
+
+                    {driveLinkSaved && (
+                      <div className="ad-saved">
+                        <CheckCircle size={18} />
+                        <div className="min-w-0">
+                          <b>Google Drive link saved</b>
+                          <br />
+                          <span className="font-mono text-xs break-all">{savedDriveLink}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="ad-dpaste-r">
                       <input
+                        className="ad-inp"
+                        id="drv"
                         type="url"
                         value={sharedDriveLink}
                         onChange={(e) => setSharedDriveLink(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
-                            handleSaveSharedDriveLink();
+                            if (canUploadDocuments) handleSaveSharedDriveLink();
                           }
                         }}
-                        placeholder="https://drive.google.com/..."
-                        className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-cyan/40 focus:bg-white placeholder:text-slate-400"
-                        autoComplete="off"
+                        placeholder="https://drive.google.com/drive/folders/…"
+                        disabled={!canUploadDocuments || docUploading}
+                        aria-label="Google Drive link"
                       />
-                      <Button
+                      <button
                         type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="shrink-0"
-                        leftIcon={<Upload size={14} />}
-                        loading={isUploadingState("global-drive")}
+                        className="ad-btn sec"
+                        disabled={!canUploadDocuments || docUploading}
+                        onClick={() => {
+                          if (navigator.clipboard?.readText) {
+                            navigator.clipboard
+                              .readText()
+                              .then((text) => setSharedDriveLink(text.trim()))
+                              .catch(() => document.getElementById("drv")?.focus());
+                          } else {
+                            document.getElementById("drv")?.focus();
+                          }
+                        }}
+                      >
+                        <Clipboard size={15} />
+                        Paste
+                      </button>
+                      <button
+                        type="button"
+                        className="ad-btn pri"
+                        disabled={!canUploadDocuments || docUploading || isUploadingState("shared-gdrive")}
                         onClick={handleSaveSharedDriveLink}
                       >
-                        Save Drive Link
-                      </Button>
+                        {isUploadingState("shared-gdrive") ? (
+                          <Loader2 size={15} className="animate-spin" />
+                        ) : null}
+                        {driveLinkSaved ? "Update link" : "Save link"}
+                      </button>
                     </div>
                   </div>
                 )}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                {Array.from({ length: travelerCount }).map((_, idx) => {
-                  const travelerNo = idx + 1;
-                  const travelerNoStr = String(travelerNo);
-                  const serverComplete = travelerServerComplete(travelerNo);
-                  const submissionLocked = travelerSubmissionLocked(travelerNo);
-                  const dirty = travelerHasUnsavedChanges(travelerNo);
-                  const saveDisabled = docUploading || (serverComplete && !dirty);
-                  const headerShowsComplete = serverComplete && !dirty;
-                  const travelerProgress = progress.missingByTraveler.find((item) => item.travelerNo === travelerNo);
+              </section>
+            )}
 
-                  return (
-                    <div
-                      key={travelerNo}
-                      className="rounded-[2rem] border border-slate-200 bg-white p-5 space-y-5 shadow-[0_24px_60px_-36px_rgba(15,23,42,0.22)]"
-                    >
-                  {/* Card header */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="inline-flex items-center gap-2 rounded-full border border-cyan/20 bg-cyan/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.24em] text-cyan">
-                        <span>Traveler {travelerNo}</span>
-                      </div>
-                      <p className="mt-3 text-sm text-slate-600">
-                        Add traveler details and upload the required documents for this application.
-                      </p>
-                    </div>
-                    {headerShowsComplete ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                        <CheckCircle size={14} /> Completed
-                      </span>
-                    ) : null}
-                  </div>
+            {/* 4. Further information */}
+            {showFurtherInfoCard && (
+              <section className="ad-card ad-sec" id="info">
+                <h2 className="ad-sh">
+                  <MessageSquare size={20} />
+                  Further information
+                </h2>
 
-                  {/* Name input */}
+                {(canSaveApplicantNotes || String(booking.applicantNotes || "").trim()) && (
                   <div>
-                    <label className="text-xs text-slate-500 block mb-1.5">
-                      Full name (as on passport)
+                    <label className="text-xs opacity-75 block mb-2" htmlFor="applicant-notes">
+                      Message for our team (optional)
                     </label>
-                    <input
-                      type="text"
-                      autoComplete="off"
-                      value={travelerNames[travelerNoStr] ?? getSavedTravelerName(travelerNo)}
-                      onChange={(e) =>
-                        setTravelerNames((prev) => ({ ...prev, [travelerNoStr]: e.target.value }))
-                      }
-                      placeholder="Enter name"
-                      disabled={docUploading || submissionLocked}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-cyan/40 focus:bg-white placeholder:text-slate-400"
-                    />
-                  </div>
-
-                  {/* Global GDrive link moved outside traveler loop */}
-
-                  {/* Doc uploads ÃƒÂ¢Ã¢”šÂ¬Ã¢â‚¬Â compact rows below traveler header */}
-                  {(uploadSettings.enableFileUpload || docFields.some((f) => f.key === "passport")) && (
-                    <>
-                    <div className="flex flex-col gap-2 mt-3">
-                    {(uploadSettings.enableFileUpload ? docFields : docFields.filter((f) => f.key === "passport")).map((field) => {
-                      const inputKey = `${travelerNoStr}-${field.key}`;
-                      const selectedFile = selectedDocs[inputKey];
-                      const savedDocuments = getSavedTravelerDocuments(travelerNo);
-                      const savedUrl = getEffectiveSavedTravelerDocumentValue(travelerNo, field.key, savedDocuments);
-                      const isEffectivelySaved = hasEffectiveTravelerDocument(travelerNo, field.key, savedDocuments);
-
-                      return (
-                        <>
-                        <PassportUploadRow
-                          key={inputKey}
-                          inputId={`file-${inputKey}`}
-                          label={field.label}
-                          file={selectedFile}
-                          error={docErrors[inputKey]}
-                          uploading={docUploading || submissionLocked}
-                          saved={isEffectivelySaved}
-                          disabled={docUploading || submissionLocked}
-                          helperText={
-                            selectedFile
-                              ? selectedFile.name
-                              : `JPG, JPEG, PNG - max 300 KB`
-                          }
-                          fileSizeText={selectedFile ? formatFileSize(selectedFile.size) : ""}
-                          savedText="Document uploaded"
-                          onChange={(file) => handleDocFieldChange(travelerNo, field.key, file)}
-                          onReupload={canUploadDocuments ? () => {
-                            setUnlockedDocs((prev) => ({ ...prev, [inputKey]: true }));
-                            setUploadedDocSuccesses((prev) => {
-                              const next = { ...prev };
-                              delete next[inputKey];
-                              return next;
-                            });
-                            setUploadedDocDetails((prev) => { const n = { ...prev }; delete n[inputKey]; return n; });
-                            try {
-                              const appId = booking?._id || booking?.id;
-                              if (appId) {
-                                const key = getApplicationDocSuccessStorageKey(appId);
-                                if (key) { const raw = localStorage.getItem(key); if (raw) { const p = JSON.parse(raw); delete p[inputKey]; localStorage.setItem(key, JSON.stringify(p)); } }
-                                const detailsKey = `application-doc-details:${appId}`;
-                                const raw = localStorage.getItem(detailsKey);
-                                if (raw) { const p = JSON.parse(raw); delete p[inputKey]; localStorage.setItem(detailsKey, JSON.stringify(p)); }
-                              }
-                            } catch { /* ignore */ }
-                          } : undefined}
-                          onRemove={() => {
-                            if (selectedFile) handleDocFieldChange(travelerNo, field.key, null);
-                            else if (isEffectivelySaved) {
-                              handleRemoveSavedDocument(travelerNo, field.key, inputKey);
-                            }
-                          }}
-                          onPreview={(selectedFile || savedUrl) ? () => {
-                            if (selectedFile) {
-                              setDocumentPreview({ url: URL.createObjectURL(selectedFile), fileName: selectedFile.name, mimeType: selectedFile.type });
-                            } else if (savedUrl) {
-                              setDocumentPreview({ url: getFileUrl(savedUrl), fileName: `${field.label} Document`, type: "application/pdf" });
-                            }
-                          } : undefined}
+                    {canSaveApplicantNotes ? (
+                      <>
+                        <textarea
+                          id="applicant-notes"
+                          className="ad-inp"
+                          rows={4}
+                          maxLength={8000}
+                          value={activeApplicantNotes}
+                          onChange={(e) => setApplicantNotesDraft(e.target.value)}
+                          disabled={notesSaving}
+                          placeholder="Special requests, travel context, document explanations"
                         />
-
-                        </>
-                      );
-                    })}
+                        <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
+                          <span className="text-xs opacity-70">{activeApplicantNotes.length} / 8000</span>
+                          <button
+                            type="button"
+                            className="ad-btn sec sm"
+                            disabled={!notesDirty || notesSaving}
+                            onClick={handleSaveApplicantNotes}
+                          >
+                            {notesSaving ? <Loader2 size={14} className="animate-spin" /> : null}
+                            Save message
+                          </button>
+                        </div>
+                        {String(booking.applicantNotes || "").trim() && (
+                          <div className="ad-notes-saved">
+                            <div className="ad-notes-saved-h">
+                              <span>
+                                <CheckCircle size={15} />
+                                Saved message for our team
+                              </span>
+                              <span className="ad-chip c-ok" style={{ fontSize: "11px", padding: "2px 9px" }}>
+                                Saved
+                              </span>
+                            </div>
+                            <div className="ad-notes-list">
+                              {String(booking.applicantNotes || "")
+                                .trim()
+                                .split(/\n+/)
+                                .filter((line) => line.trim())
+                                .map((line, idx) => (
+                                  <div key={`saved-note-${idx}`} className="ad-notes-item">
+                                    {line.trim()}
+                                  </div>
+                                ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="ad-notes-saved" style={{ marginTop: 0 }}>
+                        <div className="ad-notes-saved-h">
+                          <span>
+                            <CheckCircle size={15} />
+                            Saved message for our team
+                          </span>
+                        </div>
+                        <div className="ad-notes-list">
+                          {String(booking.applicantNotes || "")
+                            .trim()
+                            .split(/\n+/)
+                            .filter((line) => line.trim())
+                            .map((line, idx) => (
+                              <div key={`readonly-note-${idx}`} className="ad-notes-item">
+                                {line.trim()}
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                    </>
-                  )}
-
-                  {!uploadSettings.enableFileUpload && uploadSettings.enableGDriveUpload && (
-                    !cardShowsComplete && derivedMissingLabels.length > 0 ? (
-                      <p className="text-xs text-amber-700">
-                        Missing: {derivedMissingLabels.join(", ")}
-                      </p>
-                    ) : null
-                  )}
-                  <Button
-                    type="button"
-                    variant={headerShowsComplete ? "ghost" : "secondary"}
-                    size="sm"
-                    leftIcon={headerShowsComplete ? <CheckCircle size={14} /> : <Upload size={14} />}
-                    loading={docUploading}
-                    disabled={saveDisabled || submissionLocked}
-                    onClick={() => handleUploadTraveler(travelerNo)}
-                    className="w-full"
-                  >
-                    {submissionLocked
-                      ? "Submitted"
-                      : headerShowsComplete
-                        ? "Saved"
-                        : `Save traveler ${travelerNo} & files`}
-                  </Button>
-                  </div>
-                );
-              })}
-                </div>
-              </>
-              )}
-
-            </section>
-          )
-        ) : null}
-
-        {/* Bottom actions */}
-        {booking.paymentStatus !== "completed" && (
-          <div className="flex flex-col gap-3 pt-2">
-            <label className="flex items-start gap-3 rounded-2xl border border-border bg-surface-2 px-4 py-3 text-sm text-text-secondary">
-              <input
-                type="checkbox"
-                className="mt-0.5 h-4 w-4 rounded border-border"
-                checked={termsAccepted}
-                onChange={(e) => setTermsAccepted(e.target.checked)}
-              />
-              <span>
-                I agree to the{" "}
-                <button
-                  type="button"
-                  onClick={handleOpenPaymentTerms}
-                  className="font-medium text-cyan hover:underline"
-                >
-                  Terms & Conditions
-                </button>
-                {" "}and understand that the amount above covers service charges only.
-              </span>
-            </label>
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              leftIcon={<CreditCard size={16} />}
-              loading={summarySyncing || paying}
-              disabled={summarySyncing || paying || docUploading || !termsAccepted}
-              onClick={handleProceedToPaymentSummary}
-            >
-              {"Proceed to Payment"}
-            </Button>
+                )}
+              </section>
+            )}
           </div>
-        )}
-
+        </div>
       </main>
       <Modal
         isOpen={termsModalOpen}

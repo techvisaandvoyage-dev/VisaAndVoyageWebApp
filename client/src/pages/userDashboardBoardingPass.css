@@ -4,7 +4,8 @@
   --dp-surface: var(--surface-bg);
   --dp-ink: var(--ink);
   --dp-muted: var(--mu);
-  --dp-accent: var(--ac);
+  --dp-accent: var(--ud-ac);
+  --ud-ac: var(--bb, #607938);
   --dp-light: var(--hi);
   --dp-dark: var(--lo);
   --ud-raise: var(--master-outer-drop-shadow);
@@ -108,7 +109,7 @@
 .ud-tabs button[aria-pressed="true"] {
   background: var(--bg);
   box-shadow: var(--ud-raise-s);
-  color: var(--ac);
+  color: var(--ud-ac);
   font-weight: 600;
 }
 
@@ -120,8 +121,8 @@
 
 /* Alert Banner */
 .ud-alert {
-  background: color-mix(in srgb, var(--ac) 12%, var(--bg));
-  border: 1px solid color-mix(in srgb, var(--ac) 20%, transparent);
+  background: color-mix(in srgb, var(--ud-ac) 12%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--ud-ac) 20%, transparent);
   border-radius: 22px;
   box-shadow: var(--ud-raise);
   padding: 18px 22px;
@@ -144,7 +145,7 @@
   background: var(--bg);
   display: grid;
   place-items: center;
-  color: var(--ac);
+  color: var(--ud-ac);
   flex: none;
 }
 
@@ -171,7 +172,7 @@
   border-radius: 14px;
   font-weight: 600;
   font-size: 14px;
-  background: var(--ac);
+  background: var(--ud-ac);
   color: var(--bf, #fff);
   box-shadow: var(--master-btn-outer-drop-shadow);
   display: inline-flex;
@@ -269,7 +270,7 @@
 }
 
 .ud-date-trigger-btn.has-value {
-  color: var(--ac);
+  color: var(--ud-ac);
   font-weight: 600;
 }
 
@@ -363,13 +364,13 @@
 
 .ud-cal-modal-card .ca-cal-day-btn.is-selected,
 .ud-date-picker-wrap .ca-cal-day-btn.is-selected {
-  background: var(--ac) !important;
+  background: var(--ud-ac) !important;
   color: var(--bf, #fff) !important;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--ac) 42%, transparent) !important;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--ud-ac) 42%, transparent) !important;
 }
 
 .ud-cal-modal-card .ca-cal-done-btn {
-  background: var(--ac) !important;
+  background: var(--ud-ac) !important;
   color: var(--bf, #fff) !important;
   padding: 8px 18px;
 }
@@ -464,7 +465,7 @@
 .ud-sort-option.is-active {
   background: var(--bg);
   box-shadow: var(--ud-inset);
-  color: var(--ac);
+  color: var(--ud-ac);
   font-weight: 600;
 }
 
@@ -677,7 +678,7 @@
 }
 
 .ud-btn.pri {
-  background: var(--ac);
+  background: var(--ud-ac);
   color: var(--bf, #fff);
   box-shadow: var(--master-btn-outer-drop-shadow);
 }
@@ -693,7 +694,7 @@
 
 .ud-btn.sec {
   background: var(--bg);
-  color: var(--ac);
+  color: var(--ud-ac);
   box-shadow: var(--master-btn-outer-drop-shadow);
 }
 
@@ -774,12 +775,12 @@
   height: 15px;
   background: radial-gradient(
     circle at 32% 28%,
-    color-mix(in srgb, var(--ac) 40%, #ffffff) 0%,
-    var(--ac) 48%,
-    color-mix(in srgb, var(--ac) 62%, #000000) 100%
+    color-mix(in srgb, var(--ud-ac) 40%, #ffffff) 0%,
+    var(--ud-ac) 48%,
+    color-mix(in srgb, var(--ud-ac) 62%, #000000) 100%
   );
   box-shadow:
-    2px 2px 5px color-mix(in srgb, var(--ac) 40%, rgba(0, 0, 0, 0.35)),
+    2px 2px 5px color-mix(in srgb, var(--ud-ac) 40%, rgba(0, 0, 0, 0.35)),
     -1px -1px 3px rgba(255, 255, 255, 0.45),
     inset 0 1.5px 2px rgba(255, 255, 255, 0.55),
     inset 0 -2px 3px rgba(0, 0, 0, 0.28);
@@ -819,12 +820,12 @@
 .ud-bar.done {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--ac) 72%, #ffffff) 0%,
-    var(--ac) 52%,
-    color-mix(in srgb, var(--ac) 68%, #000000) 100%
+    color-mix(in srgb, var(--ud-ac) 72%, #ffffff) 0%,
+    var(--ud-ac) 52%,
+    color-mix(in srgb, var(--ud-ac) 68%, #000000) 100%
   );
   box-shadow:
-    0 1px 3px color-mix(in srgb, var(--ac) 35%, rgba(0, 0, 0, 0.22)),
+    0 1px 3px color-mix(in srgb, var(--ud-ac) 35%, rgba(0, 0, 0, 0.22)),
     inset 0 1px 1px rgba(255, 255, 255, 0.45),
     inset 0 -1px 1px rgba(0, 0, 0, 0.24);
 }

@@ -5,6 +5,7 @@ const Transaction = require('../models/Transaction');
 const Application = require('../models/Application');
 const { loadSettingsDocument } = require('../utils/settingsDocument');
 const { calculateCouponDiscount } = require('../utils/couponUtils');
+const { buildReceiptPdfBuffer, sendPaymentReceiptEmail } = require('../utils/paymentReceipt');
 
 const appendApplicationNote = (application, message) => {
   const line = String(message || '').trim();
@@ -214,6 +215,15 @@ const verifyPayment = async (req, res) => {
     appendApplicationNote(application, `Payment completed on ${new Date().toISOString()}`);
     await application.save();
 
+    // Send professional payment receipt email (with PDF) via Resend non-blocking
+    sendPaymentReceiptEmail({
+      application,
+      transaction,
+      user: req.user,
+    }).catch((mailErr) => {
+      console.error('Failed to send payment receipt email:', mailErr?.message || mailErr);
+    });
+
     res.json({
       success: true,
       message: "Payment successfully verified",
@@ -416,6 +426,39 @@ const validateCoupon = async (req, res) => {
   }
 };
 
+const downloadApplicationReceipt = async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const rawId = String(req.params.id || '').trim();
+    const query = mongoose.Types.ObjectId.isValid(rawId)
+      ? { _id: rawId, user: req.user.id }
+      : { applicationId: rawId, user: req.user.id };
+
+    const application = await Application.findOne(query);
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+    if (application.paymentStatus !== 'completed') {
+      return res.status(400).json({ success: false, message: 'Receipt is available only after payment is completed.' });
+    }
+
+    const transaction = await Transaction.findOne({
+      application: application._id,
+      status: 'success',
+    }).sort({ createdAt: -1 });
+
+    const pdfBuffer = await buildReceiptPdfBuffer(application, transaction, req.user);
+    const filename = `Visa-Voyage-Receipt-${application.applicationId || application._id}.pdf`;
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(pdfBuffer);
+  } catch (error) {
+    console.error('Error generating receipt PDF:', error);
+    return res.status(500).json({ success: false, message: 'Could not generate payment receipt.' });
+  }
+};
+
 module.exports = {
   createOrder,
   verifyPayment,
@@ -424,4 +467,5 @@ module.exports = {
   getMyTransactions,
   getAllTransactions,
   validateCoupon,
+  downloadApplicationReceipt,
 };

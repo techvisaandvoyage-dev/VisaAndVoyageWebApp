@@ -760,12 +760,12 @@ export default function SupportChatWidget() {
           >
             {view === "options" && (
               <div>
-                <div className="relative overflow-hidden bg-gradient-to-br from-[#607938] to-[#4e632d] px-5 py-4.5 text-white flex items-center justify-between" style={{ paddingTop: "18px", paddingBottom: "18px" }}>
+                <div className="relative overflow-hidden bg-[#607938] px-5 py-4.5 text-white flex items-center justify-between" style={{ paddingTop: "18px", paddingBottom: "18px" }}>
                   <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(238,223,199,0.2),transparent_40%)] pointer-events-none" />
                   <div className="flex items-center gap-3 relative z-10 min-w-0">
                     <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#EEDFC7] text-[#607938] shadow-[2px_4px_10px_rgba(25,24,18,0.25)]">
                       <Headphones className="h-5 w-5" />
-                      <span className="absolute -right-0.5 bottom-0 h-3 w-3 rounded-full border-2 border-[#4e632d] bg-emerald-400" />
+                      <span className="absolute -right-0.5 bottom-0 h-3 w-3 rounded-full border-2 border-[#607938] bg-emerald-400" />
                     </span>
                     <div className="min-w-0">
                       <h3 className="text-base font-extrabold leading-tight tracking-wide text-white truncate">
@@ -834,7 +834,7 @@ export default function SupportChatWidget() {
                   <button
                     type="button"
                     onClick={handleOpenTicketsHistory}
-                    className="group flex w-full items-center gap-3 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/75 p-3.5 text-left shadow-[3px_3px_10px_rgba(148,138,123,0.35),-3px_-3px_10px_rgba(214,201,179,0.4)] transition-all hover:-translate-y-px hover:bg-[#dfd2bc] active:translate-y-[1px]"
+                    className="group flex w-full items-center gap-3 rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-3.5 text-left shadow-[4px_4px_12px_rgba(148,138,123,0.45),-4px_-4px_12px_rgba(214,201,179,0.5)] transition-all hover:-translate-y-px hover:brightness-[0.98] active:translate-y-[1px]"
                   >
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEDFC7] text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
                       <Ticket className="h-5 w-5" />
@@ -891,7 +891,7 @@ export default function SupportChatWidget() {
 
             {view === "guest_onboarding" && (
               <div>
-                <div className="relative overflow-hidden bg-gradient-to-br from-[#607938] to-[#4e632d] px-6 py-5 text-white flex items-center justify-between">
+                <div className="relative overflow-hidden bg-[#607938] px-6 py-5 text-white flex items-center justify-between">
                   <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(238,223,199,0.2),transparent_40%)] pointer-events-none" />
                   <div className="flex items-center gap-3 relative z-10">
                     <button
@@ -1010,7 +1010,7 @@ export default function SupportChatWidget() {
 
             {view === "tickets" && (
               <div>
-                <div className="relative overflow-hidden bg-gradient-to-br from-[#607938] to-[#4e632d] px-5 py-4 text-white flex items-center justify-between">
+                <div className="relative overflow-hidden bg-[#607938] px-5 py-4 text-white flex items-center justify-between">
                   <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(238,223,199,0.2),transparent_40%)] pointer-events-none" />
                   <div className="flex items-center gap-3 relative z-10 min-w-0">
                     <button
@@ -1128,7 +1128,7 @@ export default function SupportChatWidget() {
 
             {view === "chat" && (
               <div>
-                <div className="relative overflow-hidden bg-gradient-to-br from-[#607938] to-[#4e632d] px-5 py-4 text-white flex items-center justify-between">
+                <div className="relative overflow-hidden bg-[#607938] px-5 py-4 text-white flex items-center justify-between">
                   <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(238,223,199,0.18),transparent_40%)] pointer-events-none" />
                   <div className="flex items-center gap-3 min-w-0 relative z-10">
                     <button
@@ -1143,7 +1143,7 @@ export default function SupportChatWidget() {
                       <div className="h-11 w-11 rounded-full bg-[#EEDFC7] flex items-center justify-center text-[#607938] shadow-[2px_4px_10px_rgba(25,24,18,0.22)]">
                         <Headphones className="h-5 w-5" />
                       </div>
-                      <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-400 border-2 border-[#4e632d]" />
+                      <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-400 border-2 border-[#607938]" />
                     </div>
                     <div className="min-w-0">
                       <h4 className="text-base font-extrabold tracking-wide truncate">

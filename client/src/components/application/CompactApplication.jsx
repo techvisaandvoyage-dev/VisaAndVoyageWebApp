@@ -125,7 +125,8 @@ function UploadField({
   const saved = successes[`${index + 1}-${field.key}`];
   const rules = getFileValidationRules(settings?.allowedFileFormats);
   const busy = uploading[key] || optimizing[key];
-  const disabled = busy;
+  const missingName = !String(traveler?.name || "").trim();
+  const disabled = busy || missingName;
   const labelText = displayName(field, copy, isFileUploadOn);
 
   // A file is only considered uploaded if an actual file object exists OR
@@ -250,6 +251,7 @@ function UploadField({
               type="button"
               className="ca-small-button ca-upload-action-btn"
               disabled={disabled}
+              title={missingName ? "Enter full name first to upload" : undefined}
               onClick={() => input.current?.click()}
             >
               <UploadCloud size={14} />
@@ -562,9 +564,6 @@ export default function CompactApplication({
                           }}
                         >
                           {nameInput(traveler, index, true)}
-                          <span className="ca-pill">
-                            {count} of {enabledDocs.length} uploaded
-                          </span>
                           {open === index && travelers.length > 1 && (
                             <button
                               type="button"
@@ -581,16 +580,28 @@ export default function CompactApplication({
                           )}
                           <button
                             type="button"
-                            className="ca-icon-button"
+                            className={`ca-doc-toggle-btn ${open === index ? "is-open" : ""} ${count === enabledDocs.length ? "is-complete" : ""}`}
                             aria-expanded={open === index}
                             aria-controls={`ca-panel-${index}`}
-                            aria-label={`${open === index ? "Hide" : "Show"} documents for ${travelerLabel}`}
+                            aria-label={`${open === index ? "Hide" : "Upload"} documents for ${travelerLabel}`}
                             onClick={(e) => {
                               e.stopPropagation();
                               setOpen(open === index ? -1 : index);
                             }}
                           >
-                            <ChevronDown size={18} />
+                            {count === enabledDocs.length ? (
+                              <Check size={14} />
+                            ) : (
+                              <UploadCloud size={14} />
+                            )}
+                            <span>
+                              {open === index
+                                ? `Hide docs (${count}/${enabledDocs.length})`
+                                : count === enabledDocs.length
+                                  ? `Docs ready (${count}/${enabledDocs.length})`
+                                  : `Upload docs (${count}/${enabledDocs.length})`}
+                            </span>
+                            <ChevronDown size={15} className="ca-doc-toggle-chev" />
                           </button>
                         </div>
                         {validationAttempted && !String(traveler.name || "").trim() && (
@@ -603,12 +614,16 @@ export default function CompactApplication({
                           id={`ca-panel-${index}`}
                           role="region"
                           aria-label={`${travelerLabel} documents`}
-                          hidden={open !== index}
-                          className="ca-accordion-body"
+                          aria-hidden={open !== index}
+                          className={`ca-accordion-collapse ${open === index ? "is-open" : ""}`}
                         >
-                          <h3>Upload documents</h3>
-                          <div className="ca-doc-grid">
-                            {enabledDocs.map((field) => upload(traveler, index, field))}
+                          <div className="ca-accordion-collapse-inner">
+                            <div className="ca-accordion-body">
+                              <h3>Upload documents</h3>
+                              <div className="ca-doc-grid">
+                                {enabledDocs.map((field) => upload(traveler, index, field))}
+                              </div>
+                            </div>
                           </div>
                         </div>
                       </article>
@@ -616,8 +631,8 @@ export default function CompactApplication({
                   })}
                 </div>
               ) : (
-                /* Toggle OFF: Card grid view showing ONLY active Passport upload (Image 2) */
-                <div className={`ca-travelers ${travelers.length === 1 ? "ca-single" : ""}`}>
+                /* Toggle OFF: Full-width stacked traveler rows showing ONLY active Passport upload */
+                <div className="ca-travelers ca-single">
                   {travelers.map((traveler, index) => {
                     const travelerLabel = `${travelerPrefix} ${index + 1}`;
                     return (

@@ -652,11 +652,97 @@ const updateUserApplication = async (req, res) => {
       }
     }
 
+    const { addTraveler } = req.body;
+    if (addTraveler) {
+      if (application.paymentStatus === 'completed') {
+        return res.status(403).json({ success: false, message: 'Cannot add travelers after payment is completed.' });
+      }
+      if (!canUpdateUploadLinks) {
+        return res.status(403).json({ success: false, message: 'Travelers cannot be added to this application.' });
+      }
+      const currentCount = Math.max(1, Number(application.travellerCount || 1));
+      if (currentCount >= 20) {
+        return res.status(400).json({ success: false, message: 'Maximum 20 travelers allowed per application.' });
+      }
+      const nextCount = currentCount + 1;
+      const existingTravellers = Array.isArray(application.travellerDocuments)
+        ? application.travellerDocuments.map((t) => (t.toObject ? t.toObject() : { ...t }))
+        : [];
+      const newName = String(addTraveler.travelerName || '').trim() || `Traveler ${nextCount}`;
+      if (!existingTravellers.some((t) => Number(t.travelerNo) === nextCount)) {
+        existingTravellers.push({
+          travelerNo: nextCount,
+          travelerName: newName,
+          gdriveLink: '',
+          gdriveLinkHistory: [],
+          gdriveFurtherInfoLink: '',
+          otherDocuments: [],
+          documents: {},
+        });
+      }
+      const pricing = await resolveCheckoutPricing(application.countryId, nextCount);
+      updates.travellerCount = nextCount;
+      updates.travellerDocuments = existingTravellers.sort((a, b) => a.travelerNo - b.travelerNo);
+      updates.governmentFeeTotal = pricing.governmentFeeTotal;
+      updates.serviceFeeTotal = pricing.serviceAmount;
+      updates.gstAmount = pricing.gstAmount;
+      updates.fee = pricing.fee;
+      updates.totalAmount = pricing.totalAmount;
+    }
+
+    const { removeTravelerNo } = req.body;
+    if (removeTravelerNo !== undefined && removeTravelerNo !== null) {
+      if (application.paymentStatus === 'completed') {
+        return res.status(403).json({ success: false, message: 'Cannot remove travelers after payment is completed.' });
+      }
+      if (!canUpdateUploadLinks) {
+        return res.status(403).json({ success: false, message: 'Travelers cannot be removed from this application.' });
+      }
+      const targetNo = Number(removeTravelerNo);
+      const currentCount = Math.max(1, Number(application.travellerCount || 1));
+      if (!Number.isFinite(targetNo) || targetNo < 1 || targetNo > currentCount) {
+        return res.status(400).json({ success: false, message: 'Invalid traveler number.' });
+      }
+      if (currentCount <= 1) {
+        return res.status(400).json({ success: false, message: 'At least 1 traveler is required.' });
+      }
+      const nextCount = currentCount - 1;
+      const existingTravellers = Array.isArray(application.travellerDocuments)
+        ? application.travellerDocuments.map((t) => (t.toObject ? t.toObject() : { ...t }))
+        : [];
+      const renumbered = [];
+      for (let i = 1; i <= currentCount; i += 1) {
+        if (i === targetNo) continue;
+        const found = existingTravellers.find((t) => Number(t.travelerNo) === i);
+        if (found) {
+          renumbered.push({ ...found, travelerNo: renumbered.length + 1 });
+        } else {
+          renumbered.push({
+            travelerNo: renumbered.length + 1,
+            travelerName: `Traveler ${renumbered.length + 1}`,
+            gdriveLink: '',
+            gdriveLinkHistory: [],
+            gdriveFurtherInfoLink: '',
+            otherDocuments: [],
+            documents: {},
+          });
+        }
+      }
+      const pricing = await resolveCheckoutPricing(application.countryId, nextCount);
+      updates.travellerCount = nextCount;
+      updates.travellerDocuments = renumbered;
+      updates.governmentFeeTotal = pricing.governmentFeeTotal;
+      updates.serviceFeeTotal = pricing.serviceAmount;
+      updates.gstAmount = pricing.gstAmount;
+      updates.fee = pricing.fee;
+      updates.totalAmount = pricing.totalAmount;
+    }
+
     if (!canEditBasic && Object.keys(updates).length === 0) {
       return res.status(403).json({ success: false, message: 'This application cannot be edited' });
     }
 
-    const updated = await Application.findByIdAndUpdate(req.params.id, updates, {
+    const updated = await Application.findByIdAndUpdate(application._id, updates, {
       returnDocument: 'after',
     });
     res.json({ success: true, application: updated });

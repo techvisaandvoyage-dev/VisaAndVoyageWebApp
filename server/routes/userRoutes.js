@@ -40,7 +40,7 @@ const {
   getUserApplicationById,
   getUserApplications,
 } = require('../controllers/applicationController');
-const { createOrder, verifyPayment, cancelPayment, failPayment, getMyTransactions } = require('../controllers/paymentController');
+const { createOrder, verifyPayment, cancelPayment, failPayment, getMyTransactions, downloadApplicationReceipt } = require('../controllers/paymentController');
 
 const handleDocumentUploadMiddleware = (req, res, next) => {
   uploadOptimizer.array('documents', 25)(req, res, (error) => {
@@ -108,6 +108,7 @@ router.post(
   saveDocumentsToDisk,
   appendApplicationDocuments
 );
+router.get('/applications/:id/receipt', protect, downloadApplicationReceipt);
 router.get('/applications/:id', protect, getUserApplicationById);
 router.get('/applications', protect, getUserApplications);
 
