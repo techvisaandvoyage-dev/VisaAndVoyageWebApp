@@ -37,8 +37,13 @@ import {
   Trash2,
   PlusCircle,
   RefreshCw,
+  AlertTriangle,
+  Calendar,
 } from "lucide-react";
+import "./userDashboardBoardingPass.css";
 import "./applicationDetailsSplit.css";
+import "../components/application/compactApplication.css";
+import CompactDateRangePicker from "../components/application/CompactDateRangePicker";
 import Navbar from "../components/layout/Navbar";
 import Footer from "../components/layout/Footer";
 import PassportUploadRow from "../components/application/PassportUploadRow";
@@ -368,6 +373,14 @@ const ApplicationDetails = () => {
   const [addingTraveler, setAddingTraveler] = useState(false);
   const [newTravelerName, setNewTravelerName] = useState("");
   const [savingNewTraveler, setSavingNewTraveler] = useState(false);
+  const [dateModal, setDateModal] = useState({
+    open: false,
+    from: "",
+    to: "",
+    notice: "",
+    openPayAfterSave: false,
+  });
+  const [dateUpdating, setDateUpdating] = useState(false);
   const [removingTravelerNo, setRemovingTravelerNo] = useState(null);
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
   const autoUploadTimersRef = useRef({});
@@ -1787,11 +1800,94 @@ const ApplicationDetails = () => {
     return Number.isFinite(fromServer) && fromServer > 0 ? fromServer : service + gst;
   };
 
+  const getTravelDaysDelta = (iso) => {
+    if (!iso) return Number.POSITIVE_INFINITY;
+    const target = new Date(iso);
+    if (Number.isNaN(target.getTime())) return Number.POSITIVE_INFINITY;
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    target.setHours(0, 0, 0, 0);
+    return Math.round((target - now) / 86400000);
+  };
+
+  const toYmdString = (iso) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+
+  const openChangeDateModal = (targetBooking = booking, options = {}) => {
+    if (!targetBooking) return;
+    const todayYmd = toYmdString(new Date());
+    const existingFrom = toYmdString(targetBooking.travelDate);
+    const existingTo = toYmdString(targetBooking.returnDate);
+    setDateModal({
+      open: true,
+      from: existingFrom && existingFrom >= todayYmd ? existingFrom : "",
+      to: existingTo && existingTo >= todayYmd ? existingTo : "",
+      notice:
+        options.notice ||
+        `Your selected travel date (${formatOrdinalDate(targetBooking.travelDate)}) has already passed. Please select a future travel date to continue with payment.`,
+      openPayAfterSave: Boolean(options.openPayAfterSave),
+    });
+  };
+
+  const closeChangeDateModal = () => {
+    if (dateUpdating) return;
+    setDateModal({ open: false, from: "", to: "", notice: "", openPayAfterSave: false });
+  };
+
+  const handleSaveTravelDate = async () => {
+    const appId = booking?._id || booking?.id;
+    if (!appId) return;
+    if (!dateModal.from) {
+      showToast("Please select a new departure date.", "error");
+      return;
+    }
+
+    const shouldOpenPay = dateModal.openPayAfterSave;
+    setDateUpdating(true);
+    try {
+      const { data } = await api.put(`/users/applications/${appId}`, {
+        travelDate: dateModal.from,
+        returnDate: dateModal.to || null,
+      });
+      const updatedApplication = data?.application || {
+        ...booking,
+        travelDate: dateModal.from,
+        returnDate: dateModal.to || null,
+      };
+      setLiveBooking(updatedApplication);
+      updateBookingDetails(appId, updatedApplication);
+      await fetchUserApplications();
+      showToast("Travel date updated! You can proceed with payment now.", "success");
+      setDateModal({ open: false, from: "", to: "", notice: "", openPayAfterSave: false });
+      if (shouldOpenPay && termsAccepted) {
+        handleProceedToPaymentSummary();
+      }
+    } catch (error) {
+      showToast(error.response?.data?.message || "Could not update travel date.", "error");
+    } finally {
+      setDateUpdating(false);
+    }
+  };
+
   const handleOpenPaymentTerms = () => {
     setTermsModalOpen(true);
   };
 
   const handleProceedToPaymentSummary = async () => {
+    if (booking?.paymentStatus !== "completed" && getTravelDaysDelta(booking?.travelDate) < 0) {
+      openChangeDateModal(booking, {
+        openPayAfterSave: true,
+        notice: `Your selected travel date (${formatOrdinalDate(booking?.travelDate)}) has already passed. Please select a future travel date to continue with payment.`,
+      });
+      return;
+    }
     if (!termsAccepted) {
       showToast("Please accept the terms and conditions.", "error");
       return;
@@ -1904,6 +2000,7 @@ const ApplicationDetails = () => {
     return !selectedPassport && hasEffectiveTravelerDocument(tNo, "passport", savedDocuments);
   }).length;
   const isPaymentDone = booking.paymentStatus === "completed";
+  const isTravelDatePassed = !isPaymentDone && getTravelDaysDelta(booking.travelDate) < 0;
   const isDocsDone = allTravelersComplete || (uploadedPassportCount === travelerCount && (!uploadSettings.enableGDriveUpload || driveLinkSaved));
   const isApprovedOrVisaReady = booking.status === "approved" || Boolean(booking.visaFilePath);
   const progressStepsDone = [true, isPaymentDone, isDocsDone, isApprovedOrVisaReady, Boolean(booking.visaFilePath)];
@@ -2246,6 +2343,29 @@ const ApplicationDetails = () => {
                     Download Visa
                   </a>
                 </div>
+              </section>
+            )}
+
+            {/* Expired Travel Date Banner for Unpaid Applications */}
+            {isTravelDatePassed && (
+              <section className="ad-expired-banner" aria-label="Travel date passed">
+                <div className="ad-expired-info">
+                  <span className="ad-expired-ic" aria-hidden="true">
+                    <AlertTriangle size={18} />
+                  </span>
+                  <div className="ad-expired-text">
+                    <strong>Travel date passed ({formatOrdinalDate(booking.travelDate)})</strong>
+                    <span>Update your travel date before completing payment.</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="ad-change-date-btn"
+                  onClick={() => openChangeDateModal(booking)}
+                >
+                  <Calendar size={15} />
+                  Update travel date
+                </button>
               </section>
             )}
 
@@ -3204,6 +3324,46 @@ const ApplicationDetails = () => {
           )}
         </div>
       </Modal>
+
+      {dateModal.open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: "rgba(0,0,0,0.7)" }}
+          onClick={closeChangeDateModal}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Update travel date"
+        >
+          <div
+            className="ud-bp-wrap ud-cal-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {dateModal.notice && (
+              <div className="ud-cal-top-notice" role="alert">
+                <AlertTriangle size={17} />
+                <span>{dateModal.notice}</span>
+              </div>
+            )}
+            <CompactDateRangePicker
+              key={booking?._id || booking?.id || "update-travel-date"}
+              inlineCalendarOnly
+              departureDate={dateModal.from}
+              returnDate={dateModal.to}
+              fromStatusLabel="From"
+              toStatusLabel="To"
+              doneLabel={dateUpdating ? "Saving..." : "Save Date"}
+              onDone={handleSaveTravelDate}
+              onCancel={closeChangeDateModal}
+              onDateChange={(field, val) =>
+                setDateModal((prev) => ({
+                  ...prev,
+                  [field === "departure" ? "from" : "to"]: val,
+                }))
+              }
+            />
+          </div>
+        </div>
+      )}
 
       <FilePreviewModal
         isOpen={Boolean(documentPreview)}

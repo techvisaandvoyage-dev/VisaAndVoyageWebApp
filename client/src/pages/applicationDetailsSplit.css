@@ -310,11 +310,11 @@
 .ad-chip.c-pay { color: var(--ad-amber); }
 .ad-chip.c-doc { color: #b8860b; }
 .ad-chip.c-ok  { color: var(--ad-ok); }
-.ad-chip.c-rev { color: #3b6fd8; }
+.ad-chip.c-rev { color: var(--ad-ac-d); }
 .ad-chip.c-err { color: var(--ad-red); }
 
 .ad-gpn .ad-chip {
-  background: var(--ad-bf);
+  background: var(--ad-bg);
   border-color: transparent;
   box-shadow: var(--ad-raise-s);
 }
@@ -1330,6 +1330,76 @@
 
 .ad-dpaste-r .ad-inp:focus {
   border-style: solid;
+}
+
+/* Expired Travel Date Banner (matches Boarding Pass dashboard warning) */
+.ad-expired-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px 22px;
+  margin-bottom: 20px;
+  border-radius: 22px;
+  border: 1.5px dashed color-mix(in srgb, var(--ad-amber) 45%, transparent);
+  background: color-mix(in srgb, var(--ad-amber) 14%, var(--ad-bg));
+  box-shadow: var(--ad-raise);
+}
+
+.ad-expired-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ad-expired-ic {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--ad-bg);
+  box-shadow: var(--ad-inset);
+  color: var(--ad-amber);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.ad-expired-text strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ad-ink);
+}
+
+.ad-expired-text span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ad-muted);
+}
+
+.ad-change-date-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+  background: var(--ad-amber);
+  color: #fff;
+  box-shadow: var(--master-btn-outer-drop-shadow);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.ad-change-date-btn:hover {
+  opacity: 0.94;
+  transform: translateY(-1px);
 }
 
 @media (max-width: 1000px) {
