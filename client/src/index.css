@@ -1024,11 +1024,8 @@ section.grid, #grid.grid {
   color: var(--ftt);
   padding: 56px 0 0;
   border-radius: 0 !important;
-  border-top: 1px solid var(--nl);
-  border-left: 0;
-  border-right: 0;
-  border-bottom: 0;
-  box-shadow: 0 -12px 24px -14px color-mix(in srgb, var(--nt) 45%, transparent);
+  border: 0;
+  box-shadow: 0 -10px 20px -14px color-mix(in srgb, var(--nt) 28%, transparent);
 }
 .ft .w {
   width: 100%;

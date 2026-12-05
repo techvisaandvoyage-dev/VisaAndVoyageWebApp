@@ -221,29 +221,29 @@ function UploadField({
               <button
                 type="button"
                 className="ca-small-btn ca-btn-preview"
-                title="Preview document"
+                title={copy?.previewButtonText || "Preview document"}
                 onClick={handlePreview}
               >
                 <Eye size={13} />
-                <span>Preview</span>
+                <span>{copy?.previewButtonText || "Preview"}</span>
               </button>
               <button
                 type="button"
                 className="ca-small-btn ca-btn-replace"
-                title="Replace file"
+                title={copy?.replaceButtonText || "Replace file"}
                 onClick={() => input.current?.click()}
               >
                 <RefreshCw size={12} />
-                <span>Replace</span>
+                <span>{copy?.replaceButtonText || "Replace"}</span>
               </button>
               <button
                 type="button"
                 className="ca-small-btn ca-btn-remove"
-                title="Remove file"
+                title={copy?.removeButtonText || "Remove file"}
                 onClick={handleRemove}
               >
                 <Trash2 size={12} />
-                <span>Remove</span>
+                <span>{copy?.removeButtonText || "Remove"}</span>
               </button>
             </div>
           ) : (
@@ -420,7 +420,7 @@ export default function CompactApplication({
         <div className="ca-form">
           <div className="ca-back-row">
             <button type="button" className="ca-back" onClick={onBack}>
-              <ArrowLeft size={18} />Back
+              <ArrowLeft size={18} />{startAppCopy?.backButtonText || "Back"}
             </button>
           </div>
           <header className="ca-heading">
@@ -496,7 +496,7 @@ export default function CompactApplication({
                 {missingTravelDate && (
                   <div role="alert" className="ca-inline-alert mt-2.5">
                     <AlertCircle size={15} />
-                    <span>Please select both departure and return travel dates.</span>
+                    <span>{startAppCopy?.dateWarningText || "Please select both departure and return travel dates."}</span>
                   </div>
                 )}
               </div>
@@ -607,7 +607,7 @@ export default function CompactApplication({
                         {validationAttempted && !String(traveler.name || "").trim() && (
                           <div role="alert" className="ca-inline-alert ca-accordion-alert">
                             <AlertCircle size={14} />
-                            <span>Please enter {travelerLabel} full name.</span>
+                            <span>{(startAppCopy?.nameRequiredError || "Please enter {traveler} full name.").replace(/{traveler}/gi, travelerLabel)}</span>
                           </div>
                         )}
                         <div
@@ -661,7 +661,7 @@ export default function CompactApplication({
                           {validationAttempted && !String(traveler.name || "").trim() && (
                             <div role="alert" className="ca-inline-alert mt-1.5">
                               <AlertCircle size={14} />
-                              <span>Please enter {travelerLabel} full name.</span>
+                              <span>{(startAppCopy?.nameRequiredError || "Please enter {traveler} full name.").replace(/{traveler}/gi, travelerLabel)}</span>
                             </div>
                           )}
                         </div>
@@ -905,13 +905,13 @@ export default function CompactApplication({
               money={money}
             />
             <div className="ca-total">
-              <span>Total to pay</span>
+              <span>{startAppCopy?.summaryTotalToPayLabel || "Total to pay"}</span>
               <b>{money(overallTotal)}</b>
             </div>
           </div>
           <p className="ca-security">
             <ShieldCheck size={20} />
-            <span>Your payment is safe and fully encrypted.</span>
+            <span>{startAppCopy?.summarySecurityNote || "Your payment is safe and fully encrypted."}</span>
           </p>
         </aside>
       </div>

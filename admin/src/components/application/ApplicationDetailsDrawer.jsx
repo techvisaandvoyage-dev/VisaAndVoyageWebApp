@@ -246,8 +246,11 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
   const [application, setApplication] = useState(null);
   const [loading, setLoading] = useState(true);
   const [visaFileUploading, setVisaFileUploading] = useState(false);
+  const [travelerVisaUploading, setTravelerVisaUploading] = useState({});
+  const [sendingVisaMail, setSendingVisaMail] = useState(false);
   const [updatingOtherDocs, setUpdatingOtherDocs] = useState({});
   const visaFileInputRef = useRef(null);
+  const travelerVisaInputRefs = useRef({});
   const [expandedTravelerDocs, setExpandedTravelerDocs] = useState({});
   const [uploadSettings, setUploadSettings] = useState({
     enableGDriveUpload: true,
@@ -651,6 +654,67 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
     }
   };
 
+  const handleTravelerVisaFileUpload = async (travelerNo, file) => {
+    if (!file) return;
+    const allowedTypes = [
+      "application/pdf",
+      "image/png",
+      "image/jpeg",
+      "image/jpg",
+      "image/webp",
+    ];
+    if (!allowedTypes.includes(file.type)) {
+      showToast("Only PDF, PNG, JPG, JPEG, and WEBP files are allowed.", "error");
+      return;
+    }
+
+    setTravelerVisaUploading((prev) => ({ ...prev, [travelerNo]: true }));
+    try {
+      const uploadFile = await compressImageFile(file);
+      if (uploadFile !== file) {
+        showToast("Large image compressed automatically before upload.", "info");
+      }
+      if (id.startsWith("bk-")) {
+        showToast("Cannot upload visa file for mock applications.", "info");
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("visaFile", uploadFile);
+      const { data } = await api.post(`/admin/applications/${id}/travelers/${travelerNo}/visa-file`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      if (data.success && data.application) {
+        setApplication(data.application);
+        showToast(`Traveler ${travelerNo} visa file uploaded & approved.`, "success");
+      }
+    } catch (error) {
+      console.error("Error uploading traveler visa file:", error);
+      showToast(error?.response?.data?.message || "Failed to upload traveler visa file", "error");
+    } finally {
+      setTravelerVisaUploading((prev) => ({ ...prev, [travelerNo]: false }));
+    }
+  };
+
+  const handleSendVisaMail = async () => {
+    if (!id || sendingVisaMail) return;
+    setSendingVisaMail(true);
+    try {
+      const { data } = await api.post(`/admin/applications/${id}/send-visa-mail`);
+      if (data?.success) {
+        if (data.application) setApplication(data.application);
+        showToast(data.message || "Visa update email sent successfully.", "success");
+      } else {
+        showToast(data?.message || "Failed to send visa email.", "error");
+      }
+    } catch (error) {
+      console.error("Error sending visa mail:", error);
+      showToast(error?.response?.data?.message || "Failed to send visa email", "error");
+    } finally {
+      setSendingVisaMail(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -815,10 +879,24 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
                     : `${progress.totalMissingDocuments} required document${progress.totalMissingDocuments === 1 ? "" : "s"} still missing.`}
                 </p>
               </div>
-              <h2 className="text-lg font-semibold text-text-primary border-b border-border pb-4 mb-4 flex items-center gap-2">
-                <FileText size={18} className="text-emerald-400" />
-                Uploaded Documents
-              </h2>
+              <div className="border-b border-border pb-4 mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-text-primary flex items-center gap-2">
+                  <FileText size={18} className="text-emerald-400" />
+                  Uploaded Documents
+                </h2>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  className="bg-cyan hover:bg-cyan-dim"
+                  leftIcon={<Mail size={14} />}
+                  loading={sendingVisaMail}
+                  disabled={sendingVisaMail}
+                  onClick={handleSendVisaMail}
+                >
+                  {sendingVisaMail ? "Sending…" : "Send Mail"}
+                </Button>
+              </div>
 
               {travelerDocumentCards.length > 0 && (
                 <div className="grid grid-cols-1 gap-3 mb-5 items-start">
@@ -869,19 +947,68 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
                             {hasTravelerDocs ? "Uploaded documents available" : "Documents aren't uploaded"}
                           </p>
                         </div>
-                        <div className="flex items-center justify-between mt-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
                           <StatusDropdown
                             currentStatus={traveler.status}
                             onChange={(status) => handleUpdateTravelerStatus(travelerNo, status)}
                           />
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="h-8 text-xs shrink-0"
-                            onClick={() => toggleTravelerDocuments(travelerNo)}
-                          >
-                            {isExpanded ? "Hide Documents" : "View Documents"}
-                          </Button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              ref={(el) => {
+                                travelerVisaInputRefs.current[travelerNo] = el;
+                              }}
+                              type="file"
+                              className="sr-only"
+                              accept=".pdf,image/png,image/jpeg,image/jpg,image/webp"
+                              disabled={Boolean(travelerVisaUploading[travelerNo])}
+                              onChange={(e) => {
+                                handleTravelerVisaFileUpload(travelerNo, e.target.files?.[0] ?? null);
+                                e.target.value = "";
+                              }}
+                            />
+                            {traveler.visaFilePath && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="h-8 text-xs shrink-0"
+                                leftIcon={<Download size={12} />}
+                                onClick={() =>
+                                  setDocumentPreview({
+                                    url: getFileUrl(traveler.visaFilePath),
+                                    name: `Traveler ${travelerNo} - Visa`,
+                                    type: "application/pdf",
+                                  })
+                                }
+                              >
+                                Open Visa
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant={traveler.visaFilePath ? "secondary" : "primary"}
+                              size="sm"
+                              className={`h-8 text-xs shrink-0 ${!traveler.visaFilePath ? "bg-cyan hover:bg-cyan-dim" : ""}`}
+                              leftIcon={<Upload size={12} />}
+                              loading={Boolean(travelerVisaUploading[travelerNo])}
+                              disabled={Boolean(travelerVisaUploading[travelerNo])}
+                              onClick={() => travelerVisaInputRefs.current[travelerNo]?.click()}
+                            >
+                              {travelerVisaUploading[travelerNo]
+                                ? "Uploading…"
+                                : traveler.visaFilePath
+                                  ? "Replace Visa"
+                                  : "Upload Visa"}
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="h-8 text-xs shrink-0"
+                              onClick={() => toggleTravelerDocuments(travelerNo)}
+                            >
+                              {isExpanded ? "Hide Documents" : "View Documents"}
+                            </Button>
+                          </div>
                         </div>
                       </div>
                       {isExpanded && (
@@ -1168,76 +1295,6 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
                   </span>
                 </li>
               </ul>
-            </Card>
-
-            <Card className="flex min-h-[280px] flex-col">
-              <h3 className="mb-4 shrink-0 border-b border-border pb-3 font-semibold text-text-primary">
-                Visa Delivery
-              </h3>
-              <input
-                ref={visaFileInputRef}
-                type="file"
-                className="sr-only"
-                accept=".pdf,image/png,image/jpeg,image/jpg,image/webp"
-                disabled={visaFileUploading}
-                onChange={(e) => {
-                  handleVisaFileUpload(e.target.files?.[0] ?? null);
-                  e.target.value = "";
-                }}
-              />
-
-              <div className="min-h-0 flex-1 space-y-3">
-                {application.visaFilePath ? (
-                  <>
-                    <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-                      <p className="text-sm font-semibold text-emerald-400">Visa file uploaded</p>
-                      <p className="mt-1 break-all text-xs text-text-muted">
-                        {application.visaFileName || application.visaFilePath.split("/").pop()}
-                      </p>
-                      {application.visaFileUploadedAt && (
-                        <p className="mt-1 text-xs text-text-muted">
-                          Uploaded on {fmtDate(application.visaFileUploadedAt)}
-                        </p>
-                      )}
-                    </div>
-                    <Button
-                      variant="secondary"
-                      fullWidth
-                      leftIcon={<Download size={14} />}
-                      onClick={() => setDocumentPreview({ url: getFileUrl(application.visaFilePath), name: "Visa File", type: "application/pdf" })}
-                    >
-                      Open file
-                    </Button>
-                  </>
-                ) : (
-                  <div className="rounded-xl border border-border bg-surface-2 p-4 text-sm text-text-secondary">
-                    No visa file has been sent to the applicant yet.
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-auto shrink-0 border-t border-border bg-surface pt-4">
-                <Button
-                  type="button"
-                  variant="primary"
-                  fullWidth
-                  className="bg-cyan hover:bg-cyan-dim"
-                  leftIcon={<Upload size={16} />}
-                  loading={visaFileUploading}
-                  disabled={visaFileUploading}
-                  onClick={() => visaFileInputRef.current?.click()}
-                >
-                  {visaFileUploading
-                    ? "Uploading…"
-                    : application.visaFilePath
-                      ? "Replace visa file"
-                      : "Upload visa file"}
-                </Button>
-                <p className="mt-3 flex items-center gap-1.5 text-xs text-text-muted">
-                  <UploadCloud size={14} className="shrink-0 text-cyan" />
-                  PDF, PNG, JPG, JPEG, WEBP
-                </p>
-              </div>
             </Card>
           </div>
         </div>

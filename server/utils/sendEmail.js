@@ -159,7 +159,91 @@ const createMailTransport = async (config) => {
   throw new Error('Unknown mail configuration');
 };
 
+const fs = require('fs');
+
+const sendViaResend = async (options) => {
+  const resendApiKey = String(process.env.RESEND_API_KEY || '').trim();
+  if (!resendApiKey) return false;
+
+  const fromEmail =
+    process.env.RESEND_FROM_EMAIL ||
+    (options.fromName ? `${options.fromName} <noreply@visavo.in>` : 'Visa & Voyage <noreply@visavo.in>');
+
+  const resendAttachments = [];
+  if (Array.isArray(options.attachments)) {
+    for (const att of options.attachments) {
+      if (!att) continue;
+      let contentBase64 = '';
+      if (Buffer.isBuffer(att.content)) {
+        contentBase64 = att.content.toString('base64');
+      } else if (typeof att.content === 'string') {
+        contentBase64 = Buffer.from(att.content).toString('base64');
+      } else if (att.path && fs.existsSync(att.path)) {
+        contentBase64 = fs.readFileSync(att.path).toString('base64');
+      }
+      if (!contentBase64) continue;
+
+      const entry = {
+        filename: att.filename || 'attachment',
+        content: contentBase64,
+      };
+      if (att.cid) {
+        entry.content_id = att.cid;
+      }
+      resendAttachments.push(entry);
+    }
+  }
+
+  const sendRequest = async (from) => {
+    const payload = {
+      from,
+      to: [options.email],
+      subject: options.subject,
+      ...(options.html ? { html: options.html } : {}),
+      ...(options.message ? { text: options.message } : {}),
+      ...(resendAttachments.length ? { attachments: resendAttachments } : {}),
+    };
+    return fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
+    });
+  };
+
+  try {
+    const res = await sendRequest(fromEmail);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      console.log(`[Resend] Email sent to ${options.email} (ID: ${data?.id})`);
+      return true;
+    }
+    console.warn(`[Resend] Email status ${res.status}:`, data);
+
+    if (res.status === 403 && !fromEmail.includes('onboarding@resend.dev')) {
+      const fallbackFrom = `${options.fromName || 'Visa & Voyage'} <onboarding@resend.dev>`;
+      const fallbackRes = await sendRequest(fallbackFrom);
+      const fallbackData = await fallbackRes.json().catch(() => ({}));
+      if (fallbackRes.ok) {
+        console.log(`[Resend Fallback] Email sent to ${options.email} (ID: ${fallbackData?.id})`);
+        return true;
+      }
+      console.warn(`[Resend Fallback] Email status ${fallbackRes.status}:`, fallbackData);
+    }
+  } catch (err) {
+    console.warn('[Resend] Email failed:', err.message || err);
+  }
+  return false;
+};
+
 const sendEmail = async (options) => {
+  if (await sendViaResend(options)) {
+    return true;
+  }
+
   const config = await getMailConfig();
   if (!config) {
     if (!missingEmailEnvLogged) {
@@ -183,11 +267,14 @@ const sendEmail = async (options) => {
   }
 
   const mailOptions = {
-    from: `Visa & Voyage Security <${fromAddress}>`,
+    from: `${options.fromName || 'Visa & Voyage Security'} <${fromAddress}>`,
     to: options.email,
     subject: options.subject,
     text: options.message,
     html: options.html,
+    ...(Array.isArray(options.attachments) && options.attachments.length
+      ? { attachments: options.attachments }
+      : {}),
   };
 
   try {

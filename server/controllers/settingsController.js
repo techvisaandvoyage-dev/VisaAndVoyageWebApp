@@ -143,10 +143,14 @@ const START_APPLICATION_PAGE_COPY_FALLBACK = {
   dateWarningText: 'Select both travel dates to continue.',
 
   // Traveler Form Manager
+  backButtonText: 'Back',
   badgeText: 'TRAVEL DETAILS',
   title: 'Start your application',
   subtitle: 'Fill travel details below to continue with your {country} visa process.',
+  visaTypeCardTitle: 'Type of Visa',
   visaTypeLabel: 'Type of Visa',
+  travelerSectionHeading: 'Who is travelling?',
+  stepperHeading: 'How many people are applying?',
   travelerPrefix: 'Traveler',
   nameOnlyTag: 'Name only',
   fullNameLabel: 'Full name (as on passport)',
@@ -165,6 +169,8 @@ const START_APPLICATION_PAGE_COPY_FALLBACK = {
   summaryAddedInFormBadge: 'Added in form',
   summaryGovFeeLabel: 'Government Fee',
   summaryServiceFeeLabel: 'Our Service Fee',
+  summaryTotalToPayLabel: 'Total to pay',
+  summarySecurityNote: 'Your payment is safe and fully encrypted.',
   summaryDocNoticeTitle: 'No worries — you can upload your documents anytime later.',
   summaryDocNoticeDescription: 'After payment, your application will remain available in My Dashboard → Open Your Application → Upload Documents, where you can upload documents for each traveler whenever it’s convenient for you.',
 
@@ -189,6 +195,7 @@ const START_APPLICATION_PAGE_COPY_FALLBACK = {
   showPassportUpload: true,
   passportUploadLabel: 'Passport Upload',
   uploadButtonText: 'Upload',
+  previewButtonText: 'Preview',
   replaceButtonText: 'Replace File',
   removeButtonText: 'Remove',
   passportUploadedText: 'Passport uploaded',
@@ -292,6 +299,7 @@ const sanitizeUserProfilePageCopy = (input = {}) => {
 const USER_DASHBOARD_PAGE_COPY_FALLBACK = {
   // Header & Actions
   backToHomepageText: 'Back to Homepage',
+  heroHeading: 'Your visa applications',
   overviewSubtitle: "Here's an overview of your visa applications.",
   myProfileButtonText: 'My Profile',
   newApplicationButtonText: 'New Application',
@@ -303,20 +311,34 @@ const USER_DASHBOARD_PAGE_COPY_FALLBACK = {
   phoneLabel: 'Phone',
   emptyAccountPlaceholder: '—',
 
-  // Summary Statistics Cards
+  // Summary Statistics Cards & Status Tabs
   totalApplicationsLabel: 'Total Applications',
   approvedLabel: 'Approved',
   underReviewLabel: 'Under Review',
   pendingActionLabel: 'Pending Action',
 
+  // Urgent Action & All Caught Up Banner
+  urgentNeedActionSingleText: 'application needs your action',
+  urgentNeedActionPluralText: 'applications need your action',
+  urgentMostUrgentPrefix: 'Most urgent:',
+  urgentTravelPrefix: 'travel',
+  urgentPayButtonPrefix: 'Pay',
+  urgentUploadDocsButtonText: 'Upload docs',
+  allCaughtUpTitle: 'You are all caught up',
+  allCaughtUpSubtitle: 'No pending payments or missing documents right now.',
+
   // Received Visa Files Section
   receivedVisaFilesTitle: 'Received Visa Files',
   receivedVisaFilesEmptyText: 'Approved visa files sent by admin will appear here.',
   openFileButtonText: 'Open File',
+  sentOnPrefix: 'Sent on',
 
   // My Applications Section & Filters
   myApplicationsTitle: 'My Applications',
   searchCountryPlaceholder: 'Search country...',
+  travelDateRangePlaceholder: 'Travel date range',
+  sortTravelDateLabel: 'Travel date',
+  sortRecentlyAppliedLabel: 'Recently applied',
   allStatusFilterLabel: 'All Status',
   docPendingFilterLabel: 'Doc Pending',
   uploadDriveLinkFilterLabel: 'Upload Drive Link',
@@ -325,6 +347,34 @@ const USER_DASHBOARD_PAGE_COPY_FALLBACK = {
   rejectedFilterLabel: 'Rejected',
   noApplicationsFoundText: 'No applications found.',
   startNewApplicationButtonText: 'Start New Application',
+
+  // Application Card & Progress Bar
+  pendingPaymentChipText: 'Pending payment',
+  documentsPendingChipText: 'Documents pending',
+  appIdLabel: 'App ID:',
+  appliedLabel: 'Applied:',
+  travelLabel: 'Travel:',
+  documentsUploadedText: 'Documents uploaded',
+  noDocumentsText: 'No documents',
+  passportUploadedText: 'Passport uploaded',
+  noPassportText: 'No passport',
+  driveLinkAddedText: 'Drive link added',
+  noDriveLinkText: 'No drive link',
+  govFeeLabel: 'Government Fee',
+  serviceFeeLabel: 'Our Service Fee',
+  gstLabel: 'GST',
+  totalAmountLabel: 'Total Amount',
+  travelDatePassedText: 'Travel date passed',
+  uploadDocumentsButtonText: 'Upload documents',
+  downloadVisaButtonText: 'Download visa',
+  viewButtonText: 'View',
+  expiredDateSubtitle: 'Update your travel date before completing payment.',
+  updateTravelDateButtonText: 'Update travel date',
+  stepAppliedLabel: 'Applied',
+  stepPaymentLabel: 'Payment',
+  stepDocumentsLabel: 'Documents',
+  stepReviewLabel: 'Review',
+  stepVisaLabel: 'Visa',
 };
 
 const sanitizeUserDashboardPageCopy = (input = {}) => {

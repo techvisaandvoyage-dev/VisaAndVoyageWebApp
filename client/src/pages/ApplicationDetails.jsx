@@ -318,7 +318,9 @@ const ApplicationDetails = () => {
   const location = useLocation();
   const { user } = useAuthStore();
   const { bookings, updateBookingDetails, fetchUserApplications } = useDataStore();
-  const storeBooking = bookings.find((b) => String(b._id || b.id) === String(id));
+  const storeBooking = bookings.find(
+    (b) => String(b._id || b.id) === String(id) || String(b.applicationId || "") === String(id)
+  );
   const { showToast } = useUIStore();
   const { documentCatalog, display } = useCountries();
 
@@ -424,11 +426,15 @@ const ApplicationDetails = () => {
   };
 
   useEffect(() => {
+    let active = true;
     const load = async () => {
       setLoading(true);
+      setBookingLoaded(false);
+      setLiveBooking(null);
+
       try {
         const { data } = await api.get("/config/upload-settings");
-        if (data?.success && data.config) {
+        if (active && data?.success && data.config) {
           setUploadSettings(data.config);
           try {
             localStorage.setItem("vb-upload-settings", JSON.stringify(data.config));
@@ -437,23 +443,33 @@ const ApplicationDetails = () => {
       } catch (err) {
         console.error("Failed to load upload settings:", err);
       }
-      await fetchUserApplications();
+
       if (id) {
-        try {
-          const { data } = await api.get(`/users/applications/${id}`);
-          setLiveBooking(data?.success ? data.application : null);
-        } catch (err) {
-          console.error("Failed to load current application:", err);
-          setLiveBooking(null);
-        } finally {
+        const [, appResult] = await Promise.allSettled([
+          fetchUserApplications(),
+          api.get(`/users/applications/${encodeURIComponent(id)}`),
+        ]);
+        if (active) {
+          if (appResult.status === "fulfilled" && appResult.value?.data?.success) {
+            setLiveBooking(appResult.value.data.application);
+          } else {
+            if (appResult.status === "rejected") {
+              console.error("Failed to load current application:", appResult.reason);
+            }
+            setLiveBooking(null);
+          }
           setBookingLoaded(true);
         }
       } else {
-        setBookingLoaded(true);
+        await fetchUserApplications();
+        if (active) setBookingLoaded(true);
       }
-      setLoading(false);
+      if (active) setLoading(false);
     };
     load();
+    return () => {
+      active = false;
+    };
   }, [fetchUserApplications, id]);
 
   useEffect(() => () => {
@@ -550,7 +566,7 @@ const ApplicationDetails = () => {
     };
   }, [termsModalOpen, termsPage]);
 
-  const booking = bookingLoaded ? liveBooking : storeBooking;
+  const booking = liveBooking || storeBooking;
 
   const getSharedDriveLink = () => {
     const root = String(booking?.gdriveLink || "").trim();
@@ -1084,31 +1100,8 @@ const ApplicationDetails = () => {
         block: "start",
       });
     }, 150);
-    const handleDownloadReceipt = async () => {
-    const appId = booking?._id || booking?.id;
-    if (!appId || downloadingReceipt) return;
-    setDownloadingReceipt(true);
-    try {
-      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
-        responseType: "blob",
-      });
-      const blob = new Blob([response.data], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
-    } finally {
-      setDownloadingReceipt(false);
-    }
-  };
 
-  return () => window.clearTimeout(timer);
+    return () => window.clearTimeout(timer);
   }, [loading, booking, hashExpandedTravelerNo]);
 
   if (loading) {
@@ -1116,37 +1109,13 @@ const ApplicationDetails = () => {
   }
 
   if (!booking) {
-    const handleDownloadReceipt = async () => {
-    const appId = booking?._id || booking?.id;
-    if (!appId || downloadingReceipt) return;
-    setDownloadingReceipt(true);
-    try {
-      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
-        responseType: "blob",
-      });
-      const blob = new Blob([response.data], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
-    } finally {
-      setDownloadingReceipt(false);
-    }
-  };
-
-  return (
+    return (
       <div className="min-h-screen bg-background flex flex-col">
         <Navbar />
         <div className="flex-1 flex flex-col items-center justify-center p-4 text-center">
           <h2 className="text-2xl font-bold text-text-primary mb-2">Application Not Found</h2>
           <p className="text-text-secondary mb-6">We couldn't find the requested application.</p>
-          <Button variant="primary" onClick={handleBack}>
+          <Button variant="primary" onClick={() => navigate("/dashboard", { replace: true })}>
             Return to Dashboard
           </Button>
         </div>
@@ -1999,24 +1968,40 @@ const ApplicationDetails = () => {
     const selectedPassport = selectedDocs[passportInputKey];
     return !selectedPassport && hasEffectiveTravelerDocument(tNo, "passport", savedDocuments);
   }).length;
+  const travellerDocsArr = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
+  const allTravelersApproved =
+    travelerCount > 0 &&
+    Array.from({ length: travelerCount }, (_, i) => i + 1).every((tNo) => {
+      const td = travellerDocsArr.find((t) => Number(t.travelerNo) === tNo);
+      return td?.status === "approved" || Boolean(td?.visaFilePath);
+    });
+  const allTravelersHaveVisa =
+    travelerCount > 0 &&
+    Array.from({ length: travelerCount }, (_, i) => i + 1).every((tNo) => {
+      const td = travellerDocsArr.find((t) => Number(t.travelerNo) === tNo);
+      return Boolean(td?.visaFilePath);
+    });
+
   const isPaymentDone = booking.paymentStatus === "completed";
   const isTravelDatePassed = !isPaymentDone && getTravelDaysDelta(booking.travelDate) < 0;
   const isDocsDone = allTravelersComplete || (uploadedPassportCount === travelerCount && (!uploadSettings.enableGDriveUpload || driveLinkSaved));
-  const isApprovedOrVisaReady = booking.status === "approved" || Boolean(booking.visaFilePath);
-  const progressStepsDone = [true, isPaymentDone, isDocsDone, isApprovedOrVisaReady, Boolean(booking.visaFilePath)];
+  const isApprovedOrVisaReady = booking.status === "approved" || Boolean(booking.visaFilePath) || allTravelersApproved;
+  const isVisaStepComplete = Boolean(booking.visaFilePath) || allTravelersHaveVisa || allTravelersApproved;
+  const progressStepsDone = [true, isPaymentDone, isDocsDone, isApprovedOrVisaReady, isVisaStepComplete];
   const activeProgressIndex = progressStepsDone.indexOf(false);
+  const effectiveBookingStatus = allTravelersApproved && booking.status !== "rejected" ? "approved" : booking.status;
   const statusChipClass =
-    booking.status === "approved"
+    effectiveBookingStatus === "approved"
       ? "c-ok"
-      : booking.status === "rejected"
+      : effectiveBookingStatus === "rejected"
         ? "c-err"
         : isPaymentDone
           ? "c-rev"
           : "c-pay";
   const statusChipLabel =
-    booking.status === "approved"
+    effectiveBookingStatus === "approved"
       ? "Approved"
-      : booking.status === "rejected"
+      : effectiveBookingStatus === "rejected"
         ? "Rejected"
         : detailsHeaderStatus === "pending_payment"
           ? "Pending Payment"
@@ -2526,7 +2511,35 @@ const ApplicationDetails = () => {
                     }
                   };
 
-                  const showRemoveTraveler = !isPaymentDone && canUploadDocuments && travelerCount > 1;
+                  const travelerDocRecord = Array.isArray(booking?.travellerDocuments)
+                    ? booking.travellerDocuments.find((t) => Number(t.travelerNo) === Number(travelerNo))
+                    : null;
+                  const travelerVisaPath =
+                    travelerDocRecord?.visaFilePath ||
+                    (booking?.status === "approved" && booking?.visaFilePath ? booking.visaFilePath : "");
+                  const rawVisaFileRef =
+                    travelerDocRecord?.visaFileName ||
+                    (travelerVisaPath === booking?.visaFilePath ? booking?.visaFileName : "") ||
+                    travelerVisaPath;
+                  const visaExtMatch = String(rawVisaFileRef || "").split("?")[0].match(/\.[a-zA-Z0-9]{2,5}$/);
+                  const visaExt = visaExtMatch ? visaExtMatch[0].toLowerCase() : ".pdf";
+                  const cleanFilePart = (val, fallback) =>
+                    String(val || fallback).trim().replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "") || fallback;
+                  const travelerVisaName = `Visa-Voyage-${cleanFilePart(
+                    traveler.travelerName || travelerDocRecord?.travelerName,
+                    `Traveler-${travelerNo}`
+                  )}-${cleanFilePart(booking?.countryName, "Country")}-Visa${visaExt}`;
+                  const travelerStatus = String(travelerDocRecord?.status || "").toLowerCase();
+                  const isTravelerApproved =
+                    travelerStatus === "approved" ||
+                    Boolean(travelerDocRecord?.visaFilePath) ||
+                    (booking?.status === "approved" && travelerStatus !== "rejected");
+                  const isTravelerRejected = !isTravelerApproved && travelerStatus === "rejected";
+                  const isTravelerUnderReview = !isTravelerApproved && !isTravelerRejected && travelerStatus === "review";
+                  const isTravelerSubmitted = !isTravelerApproved && !isTravelerRejected && travelerStatus === "submitted";
+                  const hasTravelerVisaFile = Boolean(travelerVisaPath);
+
+                  const showRemoveTraveler = !isTravelerApproved && !isTravelerRejected && !isPaymentDone && canUploadDocuments && travelerCount > 1;
                   const isFileMode = Boolean(uploadSettings.enableFileUpload);
                   const isAccordionOpen = isFileMode && Number(activeExpandedTravelerNo) === Number(travelerNo);
                   const submittedDocCount = isFileMode
@@ -2575,27 +2588,103 @@ const ApplicationDetails = () => {
                             <span className="block text-xs text-red-600 mt-0.5">{passportError}</span>
                           )}
                         </div>
-                        <span
-                          className={`ad-chip ${
-                            (isFileMode ? allTravelerDocsUploaded : (travelerDocsOk || hasSuccessfulUpload))
-                              ? "c-ok"
-                              : "c-doc"
-                          } ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
-                          title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
-                          onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
-                        >
-                          {isFileMode
-                            ? allTravelerDocsUploaded
-                              ? "Docs submitted"
-                              : "Pending Upload Doc"
-                            : travelerDocsOk
-                              ? "Docs submitted"
-                              : hasSuccessfulUpload
-                                ? "Passport uploaded"
-                                : "Pending Upload Doc"}
-                        </span>
+                        {isTravelerApproved ? (
+                          <span
+                            className={`ad-chip c-ok ${hasTravelerVisaFile ? "cursor-pointer" : ""}`}
+                            title={hasTravelerVisaFile ? "Click to preview visa" : undefined}
+                            onClick={
+                              hasTravelerVisaFile
+                                ? () =>
+                                    setDocumentPreview({
+                                      url: getFileUrl(travelerVisaPath),
+                                      fileName: travelerVisaName,
+                                      type: "application/pdf",
+                                    })
+                                : undefined
+                            }
+                          >
+                            Visa Approved
+                          </span>
+                        ) : isTravelerRejected ? (
+                          <span className="ad-chip c-err">Rejected</span>
+                        ) : isTravelerUnderReview ? (
+                          <span
+                            className={`ad-chip c-rev ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
+                            title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
+                            onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
+                          >
+                            Under Review
+                          </span>
+                        ) : isTravelerSubmitted ? (
+                          <span
+                            className={`ad-chip c-ok ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
+                            title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
+                            onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
+                          >
+                            Submitted
+                          </span>
+                        ) : (
+                          <span
+                            className={`ad-chip ${
+                              (isFileMode ? allTravelerDocsUploaded : (travelerDocsOk || hasSuccessfulUpload))
+                                ? "c-ok"
+                                : "c-doc"
+                            } ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
+                            title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
+                            onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
+                          >
+                            {isFileMode
+                              ? allTravelerDocsUploaded
+                                ? "Docs submitted"
+                                : "Pending Upload Doc"
+                              : travelerDocsOk
+                                ? "Docs submitted"
+                                : hasSuccessfulUpload
+                                  ? "Passport uploaded"
+                                  : "Pending Upload Doc"}
+                          </span>
+                        )}
                         <div className="ad-trb">
-                          {isFileMode ? (
+                          {isTravelerApproved ? (
+                            hasTravelerVisaFile ? (
+                              <button
+                                type="button"
+                                className="ad-btn pri sm"
+                                onClick={async () => {
+                                  const fileUrl = getFileUrl(travelerVisaPath);
+                                  try {
+                                    const res = await fetch(fileUrl);
+                                    if (!res.ok) throw new Error("fetch failed");
+                                    const blob = await res.blob();
+                                    const blobUrl = URL.createObjectURL(blob);
+                                    const link = document.createElement("a");
+                                    link.href = blobUrl;
+                                    link.download = travelerVisaName;
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    link.remove();
+                                    URL.revokeObjectURL(blobUrl);
+                                  } catch {
+                                    const link = document.createElement("a");
+                                    link.href = fileUrl;
+                                    link.download = travelerVisaName;
+                                    link.target = "_blank";
+                                    link.rel = "noopener noreferrer";
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    link.remove();
+                                  }
+                                }}
+                              >
+                                <Download size={14} />
+                                Download Visa
+                              </button>
+                            ) : (
+                              <span className="ad-chip c-ok">Approved</span>
+                            )
+                          ) : isTravelerRejected ? (
+                            <span className="ad-chip c-err">Not Approved</span>
+                          ) : isFileMode ? (
                             <button
                               type="button"
                               className={`ad-doc-toggle ${isAccordionOpen ? "is-open" : ""} ${allTravelerDocsUploaded ? "is-complete" : ""}`}

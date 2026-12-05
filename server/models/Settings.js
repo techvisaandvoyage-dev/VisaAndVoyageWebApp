@@ -422,10 +422,14 @@ const settingsSchema = new mongoose.Schema({
     dateWarningText: { type: String, default: "Select both travel dates to continue.", trim: true },
 
     // Traveler Form Manager (Tab: traveler-form-manager)
+    backButtonText: { type: String, default: "Back", trim: true },
     badgeText: { type: String, default: "TRAVEL DETAILS", trim: true },
     title: { type: String, default: "Start your application", trim: true },
     subtitle: { type: String, default: "Fill travel details below to continue with your {country} visa process.", trim: true },
+    visaTypeCardTitle: { type: String, default: "Type of Visa", trim: true },
     visaTypeLabel: { type: String, default: "Type of Visa", trim: true },
+    travelerSectionHeading: { type: String, default: "Who is travelling?", trim: true },
+    stepperHeading: { type: String, default: "How many people are applying?", trim: true },
     travelerPrefix: { type: String, default: "Traveler", trim: true },
     nameOnlyTag: { type: String, default: "Name only", trim: true },
     fullNameLabel: { type: String, default: "Full name (as on passport)", trim: true },
@@ -444,6 +448,8 @@ const settingsSchema = new mongoose.Schema({
     summaryAddedInFormBadge: { type: String, default: "Added in form", trim: true },
     summaryGovFeeLabel: { type: String, default: "Government Fee", trim: true },
     summaryServiceFeeLabel: { type: String, default: "Our Service Fee", trim: true },
+    summaryTotalToPayLabel: { type: String, default: "Total to pay", trim: true },
+    summarySecurityNote: { type: String, default: "Your payment is safe and fully encrypted.", trim: true },
     summaryDocNoticeTitle: {
       type: String,
       default: "No worries — you can upload your documents anytime later.",
@@ -479,6 +485,7 @@ const settingsSchema = new mongoose.Schema({
     showPassportUpload: { type: Boolean, default: true },
     passportUploadLabel: { type: String, default: "Passport Upload", trim: true },
     uploadButtonText: { type: String, default: "Upload", trim: true },
+    previewButtonText: { type: String, default: "Preview", trim: true },
     replaceButtonText: { type: String, default: "Replace File", trim: true },
     removeButtonText: { type: String, default: "Remove", trim: true },
     passportUploadedText: { type: String, default: "Passport uploaded", trim: true },
@@ -563,6 +570,7 @@ const settingsSchema = new mongoose.Schema({
   userDashboardPageCopy: {
     // Header & Actions
     backToHomepageText: { type: String, default: "Back to Homepage", trim: true },
+    heroHeading: { type: String, default: "Your visa applications", trim: true },
     overviewSubtitle: { type: String, default: "Here's an overview of your visa applications.", trim: true },
     myProfileButtonText: { type: String, default: "My Profile", trim: true },
     newApplicationButtonText: { type: String, default: "New Application", trim: true },
@@ -574,20 +582,34 @@ const settingsSchema = new mongoose.Schema({
     phoneLabel: { type: String, default: "Phone", trim: true },
     emptyAccountPlaceholder: { type: String, default: "—", trim: true },
 
-    // Summary Statistics Cards
+    // Summary Statistics Cards & Status Tabs
     totalApplicationsLabel: { type: String, default: "Total Applications", trim: true },
     approvedLabel: { type: String, default: "Approved", trim: true },
     underReviewLabel: { type: String, default: "Under Review", trim: true },
     pendingActionLabel: { type: String, default: "Pending Action", trim: true },
 
+    // Urgent Action & All Caught Up Banner
+    urgentNeedActionSingleText: { type: String, default: "application needs your action", trim: true },
+    urgentNeedActionPluralText: { type: String, default: "applications need your action", trim: true },
+    urgentMostUrgentPrefix: { type: String, default: "Most urgent:", trim: true },
+    urgentTravelPrefix: { type: String, default: "travel", trim: true },
+    urgentPayButtonPrefix: { type: String, default: "Pay", trim: true },
+    urgentUploadDocsButtonText: { type: String, default: "Upload docs", trim: true },
+    allCaughtUpTitle: { type: String, default: "You are all caught up", trim: true },
+    allCaughtUpSubtitle: { type: String, default: "No pending payments or missing documents right now.", trim: true },
+
     // Received Visa Files Section
     receivedVisaFilesTitle: { type: String, default: "Received Visa Files", trim: true },
     receivedVisaFilesEmptyText: { type: String, default: "Approved visa files sent by admin will appear here.", trim: true },
     openFileButtonText: { type: String, default: "Open File", trim: true },
+    sentOnPrefix: { type: String, default: "Sent on", trim: true },
 
     // My Applications Section & Filters
     myApplicationsTitle: { type: String, default: "My Applications", trim: true },
     searchCountryPlaceholder: { type: String, default: "Search country...", trim: true },
+    travelDateRangePlaceholder: { type: String, default: "Travel date range", trim: true },
+    sortTravelDateLabel: { type: String, default: "Travel date", trim: true },
+    sortRecentlyAppliedLabel: { type: String, default: "Recently applied", trim: true },
     allStatusFilterLabel: { type: String, default: "All Status", trim: true },
     docPendingFilterLabel: { type: String, default: "Doc Pending", trim: true },
     uploadDriveLinkFilterLabel: { type: String, default: "Upload Drive Link", trim: true },
@@ -596,6 +618,34 @@ const settingsSchema = new mongoose.Schema({
     rejectedFilterLabel: { type: String, default: "Rejected", trim: true },
     noApplicationsFoundText: { type: String, default: "No applications found.", trim: true },
     startNewApplicationButtonText: { type: String, default: "Start New Application", trim: true },
+
+    // Application Card & Progress Bar
+    pendingPaymentChipText: { type: String, default: "Pending payment", trim: true },
+    documentsPendingChipText: { type: String, default: "Documents pending", trim: true },
+    appIdLabel: { type: String, default: "App ID:", trim: true },
+    appliedLabel: { type: String, default: "Applied:", trim: true },
+    travelLabel: { type: String, default: "Travel:", trim: true },
+    documentsUploadedText: { type: String, default: "Documents uploaded", trim: true },
+    noDocumentsText: { type: String, default: "No documents", trim: true },
+    passportUploadedText: { type: String, default: "Passport uploaded", trim: true },
+    noPassportText: { type: String, default: "No passport", trim: true },
+    driveLinkAddedText: { type: String, default: "Drive link added", trim: true },
+    noDriveLinkText: { type: String, default: "No drive link", trim: true },
+    govFeeLabel: { type: String, default: "Government Fee", trim: true },
+    serviceFeeLabel: { type: String, default: "Our Service Fee", trim: true },
+    gstLabel: { type: String, default: "GST", trim: true },
+    totalAmountLabel: { type: String, default: "Total Amount", trim: true },
+    travelDatePassedText: { type: String, default: "Travel date passed", trim: true },
+    uploadDocumentsButtonText: { type: String, default: "Upload documents", trim: true },
+    downloadVisaButtonText: { type: String, default: "Download visa", trim: true },
+    viewButtonText: { type: String, default: "View", trim: true },
+    expiredDateSubtitle: { type: String, default: "Update your travel date before completing payment.", trim: true },
+    updateTravelDateButtonText: { type: String, default: "Update travel date", trim: true },
+    stepAppliedLabel: { type: String, default: "Applied", trim: true },
+    stepPaymentLabel: { type: String, default: "Payment", trim: true },
+    stepDocumentsLabel: { type: String, default: "Documents", trim: true },
+    stepReviewLabel: { type: String, default: "Review", trim: true },
+    stepVisaLabel: { type: String, default: "Visa", trim: true },
   },
     /** Shown on the landing page under the hero search bar as four editable highlight cards. */
     landingHeroHighlights: {

@@ -1296,10 +1296,14 @@ const DEFAULT_START_APPLICATION_PAGE_COPY = {
   dateWarningText: "Select both travel dates to continue.",
 
   // Traveler Form Manager
+  backButtonText: "Back",
   badgeText: "TRAVEL DETAILS",
   title: "Start your application",
   subtitle: "Fill travel details below to continue with your {country} visa process.",
+  visaTypeCardTitle: "Type of Visa",
   visaTypeLabel: "Type of Visa",
+  travelerSectionHeading: "Who is travelling?",
+  stepperHeading: "How many people are applying?",
   travelerPrefix: "Traveler",
   nameOnlyTag: "Name only",
   fullNameLabel: "Full name (as on passport)",
@@ -1318,6 +1322,8 @@ const DEFAULT_START_APPLICATION_PAGE_COPY = {
   summaryAddedInFormBadge: "Added in form",
   summaryGovFeeLabel: "Government Fee",
   summaryServiceFeeLabel: "Our Service Fee",
+  summaryTotalToPayLabel: "Total to pay",
+  summarySecurityNote: "Your payment is safe and fully encrypted.",
   summaryDocNoticeTitle: "No worries — you can upload your documents anytime later.",
   summaryDocNoticeDescription: "After payment, your application will remain available in My Dashboard → Open Your Application → Upload Documents, where you can upload documents for each traveler whenever it’s convenient for you.",
 
@@ -1342,6 +1348,7 @@ const DEFAULT_START_APPLICATION_PAGE_COPY = {
   showPassportUpload: true,
   passportUploadLabel: "Passport Upload",
   uploadButtonText: "Upload",
+  previewButtonText: "Preview",
   replaceButtonText: "Replace File",
   removeButtonText: "Remove",
   showOptionalDocs: true,
@@ -9079,6 +9086,20 @@ const Dashboard = () => {
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <Input
+                            label="Back Button Text"
+                            placeholder="Back"
+                            value={settingsForm.startApplicationPageCopy?.backButtonText ?? ""}
+                            onChange={(e) =>
+                              setSettingsForm((p) => ({
+                                ...p,
+                                startApplicationPageCopy: {
+                                  ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
+                                  backButtonText: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          <Input
                             label="Top Badge Text"
                             placeholder="TRAVEL DETAILS"
                             value={settingsForm.startApplicationPageCopy?.badgeText ?? ""}
@@ -9092,20 +9113,22 @@ const Dashboard = () => {
                               }))
                             }
                           />
-                          <Input
-                            label="Main Page Heading"
-                            placeholder="Start your application"
-                            value={settingsForm.startApplicationPageCopy?.title ?? ""}
-                            onChange={(e) =>
-                              setSettingsForm((p) => ({
-                                ...p,
-                                startApplicationPageCopy: {
-                                  ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
-                                  title: e.target.value,
-                                },
-                              }))
-                            }
-                          />
+                          <div className="md:col-span-2">
+                            <Input
+                              label="Main Page Heading"
+                              placeholder="Start your application"
+                              value={settingsForm.startApplicationPageCopy?.title ?? ""}
+                              onChange={(e) =>
+                                setSettingsForm((p) => ({
+                                  ...p,
+                                  startApplicationPageCopy: {
+                                    ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
+                                    title: e.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                          </div>
                           <div className="md:col-span-2">
                             <Input
                               label="Page Subtitle (Use {country} as dynamic destination placeholder)"
@@ -9123,6 +9146,20 @@ const Dashboard = () => {
                             />
                           </div>
                           <Input
+                            label="Visa Type Card Heading"
+                            placeholder="Type of Visa"
+                            value={settingsForm.startApplicationPageCopy?.visaTypeCardTitle ?? ""}
+                            onChange={(e) =>
+                              setSettingsForm((p) => ({
+                                ...p,
+                                startApplicationPageCopy: {
+                                  ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
+                                  visaTypeCardTitle: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          <Input
                             label="Visa Type Dropdown Label"
                             placeholder="Type of Visa"
                             value={settingsForm.startApplicationPageCopy?.visaTypeLabel ?? ""}
@@ -9132,6 +9169,34 @@ const Dashboard = () => {
                                 startApplicationPageCopy: {
                                   ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
                                   visaTypeLabel: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          <Input
+                            label="Traveler Section Heading"
+                            placeholder="Who is travelling?"
+                            value={settingsForm.startApplicationPageCopy?.travelerSectionHeading ?? ""}
+                            onChange={(e) =>
+                              setSettingsForm((p) => ({
+                                ...p,
+                                startApplicationPageCopy: {
+                                  ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
+                                  travelerSectionHeading: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          <Input
+                            label="People Applying Stepper Label"
+                            placeholder="How many people are applying?"
+                            value={settingsForm.startApplicationPageCopy?.stepperHeading ?? ""}
+                            onChange={(e) =>
+                              setSettingsForm((p) => ({
+                                ...p,
+                                startApplicationPageCopy: {
+                                  ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
+                                  stepperHeading: e.target.value,
                                 },
                               }))
                             }
@@ -9398,6 +9463,36 @@ const Dashboard = () => {
                               }))
                             }
                           />
+                          <Input
+                            label="Total To Pay Label"
+                            placeholder="Total to pay"
+                            value={settingsForm.startApplicationPageCopy?.summaryTotalToPayLabel ?? ""}
+                            onChange={(e) =>
+                              setSettingsForm((p) => ({
+                                ...p,
+                                startApplicationPageCopy: {
+                                  ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
+                                  summaryTotalToPayLabel: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          <div className="md:col-span-2">
+                            <Input
+                              label="Bottom Security Note"
+                              placeholder="Your payment is safe and fully encrypted."
+                              value={settingsForm.startApplicationPageCopy?.summarySecurityNote ?? ""}
+                              onChange={(e) =>
+                                setSettingsForm((p) => ({
+                                  ...p,
+                                  startApplicationPageCopy: {
+                                    ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
+                                    summarySecurityNote: e.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                          </div>
                         </div>
                       </div>
 
@@ -9534,13 +9629,27 @@ const Dashboard = () => {
                             </div>
 
                             {/* Visa Type mock */}
-                            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                              <label className="text-[11px] font-medium text-slate-500 block mb-1">
+                            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-1.5">
+                              <p className="text-xs font-bold text-slate-900">
+                                {settingsForm.startApplicationPageCopy?.visaTypeCardTitle || settingsForm.startApplicationPageCopy?.visaTypeLabel || "Type of Visa"}
+                              </p>
+                              <label className="text-[11px] font-medium text-slate-500 block">
                                 {settingsForm.startApplicationPageCopy?.visaTypeLabel || "Type of Visa"}
                               </label>
                               <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 shadow-2xs">
                                 <span className="font-medium">Tourist Visa</span>
                                 <ChevronDown size={14} className="text-slate-400" />
+                              </div>
+                            </div>
+
+                            {/* Who is travelling & Stepper mock */}
+                            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+                              <p className="text-xs font-bold text-slate-900">
+                                {settingsForm.startApplicationPageCopy?.travelerSectionHeading || "Who is travelling?"}
+                              </p>
+                              <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700">
+                                <span>{settingsForm.startApplicationPageCopy?.stepperHeading || "How many people are applying?"}</span>
+                                <span className="text-slate-500">- 1 +</span>
                               </div>
                             </div>
 
@@ -9684,6 +9793,16 @@ const Dashboard = () => {
                                     </span>
                                     <span className="font-bold text-slate-900">₹1,605</span>
                                   </div>
+                                  <div className="border-t border-slate-100 pt-1.5 flex items-center justify-between text-[11px]">
+                                    <span className="font-bold uppercase text-slate-900">
+                                      {settingsForm.startApplicationPageCopy?.summaryTotalToPayLabel || "Total to pay"}
+                                    </span>
+                                    <span className="font-extrabold text-slate-900">₹9,605</span>
+                                  </div>
+                                </div>
+
+                                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-[10px] font-medium text-emerald-800">
+                                  {settingsForm.startApplicationPageCopy?.summarySecurityNote || "Your payment is safe and fully encrypted."}
                                 </div>
 
                                 {/* Payment Summary Upload Later Notice Box Preview */}
@@ -10070,6 +10189,20 @@ const Dashboard = () => {
                               startApplicationPageCopy: {
                                 ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
                                 uploadButtonText: e.target.value,
+                              },
+                            }))
+                          }
+                        />
+                        <Input
+                          label="Preview Button Text"
+                          placeholder="Preview"
+                          value={settingsForm.startApplicationPageCopy?.previewButtonText ?? ""}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({
+                              ...p,
+                              startApplicationPageCopy: {
+                                ...(p.startApplicationPageCopy || DEFAULT_START_APPLICATION_PAGE_COPY),
+                                previewButtonText: e.target.value,
                               },
                             }))
                           }

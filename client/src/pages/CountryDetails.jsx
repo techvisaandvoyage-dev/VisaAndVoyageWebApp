@@ -536,13 +536,16 @@ const CountryDetails = () => {
   const pendingAuthActionRef = useRef(null);
 
   const requireAuth = (actionFn) => {
+    const hasToken = Boolean(localStorage.getItem("token"));
     const authenticatedNow =
-      isAuthenticated ||
-      useAuthStore.getState().isAuthenticated ||
-      Boolean(localStorage.getItem("token"));
+      hasToken &&
+      (isAuthenticated || useAuthStore.getState().isAuthenticated);
     if (authenticatedNow) {
       if (actionFn) actionFn();
     } else {
+      if (!hasToken && (isAuthenticated || useAuthStore.getState().isAuthenticated)) {
+        useAuthStore.getState().logout();
+      }
       pendingAuthActionRef.current = actionFn;
       setAuthModalOpen(true);
     }
@@ -2772,9 +2775,12 @@ const CountryDetails = () => {
 
   const createCheckoutDraftAndSetId = async () => {
     const token = localStorage.getItem("token");
-    if (!isAuthenticated && !token) {
+    if (!isAuthenticated || !token) {
       // Pull the draft persistence + post-login resume forward here too — this
       // path is reached when the token silently expires mid-flow.
+      if (!token && isAuthenticated) {
+        useAuthStore.getState().logout();
+      }
       persistCurrentTravelDraft();
       requireAuth(handleUploadDocsLater);
       showToast("Please log in to continue with your application.", "info");
@@ -2834,9 +2840,10 @@ const CountryDetails = () => {
       }
 
       if (err?.response?.status === 401) {
-        localStorage.removeItem("token");
+        useAuthStore.getState().logout();
         persistCurrentTravelDraft();
-        requireAuth(handleUploadDocsLater);
+        pendingAuthActionRef.current = handleUploadDocsLater;
+        setAuthModalOpen(true);
         showToast("Session expired. Please log in again.", "info");
         return null;
       }

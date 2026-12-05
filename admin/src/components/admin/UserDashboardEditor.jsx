@@ -19,6 +19,11 @@ import {
   LogOut,
   FolderDown,
   Layers,
+  AlertTriangle,
+  Calendar,
+  ArrowUpDown,
+  Eye,
+  CreditCard,
 } from "lucide-react";
 import Card from "../common/Card";
 import Button from "../common/Button";
@@ -28,6 +33,7 @@ import { api } from "../../store/authStore";
 const DEFAULT_DASHBOARD_COPY = {
   // Header & Actions
   backToHomepageText: "Back to Homepage",
+  heroHeading: "Your visa applications",
   overviewSubtitle: "Here's an overview of your visa applications.",
   myProfileButtonText: "My Profile",
   newApplicationButtonText: "New Application",
@@ -39,20 +45,34 @@ const DEFAULT_DASHBOARD_COPY = {
   phoneLabel: "Phone",
   emptyAccountPlaceholder: "—",
 
-  // Summary Statistics Cards
+  // Summary Statistics Cards & Status Tabs
   totalApplicationsLabel: "Total Applications",
   approvedLabel: "Approved",
   underReviewLabel: "Under Review",
   pendingActionLabel: "Pending Action",
 
+  // Urgent Action & All Caught Up Banner
+  urgentNeedActionSingleText: "application needs your action",
+  urgentNeedActionPluralText: "applications need your action",
+  urgentMostUrgentPrefix: "Most urgent:",
+  urgentTravelPrefix: "travel",
+  urgentPayButtonPrefix: "Pay",
+  urgentUploadDocsButtonText: "Upload docs",
+  allCaughtUpTitle: "You are all caught up",
+  allCaughtUpSubtitle: "No pending payments or missing documents right now.",
+
   // Received Visa Files Section
   receivedVisaFilesTitle: "Received Visa Files",
   receivedVisaFilesEmptyText: "Approved visa files sent by admin will appear here.",
   openFileButtonText: "Open File",
+  sentOnPrefix: "Sent on",
 
   // My Applications Section & Filters
   myApplicationsTitle: "My Applications",
   searchCountryPlaceholder: "Search country...",
+  travelDateRangePlaceholder: "Travel date range",
+  sortTravelDateLabel: "Travel date",
+  sortRecentlyAppliedLabel: "Recently applied",
   allStatusFilterLabel: "All Status",
   docPendingFilterLabel: "Doc Pending",
   uploadDriveLinkFilterLabel: "Upload Drive Link",
@@ -61,6 +81,34 @@ const DEFAULT_DASHBOARD_COPY = {
   rejectedFilterLabel: "Rejected",
   noApplicationsFoundText: "No applications found.",
   startNewApplicationButtonText: "Start New Application",
+
+  // Application Card & Progress Bar
+  pendingPaymentChipText: "Pending payment",
+  documentsPendingChipText: "Documents pending",
+  appIdLabel: "App ID:",
+  appliedLabel: "Applied:",
+  travelLabel: "Travel:",
+  documentsUploadedText: "Documents uploaded",
+  noDocumentsText: "No documents",
+  passportUploadedText: "Passport uploaded",
+  noPassportText: "No passport",
+  driveLinkAddedText: "Drive link added",
+  noDriveLinkText: "No drive link",
+  govFeeLabel: "Government Fee",
+  serviceFeeLabel: "Our Service Fee",
+  gstLabel: "GST",
+  totalAmountLabel: "Total Amount",
+  travelDatePassedText: "Travel date passed",
+  uploadDocumentsButtonText: "Upload documents",
+  downloadVisaButtonText: "Download visa",
+  viewButtonText: "View",
+  expiredDateSubtitle: "Update your travel date before completing payment.",
+  updateTravelDateButtonText: "Update travel date",
+  stepAppliedLabel: "Applied",
+  stepPaymentLabel: "Payment",
+  stepDocumentsLabel: "Documents",
+  stepReviewLabel: "Review",
+  stepVisaLabel: "Visa",
 };
 
 export default function UserDashboardEditor({ showToast }) {
@@ -203,13 +251,16 @@ export default function UserDashboardEditor({ showToast }) {
           </div>
 
           <div className="rounded-xl border border-border bg-white p-4 shadow-xs space-y-4">
-            {/* Top link & Subtitle */}
+            {/* Top link, Hero Heading & Action Buttons */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 mb-1">
-                  <ArrowLeft size={13} />
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 mb-1.5">
+                  <ArrowLeft size={12} />
                   <span>{formData.backToHomepageText || "Back to Homepage"}</span>
                 </div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  {formData.heroHeading || "Your visa applications"}
+                </h4>
                 <p className="text-xs text-slate-500">{formData.overviewSubtitle || "Here's an overview of your visa applications."}</p>
               </div>
               <div className="flex items-center gap-2">
@@ -217,75 +268,117 @@ export default function UserDashboardEditor({ showToast }) {
                   <User size={12} />
                   {formData.myProfileButtonText || "My Profile"}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-lg bg-[#235BFF] px-2.5 py-1 text-2xs font-semibold text-white shadow-2xs">
+                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-2xs font-semibold text-white shadow-2xs">
                   <PlusCircle size={12} />
                   {formData.newApplicationButtonText || "New Application"}
                 </span>
               </div>
             </div>
 
-            {/* YOUR ACCOUNT Card Preview */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                {formData.yourAccountTitle || "YOUR ACCOUNT"}
-              </span>
-              <div className="mt-2 grid grid-cols-2 gap-3 text-2xs">
-                <div className="flex items-center gap-2">
-                  <Mail size={13} className="text-[#235BFF]" />
-                  <div>
-                    <span className="block text-[10px] text-slate-400">{formData.emailLabel || "Email"}</span>
-                    <span className="font-medium text-slate-800">testuser@example.com</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Smartphone size={13} className="text-[#235BFF]" />
-                  <div>
-                    <span className="block text-[10px] text-slate-400">{formData.phoneLabel || "Phone"}</span>
-                    <span className="font-medium text-slate-800">+91 98765 43210</span>
-                  </div>
-                </div>
+            {/* Status Filter Pills */}
+            <div className="flex justify-center">
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-medium text-slate-700">
+                <span>{formData.pendingActionLabel || "Pending Action"} <b className="text-slate-900">3</b></span>
+                <span className="text-slate-300">|</span>
+                <span>{formData.underReviewLabel || "Under Review"} <b className="text-slate-900">4</b></span>
+                <span className="text-slate-300">|</span>
+                <span>{formData.approvedLabel || "Approved"} <b className="text-slate-900">1</b></span>
+                <span className="text-slate-300">|</span>
+                <span>{formData.rejectedFilterLabel || "Rejected"} <b className="text-slate-900">0</b></span>
               </div>
             </div>
 
-            {/* 4 Stats Cards Preview */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div className="rounded-xl border border-slate-200 bg-white p-2.5 flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#235BFF]">
-                  <FileText size={15} />
+            {/* Urgent Action Banner Preview */}
+            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                  <AlertTriangle size={14} />
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-slate-900">1</div>
-                  <div className="text-[10px] text-slate-500">{formData.totalApplicationsLabel || "Total Applications"}</div>
+                  <p className="text-xs font-bold text-slate-900">
+                    3 {formData.urgentNeedActionPluralText || "applications need your action"}
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    {formData.urgentMostUrgentPrefix || "Most urgent:"} Algeria, {formData.urgentTravelPrefix || "travel"} 8th Dec 2026.
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white">
+                {formData.urgentPayButtonPrefix || "Pay"} ₹136
+              </span>
+            </div>
+
+            {/* My Applications Toolbar + Boarding Pass Card + Progress Bar Preview */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-3 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">{formData.myApplicationsTitle || "My Applications"}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-400">
+                    <Search size={10} />
+                    <span>{formData.searchCountryPlaceholder || "Search country..."}</span>
+                  </div>
+                  <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-600">
+                    <Calendar size={10} />
+                    <span>{formData.travelDateRangePlaceholder || "Travel date range"}</span>
+                  </div>
+                  <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-600">
+                    <ArrowUpDown size={10} />
+                    <span>{formData.sortTravelDateLabel || "Travel date"}</span>
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white p-2.5 flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                  <CheckCircle size={15} />
+              {/* Sample Boarding Pass Card */}
+              <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center text-[11px]">
+                  <div>
+                    <p className="font-bold text-slate-900">Australia</p>
+                    <span className="inline-block mt-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                      {formData.underReviewLabel || "Under Review"}
+                    </span>
+                  </div>
+                  <div className="space-y-1 text-[10px] text-slate-600">
+                    <p>{formData.appIdLabel || "App ID:"} 1045605</p>
+                    <p>{formData.appliedLabel || "Applied:"} 26th Nov 2026 · {formData.travelLabel || "Travel:"} 27th Nov 2026</p>
+                    <p className="text-amber-700">{formData.noPassportText || "No passport"} · <span className="text-emerald-700">{formData.driveLinkAddedText || "Drive link added"}</span></p>
+                  </div>
+                  <div className="flex sm:flex-col items-end justify-between gap-1">
+                    <span className="text-sm font-bold text-slate-900">₹520</span>
+                    <span className="text-[10px] text-slate-500">{formData.travelDatePassedText || "Travel date passed"}</span>
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                      <Eye size={10} />
+                      {formData.viewButtonText || "View"}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-900">0</div>
-                  <div className="text-[10px] text-slate-500">{formData.approvedLabel || "Approved"}</div>
-                </div>
-              </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white p-2.5 flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
-                  <TrendingUp size={15} />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-900">0</div>
-                  <div className="text-[10px] text-slate-500">{formData.underReviewLabel || "Under Review"}</div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-white p-2.5 flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                  <Clock size={15} />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-900">1</div>
-                  <div className="text-[10px] text-slate-500">{formData.pendingActionLabel || "Pending Action"}</div>
+                {/* 5-Step Progress Bar Preview */}
+                <div className="border-t border-dashed border-slate-200 pt-2.5">
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-slate-700">
+                    {[
+                      { key: "stepAppliedLabel", fallback: "Applied", state: "done" },
+                      { key: "stepPaymentLabel", fallback: "Payment", state: "done" },
+                      { key: "stepDocumentsLabel", fallback: "Documents", state: "done" },
+                      { key: "stepReviewLabel", fallback: "Review", state: "now" },
+                      { key: "stepVisaLabel", fallback: "Visa", state: "pending" },
+                    ].map((st, idx) => (
+                      <div key={st.key} className="flex items-center gap-1 flex-1 last:flex-none">
+                        <span
+                          className={`inline-block h-2.5 w-2.5 rounded-full shrink-0 ${
+                            st.state === "done"
+                              ? "bg-emerald-600"
+                              : st.state === "now"
+                              ? "bg-amber-500"
+                              : "bg-slate-300"
+                          }`}
+                        />
+                        <span className="truncate">{formData[st.key] || st.fallback}</span>
+                        {idx < 4 && (
+                          <div className={`h-0.5 flex-1 mx-1 ${idx < 2 ? "bg-emerald-600" : "bg-slate-200"}`} />
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -297,23 +390,6 @@ export default function UserDashboardEditor({ showToast }) {
               </div>
               <p className="mt-1 text-2xs text-slate-500">{formData.receivedVisaFilesEmptyText || "Approved visa files sent by admin will appear here."}</p>
             </div>
-
-            {/* My Applications Preview */}
-            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800">{formData.myApplicationsTitle || "My Applications"}</span>
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-2xs text-slate-400">
-                    <Search size={11} />
-                    <span>{formData.searchCountryPlaceholder || "Search country..."}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-2xs text-slate-600">
-                    <Filter size={11} />
-                    <span>{formData.allStatusFilterLabel || "All Status"}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -321,10 +397,11 @@ export default function UserDashboardEditor({ showToast }) {
         <div className="mt-6 flex flex-wrap gap-2 border-b border-border pb-3">
           {[
             { id: "header", label: "Header & Actions", icon: ArrowLeft },
-            { id: "account", label: "Your Account Card", icon: Mail },
-            { id: "stats", label: "KPI Statistics Cards", icon: TrendingUp },
+            { id: "stats", label: "Status Tabs & Alert Banner", icon: AlertTriangle },
+            { id: "applications", label: "Toolbar & Filters", icon: Layers },
+            { id: "card", label: "Card & Progress Bar", icon: CreditCard },
             { id: "files", label: "Received Visa Files", icon: FolderDown },
-            { id: "applications", label: "My Applications & Filters", icon: Layers },
+            { id: "account", label: "Your Account Card", icon: Mail },
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeSubTab === tab.id;
@@ -367,6 +444,16 @@ export default function UserDashboardEditor({ showToast }) {
                 value={formData.backToHomepageText}
                 onChange={(e) => handleChange("backToHomepageText", e.target.value)}
                 placeholder="e.g. Back to Homepage"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">Main Hero Heading</label>
+              <Input
+                value={formData.heroHeading}
+                onChange={(e) => handleChange("heroHeading", e.target.value)}
+                placeholder="e.g. Your visa applications"
                 className="mt-1.5"
               />
             </div>
@@ -471,42 +558,32 @@ export default function UserDashboardEditor({ showToast }) {
         </Card>
       )}
 
-      {/* ── Tab 3: KPI Statistics Cards ── */}
+      {/* ── Tab 3: Status Tabs & Urgent Action Banner ── */}
       {activeSubTab === "stats" && (
         <Card className="border border-border bg-surface p-6 shadow-sm space-y-6">
           <div>
             <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
-              <TrendingUp size={16} className="text-cyan" />
-              KPI Summary Statistics Cards
+              <AlertTriangle size={16} className="text-cyan" />
+              Status Filter Tabs & Urgent Action Banner
             </h3>
             <p className="text-xs text-text-muted mt-1">
-              Custom labels for the 4 dashboard statistic metric cards.
+              Customize the segmented status tab labels and the urgent action / all-caught-up banner messages.
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
-              <label className="text-xs font-semibold text-text-secondary">Card 1: Total Applications Label</label>
+              <label className="text-xs font-semibold text-text-secondary">Tab 1: Pending Action Label</label>
               <Input
-                value={formData.totalApplicationsLabel}
-                onChange={(e) => handleChange("totalApplicationsLabel", e.target.value)}
-                placeholder="e.g. Total Applications"
+                value={formData.pendingActionLabel}
+                onChange={(e) => handleChange("pendingActionLabel", e.target.value)}
+                placeholder="e.g. Pending Action"
                 className="mt-1.5"
               />
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-text-secondary">Card 2: Approved Label</label>
-              <Input
-                value={formData.approvedLabel}
-                onChange={(e) => handleChange("approvedLabel", e.target.value)}
-                placeholder="e.g. Approved"
-                className="mt-1.5"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-text-secondary">Card 3: Under Review Label</label>
+              <label className="text-xs font-semibold text-text-secondary">Tab 2: Under Review Label</label>
               <Input
                 value={formData.underReviewLabel}
                 onChange={(e) => handleChange("underReviewLabel", e.target.value)}
@@ -516,11 +593,101 @@ export default function UserDashboardEditor({ showToast }) {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-text-secondary">Card 4: Pending Action Label</label>
+              <label className="text-xs font-semibold text-text-secondary">Tab 3: Approved Label</label>
               <Input
-                value={formData.pendingActionLabel}
-                onChange={(e) => handleChange("pendingActionLabel", e.target.value)}
-                placeholder="e.g. Pending Action"
+                value={formData.approvedLabel}
+                onChange={(e) => handleChange("approvedLabel", e.target.value)}
+                placeholder="e.g. Approved"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">Tab 4: Rejected Label</label>
+              <Input
+                value={formData.rejectedFilterLabel}
+                onChange={(e) => handleChange("rejectedFilterLabel", e.target.value)}
+                placeholder="e.g. Rejected"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">Urgent Banner Title (Singular: 1)</label>
+              <Input
+                value={formData.urgentNeedActionSingleText}
+                onChange={(e) => handleChange("urgentNeedActionSingleText", e.target.value)}
+                placeholder="e.g. application needs your action"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">Urgent Banner Title (Plural: 2+)</label>
+              <Input
+                value={formData.urgentNeedActionPluralText}
+                onChange={(e) => handleChange("urgentNeedActionPluralText", e.target.value)}
+                placeholder="e.g. applications need your action"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">"Most urgent:" Prefix</label>
+              <Input
+                value={formData.urgentMostUrgentPrefix}
+                onChange={(e) => handleChange("urgentMostUrgentPrefix", e.target.value)}
+                placeholder="e.g. Most urgent:"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">"travel" Date Prefix</label>
+              <Input
+                value={formData.urgentTravelPrefix}
+                onChange={(e) => handleChange("urgentTravelPrefix", e.target.value)}
+                placeholder="e.g. travel"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">Pay Button Prefix (before ₹ amount)</label>
+              <Input
+                value={formData.urgentPayButtonPrefix}
+                onChange={(e) => handleChange("urgentPayButtonPrefix", e.target.value)}
+                placeholder="e.g. Pay"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">"Upload docs" Banner Button Text</label>
+              <Input
+                value={formData.urgentUploadDocsButtonText}
+                onChange={(e) => handleChange("urgentUploadDocsButtonText", e.target.value)}
+                placeholder="e.g. Upload docs"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">"All Caught Up" Banner Title</label>
+              <Input
+                value={formData.allCaughtUpTitle}
+                onChange={(e) => handleChange("allCaughtUpTitle", e.target.value)}
+                placeholder="e.g. You are all caught up"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">"All Caught Up" Banner Subtitle</label>
+              <Input
+                value={formData.allCaughtUpSubtitle}
+                onChange={(e) => handleChange("allCaughtUpSubtitle", e.target.value)}
+                placeholder="e.g. No pending payments or missing documents right now."
                 className="mt-1.5"
               />
             </div>
@@ -571,6 +738,16 @@ export default function UserDashboardEditor({ showToast }) {
                 className="mt-1.5"
               />
             </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">"Sent on" Date Prefix</label>
+              <Input
+                value={formData.sentOnPrefix}
+                onChange={(e) => handleChange("sentOnPrefix", e.target.value)}
+                placeholder="e.g. Sent on"
+                className="mt-1.5"
+              />
+            </div>
           </div>
         </Card>
       )}
@@ -605,6 +782,36 @@ export default function UserDashboardEditor({ showToast }) {
                 value={formData.searchCountryPlaceholder}
                 onChange={(e) => handleChange("searchCountryPlaceholder", e.target.value)}
                 placeholder="e.g. Search country..."
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">Travel Date Range Placeholder</label>
+              <Input
+                value={formData.travelDateRangePlaceholder}
+                onChange={(e) => handleChange("travelDateRangePlaceholder", e.target.value)}
+                placeholder="e.g. Travel date range"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">Sort Option: "Travel date"</label>
+              <Input
+                value={formData.sortTravelDateLabel}
+                onChange={(e) => handleChange("sortTravelDateLabel", e.target.value)}
+                placeholder="e.g. Travel date"
+                className="mt-1.5"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-text-secondary">Sort Option: "Recently applied"</label>
+              <Input
+                value={formData.sortRecentlyAppliedLabel}
+                onChange={(e) => handleChange("sortRecentlyAppliedLabel", e.target.value)}
+                placeholder="e.g. Recently applied"
                 className="mt-1.5"
               />
             </div>
@@ -690,6 +897,168 @@ export default function UserDashboardEditor({ showToast }) {
             </div>
           </div>
         </Card>
+      )}
+
+      {/* ── Tab 6: Application Card & 5-Step Progress Bar ── */}
+      {activeSubTab === "card" && (
+        <div className="space-y-6">
+          <Card className="border border-border bg-surface p-6 shadow-sm space-y-5">
+            <div>
+              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
+                <TrendingUp size={16} className="text-cyan" />
+                5-Step Progress Bar Labels
+              </h3>
+              <p className="text-xs text-text-muted mt-1">
+                Customize all 5 step labels shown in the bottom progress bar of every application card.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-5">
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Step 1 Label</label>
+                <Input
+                  value={formData.stepAppliedLabel}
+                  onChange={(e) => handleChange("stepAppliedLabel", e.target.value)}
+                  placeholder="Applied"
+                  className="mt-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Step 2 Label</label>
+                <Input
+                  value={formData.stepPaymentLabel}
+                  onChange={(e) => handleChange("stepPaymentLabel", e.target.value)}
+                  placeholder="Payment"
+                  className="mt-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Step 3 Label</label>
+                <Input
+                  value={formData.stepDocumentsLabel}
+                  onChange={(e) => handleChange("stepDocumentsLabel", e.target.value)}
+                  placeholder="Documents"
+                  className="mt-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Step 4 Label</label>
+                <Input
+                  value={formData.stepReviewLabel}
+                  onChange={(e) => handleChange("stepReviewLabel", e.target.value)}
+                  placeholder="Review"
+                  className="mt-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Step 5 Label</label>
+                <Input
+                  value={formData.stepVisaLabel}
+                  onChange={(e) => handleChange("stepVisaLabel", e.target.value)}
+                  placeholder="Visa"
+                  className="mt-1.5"
+                />
+              </div>
+            </div>
+          </Card>
+
+          <Card className="border border-border bg-surface p-6 shadow-sm space-y-5">
+            <div>
+              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
+                <CreditCard size={16} className="text-cyan" />
+                Application Card Metadata, Status Chips & Actions
+              </h3>
+              <p className="text-xs text-text-muted mt-1">
+                Customize all labels, status badges, fee tooltip labels, and action buttons inside each application card.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Status Chip: "Pending payment"</label>
+                <Input value={formData.pendingPaymentChipText} onChange={(e) => handleChange("pendingPaymentChipText", e.target.value)} placeholder="Pending payment" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Status Chip: "Documents pending"</label>
+                <Input value={formData.documentsPendingChipText} onChange={(e) => handleChange("documentsPendingChipText", e.target.value)} placeholder="Documents pending" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"App ID:" Label</label>
+                <Input value={formData.appIdLabel} onChange={(e) => handleChange("appIdLabel", e.target.value)} placeholder="App ID:" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Applied:" Date Label</label>
+                <Input value={formData.appliedLabel} onChange={(e) => handleChange("appliedLabel", e.target.value)} placeholder="Applied:" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Travel:" Date Label</label>
+                <Input value={formData.travelLabel} onChange={(e) => handleChange("travelLabel", e.target.value)} placeholder="Travel:" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Documents uploaded" Text</label>
+                <Input value={formData.documentsUploadedText} onChange={(e) => handleChange("documentsUploadedText", e.target.value)} placeholder="Documents uploaded" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"No documents" Text</label>
+                <Input value={formData.noDocumentsText} onChange={(e) => handleChange("noDocumentsText", e.target.value)} placeholder="No documents" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Passport uploaded" Text</label>
+                <Input value={formData.passportUploadedText} onChange={(e) => handleChange("passportUploadedText", e.target.value)} placeholder="Passport uploaded" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"No passport" Text</label>
+                <Input value={formData.noPassportText} onChange={(e) => handleChange("noPassportText", e.target.value)} placeholder="No passport" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Drive link added" Text</label>
+                <Input value={formData.driveLinkAddedText} onChange={(e) => handleChange("driveLinkAddedText", e.target.value)} placeholder="Drive link added" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"No drive link" Text</label>
+                <Input value={formData.noDriveLinkText} onChange={(e) => handleChange("noDriveLinkText", e.target.value)} placeholder="No drive link" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"View" Button Text</label>
+                <Input value={formData.viewButtonText} onChange={(e) => handleChange("viewButtonText", e.target.value)} placeholder="View" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Upload documents" Button Text</label>
+                <Input value={formData.uploadDocumentsButtonText} onChange={(e) => handleChange("uploadDocumentsButtonText", e.target.value)} placeholder="Upload documents" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Download visa" Button Text</label>
+                <Input value={formData.downloadVisaButtonText} onChange={(e) => handleChange("downloadVisaButtonText", e.target.value)} placeholder="Download visa" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Travel date passed" Text</label>
+                <Input value={formData.travelDatePassedText} onChange={(e) => handleChange("travelDatePassedText", e.target.value)} placeholder="Travel date passed" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">"Update travel date" Button Text</label>
+                <Input value={formData.updateTravelDateButtonText} onChange={(e) => handleChange("updateTravelDateButtonText", e.target.value)} placeholder="Update travel date" className="mt-1.5" />
+              </div>
+              <div className="md:col-span-2">
+                <label className="text-xs font-semibold text-text-secondary">Expired Travel Date Subtitle</label>
+                <Input value={formData.expiredDateSubtitle} onChange={(e) => handleChange("expiredDateSubtitle", e.target.value)} placeholder="Update your travel date before completing payment." className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Fee Tooltip: Government Fee</label>
+                <Input value={formData.govFeeLabel} onChange={(e) => handleChange("govFeeLabel", e.target.value)} placeholder="Government Fee" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Fee Tooltip: Our Service Fee</label>
+                <Input value={formData.serviceFeeLabel} onChange={(e) => handleChange("serviceFeeLabel", e.target.value)} placeholder="Our Service Fee" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Fee Tooltip: GST</label>
+                <Input value={formData.gstLabel} onChange={(e) => handleChange("gstLabel", e.target.value)} placeholder="GST" className="mt-1.5" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-text-secondary">Fee Tooltip: Total Amount</label>
+                <Input value={formData.totalAmountLabel} onChange={(e) => handleChange("totalAmountLabel", e.target.value)} placeholder="Total Amount" className="mt-1.5" />
+              </div>
+            </div>
+          </Card>
+        </div>
       )}
 
       {/* ── Bottom Floating Save Bar ── */}

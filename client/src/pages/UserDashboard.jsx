@@ -73,6 +73,7 @@ const getStoredUploadSuccesses = (booking) => {
 
 const DEFAULT_DASHBOARD_PAGE_COPY = {
   backToHomepageText: "Back to Homepage",
+  heroHeading: "Your visa applications",
   overviewSubtitle: "Here's an overview of your visa applications.",
   myProfileButtonText: "My Profile",
   newApplicationButtonText: "New Application",
@@ -88,12 +89,25 @@ const DEFAULT_DASHBOARD_PAGE_COPY = {
   underReviewLabel: "Under Review",
   pendingActionLabel: "Pending Action",
 
+  urgentNeedActionSingleText: "application needs your action",
+  urgentNeedActionPluralText: "applications need your action",
+  urgentMostUrgentPrefix: "Most urgent:",
+  urgentTravelPrefix: "travel",
+  urgentPayButtonPrefix: "Pay",
+  urgentUploadDocsButtonText: "Upload docs",
+  allCaughtUpTitle: "You are all caught up",
+  allCaughtUpSubtitle: "No pending payments or missing documents right now.",
+
   receivedVisaFilesTitle: "Received Visa Files",
   receivedVisaFilesEmptyText: "Approved visa files sent by admin will appear here.",
   openFileButtonText: "Open File",
+  sentOnPrefix: "Sent on",
 
   myApplicationsTitle: "My Applications",
   searchCountryPlaceholder: "Search country...",
+  travelDateRangePlaceholder: "Travel date range",
+  sortTravelDateLabel: "Travel date",
+  sortRecentlyAppliedLabel: "Recently applied",
   allStatusFilterLabel: "All Status",
   docPendingFilterLabel: "Doc Pending",
   uploadDriveLinkFilterLabel: "Upload Drive Link",
@@ -102,6 +116,33 @@ const DEFAULT_DASHBOARD_PAGE_COPY = {
   rejectedFilterLabel: "Rejected",
   noApplicationsFoundText: "No applications found.",
   startNewApplicationButtonText: "Start New Application",
+
+  pendingPaymentChipText: "Pending payment",
+  documentsPendingChipText: "Documents pending",
+  appIdLabel: "App ID:",
+  appliedLabel: "Applied:",
+  travelLabel: "Travel:",
+  documentsUploadedText: "Documents uploaded",
+  noDocumentsText: "No documents",
+  passportUploadedText: "Passport uploaded",
+  noPassportText: "No passport",
+  driveLinkAddedText: "Drive link added",
+  noDriveLinkText: "No drive link",
+  govFeeLabel: "Government Fee",
+  serviceFeeLabel: "Our Service Fee",
+  gstLabel: "GST",
+  totalAmountLabel: "Total Amount",
+  travelDatePassedText: "Travel date passed",
+  uploadDocumentsButtonText: "Upload documents",
+  downloadVisaButtonText: "Download visa",
+  viewButtonText: "View",
+  expiredDateSubtitle: "Update your travel date before completing payment.",
+  updateTravelDateButtonText: "Update travel date",
+  stepAppliedLabel: "Applied",
+  stepPaymentLabel: "Payment",
+  stepDocumentsLabel: "Documents",
+  stepReviewLabel: "Review",
+  stepVisaLabel: "Visa",
 };
 
 const UserDashboard = () => {
@@ -644,7 +685,7 @@ const UserDashboard = () => {
 
             <section className="ud-hero">
               <div>
-                <h1>Your visa applications</h1>
+                <h1>{dashCopy.heroHeading || "Your visa applications"}</h1>
                 <p className="ud-hero-sub">
                   {dashCopy.overviewSubtitle || "Track every application and finish what's pending."}
                 </p>
@@ -802,10 +843,15 @@ const UserDashboard = () => {
                 </div>
                 <div className="ud-alert-body">
                   <strong>
-                    {stats.pending} {stats.pending === 1 ? "application needs" : "applications need"} your action
+                    {stats.pending}{" "}
+                    {stats.pending === 1
+                      ? dashCopy.urgentNeedActionSingleText || "application needs your action"
+                      : dashCopy.urgentNeedActionPluralText || "applications need your action"}
                   </strong>
                   <p>
-                    Most urgent: {urgentBookingItem.booking.countryName || "Visa Application"}, travel{" "}
+                    {dashCopy.urgentMostUrgentPrefix || "Most urgent:"}{" "}
+                    {urgentBookingItem.booking.countryName || "Visa Application"},{" "}
+                    {dashCopy.urgentTravelPrefix || "travel"}{" "}
                     {fmtDate(urgentBookingItem.booking.travelDate)}.
                   </p>
                 </div>
@@ -821,8 +867,8 @@ const UserDashboard = () => {
                   }}
                 >
                   {urgentBookingItem.booking.paymentStatus !== "completed"
-                    ? `Pay ₹${Number(urgentBookingItem.booking.totalAmount ?? urgentBookingItem.booking.fee ?? 0).toLocaleString("en-IN")}`
-                    : "Upload docs"}
+                    ? `${dashCopy.urgentPayButtonPrefix || "Pay"} ₹${Number(urgentBookingItem.booking.totalAmount ?? urgentBookingItem.booking.fee ?? 0).toLocaleString("en-IN")}`
+                    : dashCopy.urgentUploadDocsButtonText || "Upload docs"}
                 </button>
               </div>
             ) : (
@@ -831,8 +877,8 @@ const UserDashboard = () => {
                   <CheckCircle size={20} />
                 </div>
                 <div className="ud-alert-body">
-                  <strong>You are all caught up</strong>
-                  <p>No pending payments or missing documents right now.</p>
+                  <strong>{dashCopy.allCaughtUpTitle || "You are all caught up"}</strong>
+                  <p>{dashCopy.allCaughtUpSubtitle || "No pending payments or missing documents right now."}</p>
                 </div>
               </div>
             )}
@@ -862,7 +908,7 @@ const UserDashboard = () => {
                     returnDate={travelRange.to}
                     allowPastDates
                     singleTriggerMode
-                    singleTriggerPlaceholder="Travel date range"
+                    singleTriggerPlaceholder={dashCopy.travelDateRangePlaceholder || "Travel date range"}
                     fromStatusLabel="From"
                     toStatusLabel="To"
                     popoverAlign="right"
@@ -884,15 +930,19 @@ const UserDashboard = () => {
                       aria-label="Sort applications"
                     >
                       <ArrowUpDown size={15} />
-                      <span>{sortBy === "travel" ? "Travel date" : "Recently applied"}</span>
+                      <span>
+                        {sortBy === "travel"
+                          ? dashCopy.sortTravelDateLabel || "Travel date"
+                          : dashCopy.sortRecentlyAppliedLabel || "Recently applied"}
+                      </span>
                       <ChevronDown size={15} className="ud-sort-chevron" />
                     </button>
 
                     {sortMenuOpen && (
                       <div className="ud-sort-menu" role="listbox" aria-label="Sort options">
                         {[
-                          { value: "travel", label: "Travel date" },
-                          { value: "applied", label: "Recently applied" },
+                          { value: "travel", label: dashCopy.sortTravelDateLabel || "Travel date" },
+                          { value: "applied", label: dashCopy.sortRecentlyAppliedLabel || "Recently applied" },
                         ].map((opt) => (
                           <button
                             key={opt.value}
@@ -940,28 +990,43 @@ const UserDashboard = () => {
                   const hasDrive = Boolean(rootDrive) || travellers.some((entry) => String(entry?.gdriveLink || "").trim());
                   const countdown = getTravelCountdownText(booking.travelDate);
 
+                  const tCount = Math.max(1, Number(booking?.travellerCount || 1), travellers.length);
+                  const allTravelersApproved =
+                    tCount > 0 &&
+                    Array.from({ length: tCount }, (_, idx) => idx + 1).every((tNo) => {
+                      const td = travellers.find((t) => Number(t.travelerNo) === tNo);
+                      return td?.status === "approved" || Boolean(td?.visaFilePath);
+                    });
+
                   const isDocsDone =
                     category === "review" ||
                     category === "approved" ||
+                    allTravelersApproved ||
                     Boolean(booking.visaFilePath) ||
                     (uploadSettings.enableFileUpload
                       ? Boolean(derivedProgress.allDocumentsUploaded)
                       : Boolean(derivedProgress.allPassportsUploaded));
-                  const isApproved = category === "approved";
+                  const isApproved = category === "approved" || allTravelersApproved;
                   const stepDone = [true, isPaid, isDocsDone, isApproved, isApproved];
                   const currentStepIndex = category === "rejected" ? -2 : stepDone.indexOf(false);
-                  const stepLabels = ["Applied", "Payment", "Documents", "Review", "Visa"];
+                  const stepLabels = [
+                    dashCopy.stepAppliedLabel || "Applied",
+                    dashCopy.stepPaymentLabel || "Payment",
+                    dashCopy.stepDocumentsLabel || "Documents",
+                    dashCopy.stepReviewLabel || "Review",
+                    dashCopy.stepVisaLabel || "Visa",
+                  ];
 
                   const statusChip =
-                    category === "approved"
+                    isApproved
                       ? { cls: "c-ok", text: dashCopy.approvedLabel || "Approved" }
                       : category === "rejected"
                         ? { cls: "c-rej", text: dashCopy.rejectedFilterLabel || "Rejected" }
                         : category === "review"
                           ? { cls: "c-rev", text: dashCopy.underReviewLabel || "Under Review" }
                           : !isPaid
-                            ? { cls: "c-pend", text: "Pending payment" }
-                            : { cls: "c-pend", text: "Documents pending" };
+                            ? { cls: "c-pend", text: dashCopy.pendingPaymentChipText || "Pending payment" }
+                            : { cls: "c-pend", text: dashCopy.documentsPendingChipText || "Documents pending" };
 
                   return (
                     <motion.article
@@ -989,32 +1054,36 @@ const UserDashboard = () => {
                       {/* Middle: 2-col Boarding Pass Metadata */}
                       <div className="ud-bm">
                         <span className="ud-ii mono">
-                          <span>App ID: {booking.applicationId || bookingId}</span>
+                          <span>{dashCopy.appIdLabel || "App ID:"} {booking.applicationId || bookingId}</span>
                         </span>
                         <span className="ud-ii">
                           <span>{booking.visaType || "Visa Application"}</span>
                         </span>
                         <span className="ud-ii">
                           <Calendar size={16} />
-                          <span>Applied: {fmtDate(booking.createdAt)}</span>
+                          <span>{dashCopy.appliedLabel || "Applied:"} {fmtDate(booking.createdAt)}</span>
                         </span>
                         <span className="ud-ii">
                           <Plane size={16} />
-                          <span>Travel: {fmtDate(booking.travelDate)}</span>
+                          <span>{dashCopy.travelLabel || "Travel:"} {fmtDate(booking.travelDate)}</span>
                         </span>
 
                         {uploadSettings.enableFileUpload ? (
                           <span className={`ud-ii ${derivedProgress.allDocumentsUploaded ? "ok" : "no"}`}>
                             <Upload size={16} />
                             <span>
-                              {derivedProgress.allDocumentsUploaded ? "Documents uploaded" : "No documents"}
+                              {derivedProgress.allDocumentsUploaded
+                                ? dashCopy.documentsUploadedText || "Documents uploaded"
+                                : dashCopy.noDocumentsText || "No documents"}
                             </span>
                           </span>
                         ) : (
                           <span className={`ud-ii ${derivedProgress.allPassportsUploaded ? "ok" : "no"}`}>
                             <Upload size={16} />
                             <span>
-                              {derivedProgress.allPassportsUploaded ? "Passport uploaded" : "No passport"}
+                              {derivedProgress.allPassportsUploaded
+                                ? dashCopy.passportUploadedText || "Passport uploaded"
+                                : dashCopy.noPassportText || "No passport"}
                             </span>
                           </span>
                         )}
@@ -1022,7 +1091,11 @@ const UserDashboard = () => {
                         {uploadSettings.enableGDriveUpload && (
                           <span className={`ud-ii ${hasDrive ? "ok" : "no"}`}>
                             <ExternalLink size={16} />
-                            <span>{hasDrive ? "Drive link added" : "No drive link"}</span>
+                            <span>
+                              {hasDrive
+                                ? dashCopy.driveLinkAddedText || "Drive link added"
+                                : dashCopy.noDriveLinkText || "No drive link"}
+                            </span>
                           </span>
                         )}
                       </div>
@@ -1040,7 +1113,7 @@ const UserDashboard = () => {
                             <div className="space-y-2 text-xs">
                               <div className="flex items-center justify-between gap-3 text-text-secondary">
                                 <span>
-                                  Government Fee
+                                  {dashCopy.govFeeLabel || "Government Fee"}
                                   {Number(booking.travellerCount || 1) > 1 ? ` x${Number(booking.travellerCount || 1)}` : ""}
                                 </span>
                                 <span className="font-semibold text-text-primary">
@@ -1049,7 +1122,7 @@ const UserDashboard = () => {
                               </div>
                               <div className="flex items-center justify-between gap-3 text-text-secondary">
                                 <span>
-                                  Our Service Fee
+                                  {dashCopy.serviceFeeLabel || "Our Service Fee"}
                                   {Number(booking.travellerCount || 1) > 1 ? ` x${Number(booking.travellerCount || 1)}` : ""}
                                 </span>
                                 <span className="font-semibold text-text-primary">
@@ -1057,14 +1130,14 @@ const UserDashboard = () => {
                                 </span>
                               </div>
                               <div className="flex items-center justify-between gap-3 text-text-secondary">
-                                <span>GST</span>
+                                <span>{dashCopy.gstLabel || "GST"}</span>
                                 <span className="font-semibold text-text-primary">
                                   ₹{Number(booking.gstAmount || 0).toLocaleString("en-IN")}
                                 </span>
                               </div>
                               <div className="border-t border-border pt-2">
                                 <div className="flex items-center justify-between gap-3">
-                                  <span className="font-semibold text-text-primary">Total Amount</span>
+                                  <span className="font-semibold text-text-primary">{dashCopy.totalAmountLabel || "Total Amount"}</span>
                                   <span className="font-bold text-cyan">
                                     ₹{amount.toLocaleString("en-IN")}
                                   </span>
@@ -1075,7 +1148,7 @@ const UserDashboard = () => {
                         </div>
 
                         {!isPaid && getTravelDaysDelta(booking.travelDate) < 0 ? (
-                          <span className="ud-expired-pill">Travel date passed</span>
+                          <span className="ud-expired-pill">{dashCopy.travelDatePassedText || "Travel date passed"}</span>
                         ) : (
                           countdown && <span className="ud-countdown">{countdown}</span>
                         )}
@@ -1087,7 +1160,7 @@ const UserDashboard = () => {
                               className="ud-btn pri"
                               onClick={() => handlePayClick(booking)}
                             >
-                              Pay ₹{amount.toLocaleString("en-IN")}
+                              {dashCopy.urgentPayButtonPrefix || "Pay"} ₹{amount.toLocaleString("en-IN")}
                             </button>
                           ) : category === "pending" ? (
                             <button
@@ -1095,7 +1168,7 @@ const UserDashboard = () => {
                               className="ud-btn pri"
                               onClick={() => navigate(`/dashboard/application/${bookingId}`)}
                             >
-                              Upload documents
+                              {dashCopy.uploadDocumentsButtonText || "Upload documents"}
                             </button>
                           ) : category === "approved" && booking.visaFilePath ? (
                             <button
@@ -1110,7 +1183,7 @@ const UserDashboard = () => {
                               }
                             >
                               <Download size={16} />
-                              Download visa
+                              {dashCopy.downloadVisaButtonText || "Download visa"}
                             </button>
                           ) : null}
 
@@ -1120,7 +1193,7 @@ const UserDashboard = () => {
                             onClick={() => navigate(`/dashboard/application/${bookingId}`)}
                           >
                             <Eye size={16} />
-                            View
+                            {dashCopy.viewButtonText || "View"}
                           </button>
                         </div>
                       </div>
@@ -1133,8 +1206,8 @@ const UserDashboard = () => {
                               <AlertTriangle size={17} />
                             </span>
                             <div className="ud-expired-text">
-                              <strong>Travel date passed ({fmtDate(booking.travelDate)})</strong>
-                              <span>Update your travel date before completing payment.</span>
+                              <strong>{dashCopy.travelDatePassedText || "Travel date passed"} ({fmtDate(booking.travelDate)})</strong>
+                              <span>{dashCopy.expiredDateSubtitle || "Update your travel date before completing payment."}</span>
                             </div>
                           </div>
                           <button
@@ -1143,7 +1216,7 @@ const UserDashboard = () => {
                             onClick={() => openChangeDateModal(booking)}
                           >
                             <Calendar size={15} />
-                            Update travel date
+                            {dashCopy.updateTravelDateButtonText || "Update travel date"}
                           </button>
                         </div>
                       )}
@@ -1202,7 +1275,7 @@ const UserDashboard = () => {
                           </p>
                           {booking.visaFileUploadedAt && (
                             <p className="text-xs text-text-muted mt-1">
-                              Sent on {fmtDate(booking.visaFileUploadedAt)}
+                              {dashCopy.sentOnPrefix || "Sent on"} {fmtDate(booking.visaFileUploadedAt)}
                             </p>
                           )}
                         </div>

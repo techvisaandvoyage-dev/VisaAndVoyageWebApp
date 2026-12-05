@@ -1252,6 +1252,273 @@ const uploadApprovedVisaFile = async (req, res) => {
 };
 
 /**
+ * @route   POST /api/admin/applications/:id/travelers/:travelerNo/visa-file
+ * @desc    Upload approved visa file for a specific traveler
+ * @access  Private (Admin)
+ */
+const uploadTravelerApprovedVisaFile = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Please select a visa file to upload.' });
+    }
+
+    const mongoose = require('mongoose');
+    const query = mongoose.Types.ObjectId.isValid(req.params.id)
+      ? { _id: req.params.id }
+      : { applicationId: String(req.params.id).trim() };
+
+    const application = await Application.findOne(query);
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
+    const tNum = parseInt(req.params.travelerNo, 10);
+    if (!Number.isFinite(tNum) || tNum < 1) {
+      return res.status(400).json({ success: false, message: 'Invalid traveler number' });
+    }
+
+    const { uploadToFirebase } = require('../utils/uploadOptimizer');
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    const filename = `visa-t${tNum}-${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`;
+    const firebaseUrl = await uploadToFirebase(req.file.buffer, filename, req.file.mimetype, {
+      allowLocalFallback: true,
+    });
+
+    let travelerDoc = application.travellerDocuments.find((t) => t.travelerNo === tNum);
+    if (!travelerDoc) {
+      const fallbackName =
+        (Array.isArray(application.travelerNames) && application.travelerNames[tNum - 1]) ||
+        `Traveler ${tNum}`;
+      application.travellerDocuments.push({
+        travelerNo: tNum,
+        travelerName: fallbackName,
+        status: 'approved',
+        documents: {},
+      });
+      travelerDoc = application.travellerDocuments.find((t) => t.travelerNo === tNum);
+    }
+
+    const previousStatus = travelerDoc.status || 'pending';
+    travelerDoc.visaFilePath = firebaseUrl;
+    travelerDoc.visaFileName = req.file.originalname || filename;
+    travelerDoc.visaFileUploadedAt = new Date();
+    travelerDoc.status = 'approved';
+
+    application.auditLog.push({
+      action: 'TRAVELER_VISA_UPLOAD',
+      adminName: req.admin ? req.admin.name : 'Unknown',
+      previousStatus,
+      newStatus: 'approved',
+      fieldName: `Traveler ${tNum} Visa File`,
+    });
+
+    const totalTrav = Math.max(1, Number(application.travellerCount || 1), application.travellerDocuments.length);
+    const everyTravApproved = Array.from({ length: totalTrav }, (_, i) => i + 1).every((no) => {
+      const td = application.travellerDocuments.find((t) => Number(t.travelerNo) === no);
+      return td?.status === 'approved' || Boolean(td?.visaFilePath);
+    });
+    if (everyTravApproved && application.status !== 'approved') {
+      application.status = 'approved';
+    }
+
+    await application.save();
+
+    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender');
+    res.json({ success: true, application: populated });
+  } catch (error) {
+    console.error('uploadTravelerApprovedVisaFile:', error);
+    res.status(500).json({ success: false, message: 'Server error uploading traveler visa file' });
+  }
+};
+
+/**
+ * @route   POST /api/admin/applications/:id/send-visa-mail
+ * @desc    Send Visa Result boarding-pass email with per-traveler statuses & visa PDF attachments
+ * @access  Private (Admin)
+ */
+const sendTravelerVisaResultEmail = async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const axios = require('axios');
+    const fs = require('fs');
+    const sharp = require('sharp');
+    const sendEmail = require('../utils/sendEmail');
+    const { buildVisaResultEmail, formatProfessionalVisaFilename } = require('../utils/visaResultEmail');
+
+    const query = mongoose.Types.ObjectId.isValid(req.params.id)
+      ? { _id: req.params.id }
+      : { applicationId: String(req.params.id).trim() };
+
+    const application = await Application.findOne(query).populate('user', 'name email phone age gender');
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
+    const recipientEmail = String(application.user?.email || application.email || '').trim();
+    if (!recipientEmail) {
+      return res.status(400).json({ success: false, message: 'Applicant email is missing on this application.' });
+    }
+
+    const clientOrigin = process.env.CLIENT_URL || process.env.FRONTEND_URL || 'https://visavo.in';
+    const apiOrigin =
+      process.env.PUBLIC_API_URL ||
+      process.env.BACKEND_URL ||
+      `${req.protocol}://${req.get('host')}`;
+
+    const attachments = [];
+    let logoSrc = '';
+    try {
+      const logoPath = path.resolve(__dirname, '../../client/src/assets/visa-voyage-logo.webp');
+      if (fs.existsSync(logoPath)) {
+        const logoPng = await sharp(logoPath).png().toBuffer();
+        attachments.push({
+          filename: 'visa-voyage-logo.png',
+          content: logoPng,
+          cid: 'visavo-brand-logo',
+          contentDisposition: 'inline',
+        });
+        logoSrc = 'cid:visavo-brand-logo';
+      }
+    } catch {
+      /* fallback to text logo */
+    }
+
+    const { subject, html, text, travelers } = buildVisaResultEmail({
+      application,
+      clientOrigin,
+      apiOrigin,
+      logoSrc,
+    });
+
+    for (const t of travelers) {
+      if (!t.visaFilePath) continue;
+      const safeName = formatProfessionalVisaFilename(
+        t.name || `Traveler-${t.tNo}`,
+        application.countryName,
+        t.visaFileName || t.visaFilePath
+      );
+
+      if (/^https?:\/\//i.test(t.visaFilePath)) {
+        try {
+          const fileRes = await axios.get(t.visaFilePath, { responseType: 'arraybuffer', timeout: 10000 });
+          attachments.push({ filename: safeName, content: Buffer.from(fileRes.data) });
+        } catch (fetchErr) {
+          console.warn(`Could not attach remote visa file for traveler ${t.tNo}:`, fetchErr.message);
+        }
+      } else {
+        const localAbs = path.join(__dirname, '..', t.visaFilePath.replace(/^\/+/, ''));
+        if (fs.existsSync(localAbs)) {
+          attachments.push({ filename: safeName, path: localAbs });
+        }
+      }
+    }
+
+    const sent = await sendEmail({
+      email: recipientEmail,
+      subject,
+      message: text,
+      html,
+      fromName: 'Visa & Voyage',
+      attachments,
+    });
+
+    if (!sent) {
+      return res.status(500).json({
+        success: false,
+        message: 'Email could not be sent. Please check SMTP / Email settings in Admin.',
+      });
+    }
+
+    application.auditLog.push({
+      action: 'VISA_RESULT_EMAIL_SENT',
+      adminName: req.admin ? req.admin.name : 'Unknown',
+      previousStatus: application.status || 'pending',
+      newStatus: application.status || 'pending',
+      fieldName: `Visa Result Email (${recipientEmail})`,
+    });
+    await application.save();
+
+    res.json({
+      success: true,
+      message: `Visa result email sent to ${recipientEmail}`,
+      application,
+    });
+  } catch (error) {
+    console.error('sendTravelerVisaResultEmail:', error);
+    res.status(500).json({ success: false, message: 'Server error sending visa result email' });
+  }
+};
+
+/**
+ * @route   GET /api/users/applications/:id/travelers/:travelerNo/visa-download
+ * @desc    Direct attachment download for a traveler's visa file (signed via HMAC)
+ * @access  Public (HMAC signature verified)
+ */
+const downloadTravelerVisaFile = async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const crypto = require('crypto');
+    const axios = require('axios');
+    const fs = require('fs');
+    const { signVisaDownloadToken, formatProfessionalVisaFilename } = require('../utils/visaResultEmail');
+
+    const tNum = parseInt(req.params.travelerNo, 10);
+    if (!Number.isFinite(tNum) || tNum < 1) {
+      return res.status(400).send('Invalid traveler number');
+    }
+
+    const query = mongoose.Types.ObjectId.isValid(req.params.id)
+      ? { _id: req.params.id }
+      : { applicationId: String(req.params.id).trim() };
+
+    const application = await Application.findOne(query);
+    if (!application) {
+      return res.status(404).send('Application not found');
+    }
+
+    const expectedSig = signVisaDownloadToken(application._id, tNum);
+    const providedSig = String(req.query.sig || '').trim();
+    const expectedBuf = Buffer.from(expectedSig);
+    const providedBuf = Buffer.from(providedSig);
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      return res.status(403).send('Invalid or expired download link');
+    }
+
+    const tDoc = (application.travellerDocuments || []).find((t) => Number(t.travelerNo) === tNum);
+    const visaPath = String(tDoc?.visaFilePath || application.visaFilePath || '').trim();
+    if (!visaPath) {
+      return res.status(404).send('Visa file not found');
+    }
+
+    const downloadName = formatProfessionalVisaFilename(
+      tDoc?.travelerName || `Traveler-${tNum}`,
+      application.countryName,
+      tDoc?.visaFileName || visaPath
+    );
+
+    if (/^https?:\/\//i.test(visaPath)) {
+      const fileRes = await axios.get(visaPath, { responseType: 'arraybuffer', timeout: 15000 });
+      const contentType = fileRes.headers['content-type'] || 'application/octet-stream';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      return res.send(Buffer.from(fileRes.data));
+    }
+
+    const localAbs = path.join(__dirname, '..', visaPath.replace(/^\/+/, ''));
+    if (!fs.existsSync(localAbs)) {
+      return res.status(404).send('Visa file not found on server');
+    }
+    return res.download(localAbs, downloadName);
+  } catch (error) {
+    console.error('downloadTravelerVisaFile:', error);
+    return res.status(500).send('Server error downloading visa file');
+  }
+};
+
+/**
  * @route   PUT /api/admin/applications/:id/status
  * @desc    Update application status
  * @access  Private (Admin)
@@ -1316,6 +1583,15 @@ const updateTravelerStatus = async (req, res) => {
       newStatus: status,
       fieldName: `Traveler ${tNum} Status`,
     });
+
+    const totalTrav = Math.max(1, Number(application.travellerCount || 1), application.travellerDocuments.length);
+    const everyTravApproved = Array.from({ length: totalTrav }, (_, i) => i + 1).every((no) => {
+      const td = application.travellerDocuments.find((t) => Number(t.travelerNo) === no);
+      return td?.status === 'approved' || Boolean(td?.visaFilePath);
+    });
+    if (everyTravApproved && application.status !== 'approved') {
+      application.status = 'approved';
+    }
 
     await application.save();
 
@@ -1392,6 +1668,9 @@ module.exports = {
   getApplicationById,
   updateApplicationByAdmin,
   uploadApprovedVisaFile,
+  uploadTravelerApprovedVisaFile,
+  sendTravelerVisaResultEmail,
+  downloadTravelerVisaFile,
   updateApplicationStatus,
   updateTravelerStatus,
   downloadApplicationDocument,

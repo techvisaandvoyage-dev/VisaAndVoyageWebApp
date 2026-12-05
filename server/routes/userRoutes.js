@@ -39,6 +39,7 @@ const {
   appendApplicationDocuments,
   getUserApplicationById,
   getUserApplications,
+  downloadTravelerVisaFile,
 } = require('../controllers/applicationController');
 const { createOrder, verifyPayment, cancelPayment, failPayment, getMyTransactions, downloadApplicationReceipt } = require('../controllers/paymentController');
 
@@ -108,6 +109,7 @@ router.post(
   saveDocumentsToDisk,
   appendApplicationDocuments
 );
+router.get('/applications/:id/travelers/:travelerNo/visa-download', downloadTravelerVisaFile);
 router.get('/applications/:id/receipt', protect, downloadApplicationReceipt);
 router.get('/applications/:id', protect, getUserApplicationById);
 router.get('/applications', protect, getUserApplications);
