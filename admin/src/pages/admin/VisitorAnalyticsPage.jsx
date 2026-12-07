@@ -1,26 +1,16 @@
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { TrendingUp, Clock, FileText, IndianRupee, Users, CreditCard, Loader2 } from "lucide-react";
-import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar,
-} from "recharts";
-import Card from "../../components/ui/Card";
+import { useState, useEffect, useCallback } from "react";
+import { Loader2, Users, FileText, IndianRupee, Clock, TrendingUp, CheckCircle2, XCircle } from "lucide-react";
 import { api } from "../../store/authStore";
 import VisitorTable from "./VisitorTable";
 
-const CustomTooltip = ({ active, payload, label }) => {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="bg-surface border border-border rounded-xl px-4 py-3 shadow-modal">
-      <p className="text-xs font-semibold text-text-primary mb-2">{label}</p>
-      {payload.map((point) => (
-        <p key={point.dataKey} className="text-xs" style={{ color: point.color }}>
-          {point.name}: {point.dataKey === "revenue" ? `₹${point.value}` : point.value}
-        </p>
-      ))}
-    </div>
-  );
-};
+const PERIOD_OPTIONS = [
+  { label: "Today", value: "Today" },
+  { label: "7D", value: "7 Days" },
+  { label: "30D", value: "30 Days" },
+  { label: "3M", value: "3 Months" },
+  { label: "6M", value: "6 Months" },
+  { label: "1Y", value: "1 Year" },
+];
 
 const VisitorAnalyticsPage = () => {
   const [period, setPeriod] = useState("30 Days");
@@ -28,110 +18,200 @@ const VisitorAnalyticsPage = () => {
   const [funnelData, setFunnelData] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchAnalytics();
-  }, [period]);
-
-  const fetchAnalytics = async () => {
+  const fetchAnalytics = useCallback(async () => {
     setLoading(true);
     try {
       const [overviewRes, funnelRes] = await Promise.all([
-        api.get(`/analytics/admin/overview?period=${period}`),
-        api.get(`/analytics/admin/funnel?period=${period}`)
+        api.get(`/analytics/admin/overview?period=${encodeURIComponent(period)}`),
+        api.get(`/analytics/admin/funnel?period=${encodeURIComponent(period)}`),
       ]);
-      
+
       if (overviewRes.data?.success) setOverviewData(overviewRes.data.data);
-      if (funnelRes.data?.success) setFunnelData(funnelRes.data.funnel);
+      if (funnelRes.data?.success && Array.isArray(funnelRes.data.funnel)) {
+        setFunnelData(funnelRes.data.funnel);
+      }
     } catch (error) {
       console.error("Error fetching analytics:", error);
     } finally {
       setLoading(false);
     }
-  };
+  }, [period]);
 
-  const periodOptions = ["Today", "7 Days", "30 Days", "3 Months", "6 Months", "1 Year"];
+  useEffect(() => {
+    fetchAnalytics();
+  }, [fetchAnalytics]);
 
   if (loading && !overviewData) {
     return (
       <div className="flex justify-center items-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-cyan" />
+        <Loader2 className="w-7 h-7 animate-spin text-[#2563eb]" />
       </div>
     );
   }
 
+  const maxFunnelCount = Math.max(
+    1,
+    ...funnelData.map((step) => Number(step?.count) || 0)
+  );
+
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      
-      {/* Filters Header */}
-      <div className="flex justify-between items-center bg-surface border border-border p-4 rounded-xl">
-        <h2 className="font-semibold text-text-primary text-lg">Visitor & Application Analytics</h2>
-        <div className="flex bg-surface-2 p-1 rounded-lg">
-          {periodOptions.map(p => (
+    <div className="space-y-4">
+      {/* ── Page Header + Segmented Period Switcher ───────────── */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[22px] font-extrabold tracking-[-0.045em] text-[#0b1220] leading-tight">
+            Visitor Analytics
+          </h2>
+          <p className="text-[13px] text-[#64748b] mt-0.5">
+            Visitors, conversion funnel, and session activity for the selected period.
+          </p>
+        </div>
+
+        <div className="inline-flex flex-wrap bg-[#f8fafc] border border-[#e9edf3] rounded-[11px] p-[3px] gap-0.5">
+          {PERIOD_OPTIONS.map((opt) => (
             <button
-              key={p}
-              onClick={() => setPeriod(p)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                period === p ? "bg-cyan text-background" : "text-text-muted hover:text-text-primary"
+              key={opt.value}
+              type="button"
+              onClick={() => setPeriod(opt.value)}
+              className={`px-3 py-1.5 text-[12px] font-semibold rounded-[8px] transition-all cursor-pointer ${
+                period === opt.value
+                  ? "bg-[#2563eb] text-white"
+                  : "text-[#64748b] hover:text-[#0b1220]"
               }`}
             >
-              {p}
+              {opt.label}
             </button>
           ))}
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* ── Primary 3-Card Row (Prototype st grid) ────────────── */}
       {overviewData && (
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-4 gap-4">
-          {[
-            { label: "Total Visitors", value: overviewData.totalVisitors, icon: Users, color: "text-indigo-400", bg: "bg-indigo-500/10" },
-            { label: "Total Registrations", value: overviewData.totalRegistrations, icon: FileText, color: "text-violet-400", bg: "bg-violet-500/10" },
-            { label: "Total Applications", value: overviewData.totalApplications, icon: FileText, color: "text-fuchsia-400", bg: "bg-fuchsia-500/10" },
-            { label: "Total Revenue", value: `₹${overviewData.totalRevenue}`, icon: IndianRupee, color: "text-gold", bg: "bg-gold/10" },
-            { label: "Pending Apps", value: overviewData.pendingApplications, icon: Clock, color: "text-orange-400", bg: "bg-orange-500/10" },
-            { label: "Approved Apps", value: overviewData.approvedApplications, icon: TrendingUp, color: "text-emerald-400", bg: "bg-emerald-500/10" },
-            { label: "Rejected Apps", value: overviewData.rejectedApplications, icon: TrendingUp, color: "text-red-400", bg: "bg-red-500/10" },
-            { label: "Completion Rate", value: overviewData.conversionRate + "%", icon: TrendingUp, color: "text-cyan", bg: "bg-cyan/10" },
-          ].map(({ label, value, icon: Icon, color, bg }, index) => (
-            <Card key={label} className="flex items-center gap-4">
-              <div className={`w-12 h-12 rounded-xl ${bg} flex items-center justify-center flex-shrink-0`}>
-                <Icon size={22} className={color} />
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div className="bg-white border border-[#e9edf3] rounded-[14px] p-[18px]">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748b]">
+                  Total Visitors
+                </span>
+                <div className="w-8 h-8 rounded-[10px] bg-[#eff4ff] text-[#2563eb] grid place-items-center">
+                  <Users size={16} />
+                </div>
               </div>
-              <div>
-                <div className="text-2xl font-bold text-text-primary">{value}</div>
-                <div className="text-xs text-text-muted">{label}</div>
+              <b className="block text-[26px] font-extrabold tracking-[-0.04em] text-[#0b1220] leading-tight">
+                {Number(overviewData.totalVisitors || 0).toLocaleString("en-IN")}
+              </b>
+              <span className="text-[12px] text-[#64748b] mt-1 block">
+                {overviewData.totalRegistrations || 0} registrations ({overviewData.registrationRate || 0}%)
+              </span>
+            </div>
+
+            <div className="bg-white border border-[#e9edf3] rounded-[14px] p-[18px]">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748b]">
+                  Applications Started
+                </span>
+                <div className="w-8 h-8 rounded-[10px] bg-[#eff4ff] text-[#2563eb] grid place-items-center">
+                  <FileText size={16} />
+                </div>
               </div>
-            </Card>
-          ))}
-        </div>
+              <b className="block text-[26px] font-extrabold tracking-[-0.04em] text-[#0b1220] leading-tight">
+                {Number(overviewData.totalApplications || 0).toLocaleString("en-IN")}
+              </b>
+              <span className="text-[12px] text-[#64748b] mt-1 block">
+                {overviewData.conversionRate || 0}% completion rate
+              </span>
+            </div>
+
+            <div className="bg-white border border-[#e9edf3] rounded-[14px] p-[18px]">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748b]">
+                  Period Revenue
+                </span>
+                <div className="w-8 h-8 rounded-[10px] bg-[#eff4ff] text-[#2563eb] grid place-items-center">
+                  <IndianRupee size={16} />
+                </div>
+              </div>
+              <b className="block text-[26px] font-extrabold tracking-[-0.04em] text-[#0b1220] leading-tight">
+                ₹{Number(overviewData.totalRevenue || 0).toLocaleString("en-IN")}
+              </b>
+              <span className="text-[12px] text-[#64748b] mt-1 block">
+                {overviewData.approvedApplications || 0} approved · {overviewData.pendingApplications || 0} submitted
+              </span>
+            </div>
+          </div>
+
+          {/* ── Secondary Status Strip (Preserves all KPI metrics) ── */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { label: "Registrations", value: overviewData.totalRegistrations || 0, icon: Users },
+              { label: "Pending / Submitted", value: overviewData.pendingApplications || 0, icon: Clock },
+              { label: "Approved Apps", value: overviewData.approvedApplications || 0, icon: CheckCircle2 },
+              { label: "Rejected Apps", value: overviewData.rejectedApplications || 0, icon: XCircle },
+            ].map(({ label, value, icon: Icon }) => (
+              <div
+                key={label}
+                className="bg-[#f8fafc] border border-[#e9edf3] rounded-[12px] px-4 py-3 flex items-center justify-between"
+              >
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b]">
+                    {label}
+                  </div>
+                  <div className="text-[18px] font-extrabold text-[#0b1220] mt-0.5">
+                    {value}
+                  </div>
+                </div>
+                <Icon size={17} className="text-[#2563eb] opacity-80" />
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
-      {/* Funnel Chart */}
-      <Card>
-        <h3 className="font-semibold text-text-primary mb-6">Visitor Funnel</h3>
-        <div className="h-72">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={funnelData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" horizontal={false} />
-              <XAxis type="number" tick={{ fill: "#9ca3af", fontSize: 12 }} />
-              <YAxis dataKey="label" type="category" tick={{ fill: "#9ca3af", fontSize: 12 }} width={120} />
-              <Tooltip cursor={{ fill: "#e5e7eb", opacity: 0.6 }} />
-              <Bar
-                dataKey="count"
-                name="Visitors"
-                fill="#0284c7"
-                radius={[0, 4, 4, 0]}
-                barSize={20}
-              />
-            </BarChart>
-          </ResponsiveContainer>
+      {/* ── Visitor Funnel (Prototype horizontal bar style) ────── */}
+      <div className="bg-white border border-[#e9edf3] rounded-[14px] p-[18px]">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h4 className="text-[14.5px] font-bold text-[#0b1220] flex items-center gap-2">
+            <TrendingUp size={16} className="text-[#2563eb]" />
+            Visitor Funnel
+          </h4>
+          <span className="text-[11.5px] font-semibold text-[#64748b]">{period}</span>
         </div>
-      </Card>
 
-      {/* Detailed Visitor Table */}
+        {funnelData.length === 0 ? (
+          <p className="text-[12.5px] text-[#64748b] py-4">No funnel events recorded for this period.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {funnelData.map((step) => {
+              const count = Number(step?.count) || 0;
+              const pct = Math.max((count / maxFunnelCount) * 100, count > 0 ? 3 : 1);
+              return (
+                <div
+                  key={step.label}
+                  className="grid grid-cols-[140px_1fr_48px] sm:grid-cols-[170px_1fr_56px] items-center gap-3"
+                >
+                  <span className="text-[12.5px] font-medium text-[#334155] truncate">
+                    {step.label}
+                  </span>
+                  <div className="w-full bg-[#f8fafc] rounded-full h-2.5 overflow-hidden border border-[#e9edf3]">
+                    <div
+                      className="h-full rounded-full bg-[#2563eb] transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <b className="text-[12.5px] font-bold text-[#0b1220] text-right">
+                    {count}
+                  </b>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ── Visitor Logs Table ────────────────────────────────── */}
       <VisitorTable period={period} />
-      
-    </motion.div>
+    </div>
   );
 };
 

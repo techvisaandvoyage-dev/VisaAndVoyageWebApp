@@ -9,7 +9,9 @@ const {
   getFunnel,
   getVisitors,
   getVisitorDetails,
-  getUnifiedApplications
+  getUnifiedApplications,
+  getRegisteredUsers,
+  getRegisteredUserDetails
 } = require('../controllers/analyticsController');
 
 // --- Public / Client Endpoints ---
@@ -23,5 +25,7 @@ router.get('/admin/funnel', protect, requireAdmin, getFunnel);
 router.get('/admin/visitors', protect, requireAdmin, getVisitors);
 router.get('/admin/visitors/:visitorId', protect, requireAdmin, getVisitorDetails);
 router.get('/admin/applications-unified', protect, requireAdmin, getUnifiedApplications);
+router.get('/admin/registered-users', protect, requireAdmin, getRegisteredUsers);
+router.get('/admin/registered-users/:userId', protect, requireAdmin, getRegisteredUserDetails);
 
 module.exports = router;

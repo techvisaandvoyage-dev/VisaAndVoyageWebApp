@@ -14,16 +14,16 @@ export default {
         // Base backgrounds - Light theme
         background: "#ffffff",     // Pure white background
         surface:    "#ffffff",     // White card surfaces
-        "surface-2":"#f4f9ff",     // Very light blue for subtle backgrounds
-        "surface-3":"#e6f0fa",     // Light blue for hover states
+        "surface-2":"#f8fafc",     // Soft slate background
+        "surface-3":"#eff4ff",     // Soft blue hover/active tint
 
-        // Primary accent — Royal Blue (Dark & Light theme)
+        // Primary accent — Royal Blue (Prototype #2563eb)
         cyan: {
-          light:   "#dbeafe", // Soft light blue for backgrounds
-          DEFAULT: "#0252D5", // Royal blue
-          dim:     "#013b9e", // Darker blue for active/hover
-          glow:    "rgba(2, 82, 213, 0.15)",
-          border:  "rgba(2, 82, 213, 0.3)",
+          light:   "#eff4ff",
+          DEFAULT: "#2563eb",
+          dim:     "#1d4ed8",
+          glow:    "rgba(37, 99, 235, 0.15)",
+          border:  "#cfe0ff",
         },
 
         // Secondary accent — Gold
@@ -43,21 +43,21 @@ export default {
 
         // Text hierarchy - High Contrast
         text: {
-          primary:   "#000000",   // Pure black for maximum readability
-          secondary: "#334155",   // Dark slate for secondary text
-          muted:     "#64748b",   // Medium slate for disabled/muted (better contrast)
+          primary:   "#0b1220",
+          secondary: "#475569",
+          muted:     "#64748b",
         },
 
         // Border
         border: {
-          DEFAULT: "#e5e7eb",
-          light:   "#f3f4f6",
+          DEFAULT: "#e9edf3",
+          light:   "#f1f5f9",
         },
       },
 
       // ── Typography ────────────────────────────────────────
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
+        sans: ["Plus Jakarta Sans", "system-ui", "sans-serif"],
       },
       fontSize: {
         "2xs": "0.625rem",

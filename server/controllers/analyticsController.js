@@ -2,6 +2,8 @@ const Counter = require('../models/Counter');
 const Visitor = require('../models/Visitor');
 const AnalyticsEvent = require('../models/AnalyticsEvent');
 const Application = require('../models/Application'); // For revenue, etc. if needed
+const User = require('../models/User');
+const TravelerProfile = require('../models/TravelerProfile');
 
 // --- Client Endpoints ---
 
@@ -399,6 +401,308 @@ exports.getUnifiedApplications = async (req, res) => {
   } catch (error) {
     console.error("Error in getUnifiedApplications:", error);
     res.status(500).json({ success: false });
+  }
+};
+
+exports.getRegisteredUsers = async (req, res) => {
+  try {
+    const users = await User.find({})
+      .select('accountId name firstName lastName email phone isVerified googleId firebaseUid createdAt updatedAt')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const [appStats, travelerStats] = await Promise.all([
+      Application.aggregate([
+        { $match: { user: { $ne: null } } },
+        {
+          $group: {
+            _id: '$user',
+            applicationsCount: { $sum: 1 },
+            travelersFromApps: { $sum: { $ifNull: ['$travellerCount', 1] } },
+            paidCount: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      { $in: ['$paymentStatus', ['completed', 'paid', 'success']] },
+                      { $eq: ['$isPaid', true] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            totalSpent: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      { $in: ['$paymentStatus', ['completed', 'paid', 'success']] },
+                      { $eq: ['$isPaid', true] },
+                    ],
+                  },
+                  { $ifNull: ['$fee', 0] },
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
+      TravelerProfile.aggregate([
+        { $match: { userId: { $ne: null } } },
+        { $group: { _id: '$userId', travelersCount: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const appMap = new Map(appStats.map((item) => [String(item._id), item]));
+    const travelerMap = new Map(travelerStats.map((item) => [String(item._id), item.travelersCount]));
+
+    const enrichedUsers = users.map((u) => {
+      const uid = String(u._id);
+      const apps = appMap.get(uid) || {};
+      const fullName =
+        String(u.name || '').trim() ||
+        [u.firstName, u.lastName].filter(Boolean).join(' ').trim() ||
+        'Unnamed User';
+
+      return {
+        _id: u._id,
+        accountId: u.accountId || null,
+        name: fullName,
+        email: u.email || '',
+        phone: u.phone || '',
+        isVerified: Boolean(u.isVerified),
+        authProvider: u.googleId || u.firebaseUid ? 'Google / OAuth' : 'Email / OTP',
+        applicationsCount: apps.applicationsCount || 0,
+        paidCount: apps.paidCount || 0,
+        totalSpent: apps.totalSpent || 0,
+        travelersCount: Math.max(apps.travelersFromApps || 0, travelerMap.get(uid) || 0),
+        createdAt: u.createdAt,
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      totalUsers: enrichedUsers.length,
+      users: enrichedUsers,
+    });
+  } catch (error) {
+    console.error('Error in getRegisteredUsers:', error);
+    res.status(500).json({ success: false, message: 'Failed to load registered users' });
+  }
+};
+
+const EVENT_LABELS = {
+  visit_started: 'Visited Website',
+  registration_completed: 'Completed Registration',
+  login_completed: 'Signed In',
+  country_selected: 'Selected Destination Country',
+  visa_selected: 'Selected Visa Type',
+  start_application: 'Started Visa Application',
+  name_entered: 'Entered Applicant Name',
+  traveler_details_completed: 'Completed Traveler Details',
+  document_uploaded: 'Uploaded Documents',
+  payment_summary_viewed: 'Viewed Payment Summary',
+  payment_started: 'Initiated Payment',
+  payment_completed: 'Completed Payment',
+  application_submitted: 'Submitted Application',
+  application_under_review: 'Application Under Review',
+  application_approved: 'Visa Approved',
+  application_rejected: 'Visa Rejected',
+  draft_updated: 'Updated Application Draft',
+};
+
+exports.getRegisteredUserDetails = async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const rawId = String(req.params.userId || '').trim();
+    if (!rawId) {
+      return res.status(400).json({ success: false, message: 'User ID is required' });
+    }
+
+    const userQuery = mongoose.Types.ObjectId.isValid(rawId)
+      ? { _id: rawId }
+      : Number.isFinite(Number(rawId))
+      ? { accountId: Number(rawId) }
+      : { email: rawId.toLowerCase() };
+
+    const user = await User.findOne(userQuery)
+      .select('-password -__v')
+      .lean();
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Registered user not found' });
+    }
+
+    const appOrClauses = [{ user: user._id }];
+    if (user.email) {
+      appOrClauses.push({ email: String(user.email).trim().toLowerCase() });
+    }
+
+    const [applications, travelerProfiles, visitors] = await Promise.all([
+      Application.find({ $or: appOrClauses }).sort({ createdAt: -1 }).lean(),
+      TravelerProfile.find({ userId: user._id }).sort({ updatedAt: -1 }).lean(),
+      Visitor.find({ userId: user._id }).sort({ lastActiveAt: -1 }).lean(),
+    ]);
+
+    const visitorIds = visitors.map((v) => v.visitorId).filter(Boolean);
+    const eventOrClauses = [{ userId: user._id }];
+    if (visitorIds.length > 0) {
+      eventOrClauses.push({ visitorId: { $in: visitorIds } });
+    }
+
+    const events = await AnalyticsEvent.find({ $or: eventOrClauses })
+      .sort({ timestamp: -1 })
+      .limit(200)
+      .lean();
+
+    // Build chronological unified journey timeline
+    const journey = [];
+
+    if (user.createdAt) {
+      journey.push({
+        id: `user-reg-${user._id}`,
+        kind: 'milestone',
+        category: 'account',
+        title: 'Account Created',
+        subtitle: `Registered via ${user.googleId || user.firebaseUid ? 'Google / OAuth' : 'Email / OTP'}`,
+        timestamp: user.createdAt,
+      });
+    }
+
+    for (const v of visitors) {
+      if (v.firstVisitAt) {
+        journey.push({
+          id: `visitor-first-${v.visitorId}`,
+          kind: 'session',
+          category: 'visit',
+          title: `Website Visit (${v.visitorId})`,
+          subtitle: `${v.device || 'Unknown'} · ${v.browser || 'Unknown'} · ${v.os || 'Unknown'}${
+            v.country && v.country !== 'Unknown' ? ` · Browsed ${v.country}` : ''
+          }`,
+          timestamp: v.firstVisitAt,
+        });
+      }
+    }
+
+    for (const ev of events) {
+      const label = EVENT_LABELS[ev.eventType] || String(ev.eventType || 'Activity').replace(/_/g, ' ');
+      const metaParts = [];
+      if (ev.country) metaParts.push(ev.country);
+      if (ev.visaType) metaParts.push(ev.visaType);
+      if (ev.applicationId) metaParts.push(`App #${ev.applicationId}`);
+      if (ev.page) metaParts.push(ev.page);
+
+      journey.push({
+        id: `ev-${ev._id}`,
+        kind: ev.eventType === 'draft_updated' ? 'activity' : 'event',
+        category: ev.eventType?.includes('payment')
+          ? 'payment'
+          : ev.eventType?.includes('application') || ev.eventType?.includes('document')
+          ? 'application'
+          : 'visit',
+        title: label,
+        subtitle: metaParts.join(' · ') || 'Portal activity',
+        timestamp: ev.timestamp || ev.createdAt,
+      });
+    }
+
+    for (const app of applications) {
+      const appNo = app.applicationId || app._id;
+      const isPaid =
+        app.isPaid === true ||
+        ['completed', 'paid', 'success'].includes(String(app.paymentStatus || '').toLowerCase());
+
+      if (app.createdAt) {
+        journey.push({
+          id: `app-created-${app._id}`,
+          kind: 'milestone',
+          category: 'application',
+          title: `Application Created (#${appNo})`,
+          subtitle: `${app.countryName || 'Visa'} · ${app.visaType || 'Visa'} · ${app.travellerCount || 1} traveler(s)`,
+          timestamp: app.createdAt,
+        });
+      }
+
+      if (isPaid) {
+        journey.push({
+          id: `app-paid-${app._id}`,
+          kind: 'milestone',
+          category: 'payment',
+          title: `Payment Completed (#${appNo})`,
+          subtitle: `₹${Number(app.fee || 0).toLocaleString('en-IN')} via ${app.paymentMethod || 'Razorpay'}${
+            app.transactionId && app.transactionId !== 'pending' ? ` · ${app.transactionId}` : ''
+          }`,
+          timestamp: app.updatedAt || app.createdAt,
+        });
+      }
+
+      if (Array.isArray(app.auditLog)) {
+        app.auditLog.forEach((log, idx) => {
+          if (!log?.timestamp && !log?.action) return;
+          journey.push({
+            id: `app-audit-${app._id}-${idx}`,
+            kind: 'milestone',
+            category: log.action === 'VISA_RESULT_EMAIL_SENT' ? 'email' : 'admin',
+            title:
+              log.action === 'VISA_RESULT_EMAIL_SENT'
+                ? `Visa Result Email Sent (#${appNo})`
+                : `${String(log.action || 'Update').replace(/_/g, ' ')} (#${appNo})`,
+            subtitle: [log.fieldName, log.newStatus ? `Status: ${log.newStatus}` : '', log.adminName ? `By ${log.adminName}` : '']
+              .filter(Boolean)
+              .join(' · '),
+            timestamp: log.timestamp || app.updatedAt || app.createdAt,
+          });
+        });
+      }
+    }
+
+    journey.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+
+    const totalSpent = applications.reduce((sum, app) => {
+      const isPaid =
+        app.isPaid === true ||
+        ['completed', 'paid', 'success'].includes(String(app.paymentStatus || '').toLowerCase());
+      return isPaid ? sum + Number(app.fee || 0) : sum;
+    }, 0);
+
+    const totalTravelersFromApps = applications.reduce(
+      (sum, app) => sum + Math.max(1, Number(app.travellerCount || 1)),
+      0
+    );
+
+    const fullName =
+      String(user.name || '').trim() ||
+      [user.firstName, user.lastName].filter(Boolean).join(' ').trim() ||
+      'Unnamed User';
+
+    res.status(200).json({
+      success: true,
+      user: {
+        ...user,
+        name: fullName,
+        authProvider: user.googleId || user.firebaseUid ? 'Google / OAuth' : 'Email / OTP',
+      },
+      stats: {
+        applicationsCount: applications.length,
+        paidApplicationsCount: applications.filter(
+          (a) => a.isPaid === true || ['completed', 'paid', 'success'].includes(String(a.paymentStatus || '').toLowerCase())
+        ).length,
+        totalTravelers: Math.max(totalTravelersFromApps, travelerProfiles.length),
+        totalSpent,
+        sessionsCount: visitors.reduce((s, v) => s + (Number(v.sessionCount) || 1), 0),
+        eventsCount: events.length,
+      },
+      applications,
+      travelerProfiles,
+      visitors,
+      journey,
+    });
+  } catch (error) {
+    console.error('Error in getRegisteredUserDetails:', error);
+    res.status(500).json({ success: false, message: 'Failed to load user details' });
   }
 };
 

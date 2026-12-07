@@ -59,7 +59,14 @@ const resolveVisibleRequiredDocuments = (rawRequiredDocuments = [], settings = {
 };
 
 export const getApplicationProgress = (application, settings = { enableFileUpload: true, enableGDriveUpload: true }) => {
-  const travellerCount = Math.max(1, Number(application?.travellerCount || 1));
+  const travellers = Array.isArray(application?.travellerDocuments) ? application.travellerDocuments : [];
+  const travelerNamesList = Array.isArray(application?.travelerNames) ? application.travelerNames : [];
+  const travellerCount = Math.max(
+    1,
+    Number(application?.travellerCount || 0),
+    travellers.length,
+    travelerNamesList.length
+  );
   const requiredDocuments = resolveVisibleRequiredDocuments(
     Array.isArray(application?.requiredDocuments) && application.requiredDocuments.length
       ? application.requiredDocuments
@@ -68,7 +75,6 @@ export const getApplicationProgress = (application, settings = { enableFileUploa
         : ["passport"],
     settings
   );
-  const travellers = Array.isArray(application?.travellerDocuments) ? application.travellerDocuments : [];
   const rootDocuments = Array.isArray(application?.documents) ? application.documents.filter(Boolean) : [];
   const rootGdrive = String(application?.gdriveLink || "").trim();
   const singleTravellerRootDrive = travellerCount === 1 && Boolean(rootGdrive);
@@ -78,9 +84,15 @@ export const getApplicationProgress = (application, settings = { enableFileUploa
   const missingByTraveler = Array.from({ length: travellerCount }, (_, index) => {
     const travelerNo = index + 1;
     const uploaded = travellers.find((entry) => Number(entry?.travelerNo) === travelerNo);
+    const snap = application?.travelerSelections?.[index]?.travelerSnapshot;
+    const snapName = snap ? `${snap.firstName || ""} ${snap.lastName || ""}`.trim() : "";
+    const travObj = application?.travelers?.[index];
+    const travObjName = travObj ? `${travObj.firstName || ""} ${travObj.lastName || ""}`.trim() : "";
     const travelerName =
-      uploaded?.travelerName ||
-      application?.travelerNames?.[index] ||
+      String(uploaded?.travelerName || "").trim() ||
+      String(travelerNamesList[index] || "").trim() ||
+      snapName ||
+      travObjName ||
       `Traveler ${travelerNo}`;
 
     const hasTravelerGdrive = Boolean(String(uploaded?.gdriveLink || "").trim());

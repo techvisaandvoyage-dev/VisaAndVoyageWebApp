@@ -31,12 +31,14 @@ import BlogAdminPanel from "../components/blog/BlogAdminPanel";
 import SeoManagerPanel from "../components/admin/SeoManagerPanel";
 import AuthorizedAdminsManager from "../components/admin/AuthorizedAdminsManager";
 import DatabaseBackupManager from "../components/admin/DatabaseBackupManager";
+import AdminThemePanel from "../components/admin/AdminThemePanel";
 import UserProfileEditor from "../components/admin/UserProfileEditor";
 import UserDashboardEditor from "../components/admin/UserDashboardEditor";
 import ApplicationsTable from "../components/application/ApplicationsTable";
 import ApplicationDetailsDrawer from "../components/application/ApplicationDetailsDrawer";
 import AnalyticsPage from "./admin/AnalyticsPage";
 import VisitorAnalyticsPage from "./admin/VisitorAnalyticsPage";
+import RegisteredUsersPage from "./admin/RegisteredUsersPage";
 import PaymentsPage from "./admin/PaymentsPage";
 import VisaTypesManager from "../components/controls/VisaTypesManager";
 import TestimonialsManager from '../components/TestimonialsManager';
@@ -2376,11 +2378,34 @@ const Dashboard = () => {
     fetchOverview();
   }, []);
 
+  const refreshDashboardOverview = async () => {
+    try {
+      const [overviewRes, txRes] = await Promise.all([
+        api.get('/analytics/admin/overview?period=30 Days').catch(() => null),
+        api.get('/admin/transactions').catch(() => null),
+        fetchAllApplications().catch(() => null),
+      ]);
+      if (overviewRes?.data?.success) {
+        setVisitorOverview({
+          visitors: overviewRes.data.data.totalVisitors || 0,
+          registrations: overviewRes.data.data.totalRegistrations || 0,
+        });
+      }
+      if (txRes?.data?.success) {
+        setTransactions(Array.isArray(txRes.data.transactions) ? txRes.data.transactions : []);
+      }
+      showToast?.("Stats refreshed", "success");
+    } catch (err) {
+      console.error("Failed to refresh stats:", err);
+    }
+  };
+
   
   const [selectedApplicationIds, setSelectedApplicationIds] = useState([]);
   const [columnFilters, setColumnFilters] = useState({
     id: "",
     applicant: "",
+    travelers: "",
     destination: "",
     travelDate: "",
     fee: "",
@@ -2629,12 +2654,12 @@ const Dashboard = () => {
       key: "activity",
       label: "Activity Center",
       icon: BarChart2,
-      description: "Analytics, applications, and transactions",
+      description: "Analytics, visitors, applications, and users",
       sections: [
         { key: "analytics", label: "Analytics" },
-        { key: "visitor-analytics", label: "Visitor Analytics" },
         { key: "applications", label: "Applications" },
-        { key: "transactions", label: "Transactions" },
+        { key: "registered-users", label: "Registered Users" },
+        { key: "visitor-analytics", label: "Visitor Analytics" },
       ],
     },
 
@@ -2778,6 +2803,7 @@ const Dashboard = () => {
           children: [
             { key: "maintenance-mode", label: "Site maintenance mode" },
             { key: "theme-settings", label: "Theme Settings" },
+            { key: "admin-theme-settings", label: "Admin Theme Settings" },
           ],
         },
         { key: "seo-manager", label: "SEO manager" },
@@ -2791,7 +2817,9 @@ const Dashboard = () => {
   );
   
   const [activeControlSection, setActiveControlSection] = useState(() => {
-    return localStorage.getItem("admin_active_section") || controlSections[0].key;
+    const saved = localStorage.getItem("admin_active_section");
+    if (!saved || saved === "transactions") return controlSections[0].key;
+    return saved;
   });
   const [activeControlNavKey, setActiveControlNavKey] = useState(() => {
     return localStorage.getItem("admin_active_nav_key") || null;
@@ -3758,6 +3786,7 @@ const Dashboard = () => {
     const accountIdVal = String(b.user?.accountId || b.user?._id || b.user?.id || b.userId || b.user || "-").toLowerCase();
     const idVal = String(b.applicationId || b._id || b.id || "").toLowerCase();
     const applicantVal = `${b.firstName || ""} ${b.lastName || ""} ${b.email || b.userEmail || ""} ${b.user?.phone || ""}`.toLowerCase();
+    const travelersCountVal = String(Math.max(1, Number(b.travellerCount || 0), Array.isArray(b.travellerDocuments) ? b.travellerDocuments.length : 0, Array.isArray(b.travelerNames) ? b.travelerNames.length : 0));
     const destinationVal = String(b.countryName || "").toLowerCase();
     const dateVal = String(b.travelDate || "").toLowerCase();
     const feeVal = String(b.fee || "").toLowerCase();
@@ -3768,6 +3797,7 @@ const Dashboard = () => {
       (columnFilters.accountId === "" || columnFilters.accountId === undefined || accountIdVal.includes(columnFilters.accountId.toLowerCase())) &&
       (columnFilters.id === "" || columnFilters.id === undefined || idVal.includes(columnFilters.id.toLowerCase())) &&
       (columnFilters.applicant === "" || columnFilters.applicant === undefined || applicantVal.includes(columnFilters.applicant.toLowerCase())) &&
+      (columnFilters.travelers === "" || columnFilters.travelers === undefined || travelersCountVal.includes(columnFilters.travelers.trim())) &&
       (columnFilters.destination === "" || columnFilters.destination === undefined || destinationVal.includes(columnFilters.destination.toLowerCase())) &&
       (columnFilters.travelDate === "" || columnFilters.travelDate === undefined || dateVal.includes(columnFilters.travelDate.toLowerCase())) &&
       (columnFilters.fee === "" || columnFilters.fee === undefined || feeVal.includes(columnFilters.fee.toLowerCase())) &&
@@ -6943,19 +6973,30 @@ const Dashboard = () => {
     };
   }, [bookings, settingsForm, visitorOverview]);
 
+  const handleLayoutSelectGroup = (groupKey) => {
+    selectControlGroup(groupKey);
+  };
+
+  const handleLayoutSelectSection = (sectionKey) => {
+    const matched = controlSections.find((sec) => sec.key === sectionKey);
+    if (!isControlsTab && matched) {
+      navigate(`/${matched.groupKey}?section=${sectionKey}`);
+      return;
+    }
+    if (matched && matched.groupKey !== activeControlGroupKey) {
+      setActiveControlGroupKey(matched.groupKey);
+    }
+    setActiveControlNavKey(sectionKey);
+    selectControlSection(sectionKey);
+  };
+
   return (
     <AdminLayout
-      title="Admin Dashboard"
-      description="Manage all applications, countries, and analytics."
-      tabs={ADMIN_DASHBOARD_TABS.filter(t => !t.hidden)}
-      activeTab={activeTab}
-      onTabChange={(id) => {
-        if (id === "analytics") {
-          navigate("/");
-        } else {
-          navigate(`/${id}`);
-        }
-      }}
+      controlGroups={controlGroups}
+      activeGroup={activeControlGroup}
+      activeSectionKey={activeControlSection}
+      onSelectGroup={handleLayoutSelectGroup}
+      onSelectSection={handleLayoutSelectSection}
     >
 
           {/* ======================================
@@ -7239,179 +7280,6 @@ const Dashboard = () => {
               ====================================== */}
           {isControlsTab && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-              <div className="min-w-0 flex flex-col w-full">
-                {/* Top Navigation Row */}
-                <div className="mb-6 flex gap-4 border-b border-border pb-2">
-                  {controlGroups.map((group) => {
-                    const active = group.key === activeControlGroup.key;
-                    const Icon = group.icon;
-                    return (
-                      <button
-                        key={group.key}
-                        onClick={() => selectControlGroup(group.key)}
-                        className={`flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-semibold transition ${
-                          active ? "border-cyan text-cyan" : "border-transparent text-text-secondary hover:border-border hover:text-text-primary"
-                        }`}
-                      >
-                        {Icon && <Icon size={18} />}
-                        {group.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Breadcrumb */}
-                <div className="mb-6 flex flex-wrap items-center gap-1.5 pl-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                  {["Controls", ...activeControlBreadcrumb].map((item, index, arr) => (
-                    <span key={`${item}-${index}`} className="flex items-center gap-1.5">
-                      <span className={index === arr.length - 1 ? "font-bold text-cyan" : ""}>
-                        {item}
-                      </span>
-                      {index < arr.length - 1 && <ChevronRight size={13} className="text-text-muted/50" />}
-                    </span>
-                  ))}
-                </div>
-
-                {/* Groups rendering */}
-                <div className="mb-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-2 xl:grid-cols-3">
-                  {activeControlGroup.sections.map((section) => {
-                    const SectionIcon = section.icon || FileText;
-                    
-                    // Partition children into "leaf" nodes (pill buttons) and "branch" nodes (nested sub-headers)
-                    // If a section child has NO children of its own, it's a leaf.
-                    const leafs = section.children ? section.children.filter((child) => !child.children || child.children.length === 0) : [];
-                    const branches = section.children ? section.children.filter((child) => child.children && child.children.length > 0) : [];
-
-                    // If a section itself has no children (e.g. original Footer Controls), treat it as a standalone leaf action
-                    const isDirectControl = !section.children || section.children.length === 0;
-
-                    return (
-                      <div key={section.key} className="flex flex-col rounded-2xl border border-border bg-white p-4 shadow-sm">
-                        <div className="mb-4 flex items-center gap-2 text-sm font-bold text-text-primary">
-                          <SectionIcon size={18} className="text-cyan" />
-                          {section.label}
-                        </div>
-
-                        <div className="flex flex-col gap-5">
-                          {isDirectControl && (
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                onClick={() => selectControlNavNode(section)}
-                                className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition ${
-                                  activeControlSection === section.key
-                                    ? "bg-cyan text-white shadow-cyan-glow"
-                                    : "border border-border bg-surface-2 text-text-secondary hover:border-cyan/40 hover:text-text-primary"
-                                }`}
-                              >
-                                {section.label}
-                              </button>
-                            </div>
-                          )}
-
-                          {leafs.length > 0 && (
-                            <div className="flex flex-wrap gap-2">
-                              {leafs.map((child) => {
-                                const active = activeControlSection === child.key;
-                                return (
-                                  <button
-                                    key={child.key}
-                                    onClick={() => selectControlNavNode(child)}
-                                    className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition ${
-                                      active
-                                        ? "bg-cyan text-white shadow-cyan-glow"
-                                        : "border border-border bg-surface-2 text-text-secondary hover:border-cyan/40 hover:text-text-primary"
-                                    }`}
-                                  >
-                                    {child.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {branches.map((branch) => {
-                            const isExpanded = expandedControlTabKeys[branch.key];
-                            return (
-                              <div key={branch.key} className="flex flex-col gap-2 rounded-xl border border-border bg-surface-2/30 p-3">
-                                <button
-                                  onClick={() => selectControlNavNode(branch)}
-                                  className="flex w-full items-center justify-between text-left text-[11px] font-bold uppercase tracking-wider text-text-muted hover:text-cyan transition-colors"
-                                >
-                                  {branch.label}
-                                  <ChevronDown
-                                    size={14}
-                                    className={`transition-transform duration-200 ${
-                                      isExpanded ? "rotate-180 text-cyan" : ""
-                                    }`}
-                                  />
-                                </button>
-                                <AnimatePresence initial={false}>
-                                  {isExpanded && (
-                                    <motion.div
-                                      initial={{ height: 0, opacity: 0 }}
-                                      animate={{ height: "auto", opacity: 1 }}
-                                      exit={{ height: 0, opacity: 0 }}
-                                      transition={{ duration: 0.2 }}
-                                      className="overflow-hidden"
-                                    >
-                                      <div className="flex flex-wrap gap-2 pt-2 border-t border-border mt-1">
-                                        {branch.children.map((subChild) => {
-                                          if (subChild.children && subChild.children.length > 0) {
-                                            return (
-                                              <div key={subChild.key} className="w-full flex flex-col gap-2 mt-2 pt-2 border-t border-border">
-                                                <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider pl-1">
-                                                  {subChild.label}
-                                                </div>
-                                                <div className="flex flex-wrap gap-2">
-                                                  {subChild.children.map(nestedChild => {
-                                                    const active = activeControlSection === nestedChild.key;
-                                                    return (
-                                                      <button
-                                                        key={nestedChild.key}
-                                                        onClick={() => selectControlNavNode(nestedChild)}
-                                                        className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition ${
-                                                          active
-                                                            ? "bg-cyan text-white shadow-cyan-glow"
-                                                            : "border border-border bg-white text-text-secondary hover:border-cyan/40 hover:text-text-primary shadow-sm"
-                                                        }`}
-                                                      >
-                                                        {nestedChild.label}
-                                                      </button>
-                                                    );
-                                                  })}
-                                                </div>
-                                              </div>
-                                            );
-                                          }
-                                          const active = activeControlSection === subChild.key;
-                                          return (
-                                            <button
-                                              key={subChild.key}
-                                              onClick={() => selectControlNavNode(subChild)}
-                                              className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition ${
-                                                active
-                                                  ? "bg-cyan text-white shadow-cyan-glow"
-                                                  : "border border-border bg-white text-text-secondary hover:border-cyan/40 hover:text-text-primary shadow-sm"
-                                              }`}
-                                            >
-                                              {subChild.label}
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                    </motion.div>
-                                  )}
-                                </AnimatePresence>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
                   <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <SettingsSectionCard
                       title="Authentication Controls"
@@ -7798,8 +7666,9 @@ const Dashboard = () => {
           {/* ======================================
               TAB 1: ANALYTICS
               ====================================== */}
-          <div className={isControlSectionVisible("analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <AnalyticsPage bookings={bookings} activeChart={activeChart} setActiveChart={setActiveChart} liveAnalytics={liveAnalytics} />}</div>
+          <div className={isControlSectionVisible("analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <AnalyticsPage bookings={bookings} activeChart={activeChart} setActiveChart={setActiveChart} liveAnalytics={liveAnalytics} onNavigateSection={handleLayoutSelectSection} onRefreshStats={refreshDashboardOverview} />}</div>
           <div className={isControlSectionVisible("visitor-analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <VisitorAnalyticsPage />}</div>
+          <div className={isControlSectionVisible("registered-users") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <RegisteredUsersPage bookings={bookings} />}</div>
           {false && activeTab === "analytics" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
               {/* Stat cards */}
@@ -7938,269 +7807,284 @@ const Dashboard = () => {
               TAB 2: APPLICATIONS TABLE
               ====================================== */}
           <div className={isControlSectionVisible("applications") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <Card>
+            <div className="space-y-4">
+              {/* Page Header */}
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-[22px] font-extrabold tracking-[-0.045em] text-[#0b1220] leading-tight">
+                    Applications
+                  </h2>
+                  <p className="text-[13px] text-[#64748b] mt-0.5">
+                    Search, filter and review every visa application.
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white border border-[#e9edf3] rounded-[14px] p-[18px]">
                 {/* Toolbar */}
-                <div className="flex flex-wrap items-center gap-3 mb-6">
-                  <h2 className="font-semibold text-text-primary flex-1">All Applications</h2>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                    {/* Search */}
+                    <div className="flex items-center gap-2 bg-white border border-[#e9edf3] rounded-[10px] px-3 py-2 flex-1 min-w-[210px] max-w-[340px] focus-within:border-[#2563eb]">
+                      <Search size={14} className="text-[#64748b] flex-shrink-0" />
+                      <input
+                        type="text"
+                        placeholder="Search by name, country, ID..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="bg-transparent text-[13px] text-[#0b1220] placeholder-[#64748b] focus:outline-none w-full"
+                        id="admin-search"
+                        aria-label="Search applications"
+                      />
+                    </div>
 
-                  {/* Search */}
-                  <div className="flex items-center gap-2 bg-surface-2 border border-border rounded-xl px-3 py-2">
-                    <Search size={14} className="text-text-muted" />
-                    <input
-                      type="text"
-                      placeholder="Search by name, country, ID..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="bg-transparent text-sm text-text-primary placeholder-text-muted focus:outline-none w-48"
-                      id="admin-search"
-                      aria-label="Search applications"
-                    />
-                  </div>
-
-                  {/* Status filter */}
-                  <div className="flex items-center gap-2 bg-surface-2 border border-border rounded-xl px-3 py-2">
-                    <Filter size={14} className="text-text-muted" />
-                    <select
-                      value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value)}
-                      className="bg-transparent text-sm text-text-secondary focus:outline-none cursor-pointer"
-                      id="admin-status-filter"
-                    >
-                      <option value="all">All Status</option>
-                      <option value="pending">Pending</option>
-                      <option value="submitted">Submitted</option>
-                      <option value="review">Under Review</option>
-                      <option value="approved">Approved</option>
-                      <option value="rejected">Rejected</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
+                    {/* Status filter */}
+                    <div className="flex items-center gap-2 bg-white border border-[#e9edf3] rounded-[10px] px-3 py-2">
+                      <Filter size={14} className="text-[#64748b]" />
+                      <select
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                        className="bg-transparent text-[13px] font-medium text-[#0b1220] focus:outline-none cursor-pointer"
+                        id="admin-status-filter"
+                      >
+                        <option value="all">All Status</option>
+                        <option value="pending">Pending</option>
+                        <option value="submitted">Submitted</option>
+                        <option value="review">Under Review</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="cancelled">Cancelled</option>
+                      </select>
+                    </div>
                   </div>
 
                   {/* Google Sheets Link */}
                   <button
+                    type="button"
                     onClick={() => window.open("https://docs.google.com/spreadsheets/d/1eRt8oI0iH6TuA1ywqrVXuCs0Jv9fyCA8gFp-LWiSd84/edit", "_blank")}
-                    className="flex items-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-colors rounded-xl px-3 py-2 text-sm font-medium ml-auto sm:ml-0"
+                    className="inline-flex items-center gap-2 bg-white hover:bg-[#f8fafc] text-[#0b1220] border border-[#e9edf3] transition-colors rounded-[10px] px-3.5 py-2 text-[12.5px] font-bold cursor-pointer"
                     title="Open Google Sheets"
                   >
-                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4">
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 text-emerald-600">
                       <path d="M19.1 2.9H4.9c-1.1 0-2 .9-2 2v14.2c0 1.1.9 2 2 2h14.2c1.1 0 2-.9 2-2V4.9c0-1.1-.9-2-2-2zm-6.2 13h-4v-2h4v2zm0-3h-4v-2h4v2zm0-3h-4V7.9h4v2zm4 6h-3v-2h3v2zm0-3h-3v-2h3v2zm0-3h-3V7.9h3v2z" />
                     </svg>
-                    Google Sheets
+                    <span>Google Sheets</span>
                   </button>
                 </div>
 
-                {/* Table - horizontally scrollable on mobile */}
-                <div className="overflow-x-auto pb-32">
-                  <table className="w-full text-sm">
+                {/* Table */}
+                <div className="overflow-x-auto pb-16">
+                  <table className="w-full border-collapse min-w-[980px] text-left">
                     <thead>
-                      <tr className="border-b border-border">
-                        {["Account ID","Application ID","Applicant","Destination","Travel Dates","Fee","Payment","Documents","Details"].map((h) => (
-                          <th key={h} className="text-left text-xs font-semibold text-text-muted pb-3 pr-6 whitespace-nowrap">
+                      <tr className="bg-[#f8fafc] border-y border-[#e9edf3]">
+                        {["Account ID","Application ID","Applicant","Destination","Travel Dates","Travelers","Fee","Payment","Documents","Details"].map((h) => (
+                          <th key={h} className="px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.04em] text-[#64748b] whitespace-nowrap">
                             {h}
                           </th>
                         ))}
                       </tr>
-                      <tr className="border-b border-border bg-surface-2/50">
-                        {["accountId","id","applicant","destination","travelDate","fee","payment","documents"].map((col) => (
-                          <th key={col} className="p-2 pr-6">
+                      <tr className="border-b border-[#e9edf3] bg-white">
+                        {["accountId","id","applicant","destination","travelDate","travelers","fee","payment","documents"].map((col) => (
+                          <th key={col} className="px-2 py-2">
                             <input
                               type="text"
                               placeholder="Filter..."
-                              className="w-full bg-surface-3 border border-border rounded px-2 py-1 text-xs text-text-primary focus:outline-none focus:border-cyan"
+                              className="w-full min-w-[80px] bg-white border border-[#e9edf3] rounded-[8px] px-2.5 py-1.5 text-[12px] font-normal text-[#0b1220] placeholder-[#94a3b8] focus:outline-none focus:border-[#2563eb]"
                               value={columnFilters[col] || ""}
                               onChange={(e) => setColumnFilters({...columnFilters, [col]: e.target.value})}
                               disabled={col === "documents"}
                             />
                           </th>
                         ))}
-                        <th className="p-2"></th>
+                        <th className="px-2 py-2"></th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border/40">
+                    <tbody className="divide-y divide-[#e9edf3]">
                       {filteredBookings.map((b) => {
                         const progress = getApplicationProgress(b, settingsForm);
                         const transactionId =
                           b.transactionId && b.transactionId !== "pending" ? b.transactionId : "";
+                        const payBadge =
+                          b.paymentStatus === "completed"
+                            ? { text: "Paid", cls: "bg-[#dbeafe] text-[#1d4ed8]" }
+                            : b.paymentStatus === "failed"
+                            ? { text: "Failed", cls: "bg-[#fee2e2] text-[#b91c1c]" }
+                            : b.paymentStatus === "cancelled"
+                            ? { text: "Cancelled", cls: "bg-[#f1f5f9] text-[#475569]" }
+                            : { text: "Pending payment", cls: "bg-[#fef3c7] text-[#b45309]" };
+
                         return (
                           <Fragment key={b._id || b.id}>
                             <tr
                               onClick={(e) => toggleRow(b._id || b.id, e)}
-                              className="hover:bg-surface-3/50 transition-colors group cursor-pointer"
+                              className="hover:bg-[#f8fafc] transition-colors cursor-pointer"
                             >
-                          <td className="py-3 pr-6 font-mono text-xs text-text-muted whitespace-nowrap">
-                            {b.user?.accountId || (b.user?._id || b.user?.id || b.userId || b.user || "-").toString().substring(0, 10)}
-                          </td>
-                          <td className="py-3 pr-6 font-mono text-xs text-text-muted whitespace-nowrap">
-                            {b.applicationId || b._id || b.id}
-                          </td>
-                          <td className="py-3 pr-6 whitespace-nowrap">
-                            <div>
-                              <p className="font-medium text-text-primary">
-                                {b.firstName ? `${b.firstName} ${b.lastName}` : (b.userName || 'Unknown')}
-                              </p>
-                              <p className="text-xs text-text-muted">{b.email || b.userEmail}</p>
-                              {b.user?.phone && (
-                                <p className="text-xs text-text-muted mt-0.5">
-                                  {String(b.user.phone).replace(/\D/g, "").length === 10
-                                    ? `+91 ${String(b.user.phone).replace(/\D/g, "").slice(0, 5)} ${String(b.user.phone).replace(/\D/g, "").slice(5)}`
-                                    : b.user.phone}
-                                </p>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3 pr-6 whitespace-nowrap">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xl">{b.flagEmoji}</span>
-                              <span className="font-medium text-text-primary">{b.countryName}</span>
-                            </div>
-                          </td>
-                          <td className="py-3 pr-6 text-text-secondary whitespace-nowrap">
-                            <div className="space-y-0.5">
-                              <p className="text-text-primary">{fmtDate(b.travelDate)}</p>
-                              {b.returnDate && (
-                                <p className="text-[11px] text-text-muted">Ret: {fmtDate(b.returnDate)}</p>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3 pr-6 font-medium text-text-primary whitespace-nowrap">
-                            ₹{b.fee}
-                          </td>
-                          <td className="py-3 pr-6">
-                            <div className="space-y-1">
-                              <p className={`text-xs font-medium ${
-                                b.paymentStatus === "completed"
-                                  ? "text-emerald-400"
-                                  : b.paymentStatus === "failed"
-                                    ? "text-red-400"
-                                    : b.paymentStatus === "cancelled"
-                                      ? "text-zinc-300"
-                                      : "text-amber-400"
-                              }`}>
-                                {b.paymentStatus === "completed"
-                                  ? "Paid"
-                                  : b.paymentStatus === "failed"
-                                    ? "Failed"
-                                    : b.paymentStatus === "cancelled"
-                                      ? "Cancelled"
-                                      : "Pending payment"}
-                              </p>
-                              <p className="font-mono text-[11px] text-text-secondary max-w-[140px] truncate" title={b.transactionId || ""}>
-                                {transactionId || "No transaction yet"}
-                              </p>
-                            </div>
-                          </td>
-                          <td className="py-3 pr-6">
-                            {(() => {
-                              const nextPendingTraveler = progress.missingByTraveler.find((item) => item.missingLabels.length);
-                              return (
-                                <div className="space-y-1">
-                                  <p className={`text-xs font-medium ${progress.allDocumentsUploaded ? "text-emerald-400" : "text-amber-400"}`}>
-                                    {progress.allDocumentsUploaded ? "Complete" : `${progress.totalMissingDocuments} missing`}
+                              <td className="px-3 py-3 font-mono text-[12px] text-[#64748b] whitespace-nowrap">
+                                {b.user?.accountId || (b.user?._id || b.user?.id || b.userId || b.user || "-").toString().substring(0, 10)}
+                              </td>
+                              <td className="px-3 py-3 font-mono text-[12px] text-[#0b1220] font-semibold whitespace-nowrap">
+                                {b.applicationId || b._id || b.id}
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <div>
+                                  <p className="text-[13px] font-semibold text-[#0b1220]">
+                                    {b.firstName ? `${b.firstName} ${b.lastName}` : (b.userName || 'Unknown')}
                                   </p>
-                                  {!progress.allDocumentsUploaded && nextPendingTraveler && (
-                                    <p className="text-[11px] text-text-muted">
-                                      {nextPendingTraveler.travelerName} pending
+                                  <p className="text-[12px] text-[#64748b]">{b.email || b.userEmail}</p>
+                                  {b.user?.phone && (
+                                    <p className="text-[11.5px] text-[#64748b] mt-0.5">
+                                      {String(b.user.phone).replace(/\D/g, "").length === 10
+                                        ? `+91 ${String(b.user.phone).replace(/\D/g, "").slice(0, 5)} ${String(b.user.phone).replace(/\D/g, "").slice(5)}`
+                                        : b.user.phone}
                                     </p>
                                   )}
                                 </div>
-                              );
-                            })()}
-                          </td>
-                          <td className="py-3 pr-2">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAppId(b.id || b._id)}
-                              className="px-3 py-1.5 bg-cyan/10 text-cyan hover:bg-cyan/20 text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
-                              title="View Application Details"
-                            >
-                              View Details
-                            </button>
-                          </td>
-                          </tr>
-                          <AnimatePresence>
-                          {expandedRows[b._id || b.id] && (
-                            <motion.tr
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              exit={{ opacity: 0 }}
-                              className="bg-surface-2/30 border-b border-border relative z-50"
-                            >
-                              <td colSpan="9" className="p-0">
-                                <motion.div
-                                  initial={{ height: 0, overflow: "hidden" }}
-                                  animate={{ height: "auto", overflow: "visible" }}
-                                  exit={{ height: 0, overflow: "hidden" }}
-                                  transition={{ duration: 0.2, ease: "easeInOut" }}
-                                >
-                                  <div className="px-6 py-4">
-                                    <div className="flex flex-wrap justify-center gap-4">
-                                      {Array.from({ length: Math.max(1, b.travellerCount || 1) }).map((_, i) => {
-                                        const travelerNo = i + 1;
-                                        const doc = Array.isArray(b.travellerDocuments) ? b.travellerDocuments.find(d => d.travelerNo === travelerNo) : null;
-                                        const status = doc?.status || 'pending';
-                                        let nameObj = "";
-                                        if (Array.isArray(b.travelerNames) && b.travelerNames[i]) nameObj = b.travelerNames[i];
-                                        else if (Array.isArray(b.travelerSelections) && b.travelerSelections[i]?.travelerSnapshot) {
-                                          nameObj = `${b.travelerSelections[i].travelerSnapshot.firstName || ""} ${b.travelerSelections[i].travelerSnapshot.lastName || ""}`.trim();
-                                        } else if (Array.isArray(b.travelers) && b.travelers[i]) {
-                                          nameObj = `${b.travelers[i].firstName || ""} ${b.travelers[i].lastName || ""}`.trim();
-                                        }
-                                        const finalName = doc?.travelerName || nameObj || `Traveler ${travelerNo}`;
-                                        return (
-                                          <div key={travelerNo} className="bg-background border border-border p-3 rounded-lg min-w-[200px]">
-                                            <div className="flex justify-between items-start mb-2">
-                                              <div>
-                                                <p className="text-sm font-medium text-text-primary">{finalName}</p>
-                                              </div>
-                                              <StatusDropdown
-                                                currentStatus={status}
-                                                onChange={(newStatus) => handleUpdateTravelerStatus(b.applicationId || b._id, travelerNo, newStatus)}
-                                              />
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                </motion.div>
                               </td>
-                            </motion.tr>
-                          )}
-                          </AnimatePresence>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-lg">{b.flagEmoji}</span>
+                                  <span className="text-[13px] font-semibold text-[#0b1220]">{b.countryName}</span>
+                                </div>
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <div className="space-y-0.5">
+                                  <p className="text-[12.5px] font-medium text-[#0b1220]">{fmtDate(b.travelDate)}</p>
+                                  {b.returnDate && (
+                                    <p className="text-[11.5px] text-[#64748b]">Ret: {fmtDate(b.returnDate)}</p>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <span className="inline-flex items-center justify-center min-w-[28px] px-2.5 py-0.5 rounded-full bg-[#eff4ff] text-[#2563eb] text-[12px] font-bold">
+                                  {progress.travellerCount}
+                                </span>
+                              </td>
+                              <td className="px-3 py-3 text-[13px] font-bold text-[#0b1220] whitespace-nowrap">
+                                ₹{Number(b.fee || 0).toLocaleString("en-IN")}
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <div className="space-y-1">
+                                  <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${payBadge.cls}`}>
+                                    {payBadge.text}
+                                  </span>
+                                  <p className="font-mono text-[11px] text-[#64748b] max-w-[140px] truncate" title={b.transactionId || ""}>
+                                    {transactionId || "No transaction yet"}
+                                  </p>
+                                </div>
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                {(() => {
+                                  const nextPendingTraveler = [...progress.missingByTraveler]
+                                    .sort((x, y) => Number(x.travelerNo || 0) - Number(y.travelerNo || 0))
+                                    .find((item) => !item.complete && item.missingLabels.length > 0);
+                                  return (
+                                    <div className="space-y-1">
+                                      <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${progress.allDocumentsUploaded ? "bg-[#dbeafe] text-[#1d4ed8]" : "bg-[#fef3c7] text-[#b45309]"}`}>
+                                        {progress.allDocumentsUploaded ? "Complete" : `${progress.totalMissingDocuments} missing`}
+                                      </span>
+                                      {!progress.allDocumentsUploaded && nextPendingTraveler && (
+                                        <p className="text-[11px] text-[#64748b]">
+                                          {nextPendingTraveler.travelerName} pending
+                                        </p>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedAppId(b.id || b._id)}
+                                  className="px-3 py-1.5 bg-[#eff4ff] text-[#2563eb] hover:bg-[#dbeafe] text-[12px] font-bold rounded-[10px] transition-colors whitespace-nowrap cursor-pointer"
+                                  title="View Application Details"
+                                >
+                                  View Details
+                                </button>
+                              </td>
+                            </tr>
+                            <AnimatePresence>
+                              {expandedRows[b._id || b.id] && (
+                                <motion.tr
+                                  initial={{ opacity: 0 }}
+                                  animate={{ opacity: 1 }}
+                                  exit={{ opacity: 0 }}
+                                  className="bg-[#f8fafc] border-b border-[#e9edf3] relative z-50"
+                                >
+                                  <td colSpan="10" className="p-0">
+                                    <motion.div
+                                      initial={{ height: 0, overflow: "hidden" }}
+                                      animate={{ height: "auto", overflow: "visible" }}
+                                      exit={{ height: 0, overflow: "hidden" }}
+                                      transition={{ duration: 0.2, ease: "easeInOut" }}
+                                    >
+                                      <div className="px-6 py-4">
+                                        <div className="flex flex-wrap justify-center gap-3">
+                                          {Array.from({ length: Math.max(1, b.travellerCount || 1) }).map((_, i) => {
+                                            const travelerNo = i + 1;
+                                            const doc = Array.isArray(b.travellerDocuments) ? b.travellerDocuments.find(d => d.travelerNo === travelerNo) : null;
+                                            const status = doc?.status || 'pending';
+                                            let nameObj = "";
+                                            if (Array.isArray(b.travelerNames) && b.travelerNames[i]) nameObj = b.travelerNames[i];
+                                            else if (Array.isArray(b.travelerSelections) && b.travelerSelections[i]?.travelerSnapshot) {
+                                              nameObj = `${b.travelerSelections[i].travelerSnapshot.firstName || ""} ${b.travelerSelections[i].travelerSnapshot.lastName || ""}`.trim();
+                                            } else if (Array.isArray(b.travelers) && b.travelers[i]) {
+                                              nameObj = `${b.travelers[i].firstName || ""} ${b.travelers[i].lastName || ""}`.trim();
+                                            }
+                                            const finalName = doc?.travelerName || nameObj || `Traveler ${travelerNo}`;
+                                            return (
+                                              <div key={travelerNo} className="bg-white border border-[#e9edf3] p-3 rounded-[12px] min-w-[210px]">
+                                                <div className="flex justify-between items-center gap-3">
+                                                  <p className="text-[13px] font-semibold text-[#0b1220]">{finalName}</p>
+                                                  <StatusDropdown
+                                                    currentStatus={status}
+                                                    onChange={(newStatus) => handleUpdateTravelerStatus(b.applicationId || b._id, travelerNo, newStatus)}
+                                                  />
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    </motion.div>
+                                  </td>
+                                </motion.tr>
+                              )}
+                            </AnimatePresence>
                           </Fragment>
                         );
-                    })}
+                      })}
                     </tbody>
                   </table>
 
                   {filteredBookings.length === 0 && (
-                    <div className="text-center py-12 text-text-muted">
-                      <AlertCircle size={32} className="mx-auto mb-3 opacity-50" />
-                      <p>No applications match your search.</p>
+                    <div className="text-center py-10 text-[#64748b] text-[13px]">
+                      <AlertCircle size={28} className="mx-auto mb-2 opacity-50" />
+                      <p>No applications match your search. Clear the search or filter.</p>
                     </div>
                   )}
                 </div>
 
-                {/* Pagination stub */}
-                <div className="flex items-center justify-between mt-6 pt-4 border-t border-border">
-                  <p className="text-xs text-text-muted">
+                {/* Footer count & pagination */}
+                <div className="flex items-center justify-between pt-3 border-t border-[#e9edf3]">
+                  <p className="text-[12px] text-[#64748b]">
                     Showing {filteredBookings.length} of {bookings.length} applications
                   </p>
                   <div className="flex gap-2">
-                    <button className="px-3 py-1.5 text-xs rounded-lg bg-surface-3 text-text-muted hover:text-text-primary transition-colors" id="admin-prev-page">Prev</button>
-                    <button className="px-3 py-1.5 text-xs rounded-lg bg-cyan text-background font-medium" id="admin-page-1">1</button>
-                    <button className="px-3 py-1.5 text-xs rounded-lg bg-surface-3 text-text-muted hover:text-text-primary transition-colors" id="admin-next-page">Next</button>
+                    <button className="px-3 py-1.5 text-[12px] font-semibold rounded-[9px] border border-[#e9edf3] bg-white text-[#64748b] hover:text-[#0b1220] transition-colors" id="admin-prev-page">Prev</button>
+                    <button className="px-3 py-1.5 text-[12px] font-bold rounded-[9px] bg-[#2563eb] text-white" id="admin-page-1">1</button>
+                    <button className="px-3 py-1.5 text-[12px] font-semibold rounded-[9px] border border-[#e9edf3] bg-white text-[#64748b] hover:text-[#0b1220] transition-colors" id="admin-next-page">Next</button>
                   </div>
                 </div>
-              </Card>
+              </div>
 
               {/* Drawer for Application Details */}
               <ApplicationDetailsDrawer
                 appId={selectedAppId}
+                applications={filteredBookings}
+                onSelectApp={(nextId) => setSelectedAppId(nextId)}
                 onClose={() => setSelectedAppId(null)}
               />
-            </motion.div>
+            </div>
           )}</div>
 
 <Card className={isControlSectionVisible("site-logo") ? "" : "hidden"}>
@@ -12403,6 +12287,12 @@ const Dashboard = () => {
                 </div>
               </Card>
             </div>
+
+              <div className={isControlSectionVisible("admin-theme-settings") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                <Card>
+                  <AdminThemePanel showToast={showToast} />
+                </Card>
+              </div>
 
               <div className={isControlSectionVisible("theme-settings") ? "" : "hidden"}>
               <SettingsSectionCard

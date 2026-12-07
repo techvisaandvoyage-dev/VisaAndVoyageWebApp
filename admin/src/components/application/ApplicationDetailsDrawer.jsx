@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, FileText, Download, CheckCircle, Clock, MapPin, User, Mail, Calendar, Plane, CreditCard, Link, Upload, UploadCloud, Phone, MessageSquare } from "lucide-react";
+import { ArrowLeft, FileText, Download, CheckCircle, Clock, MapPin, User, Mail, Calendar, Plane, CreditCard, Link, Upload, UploadCloud, Phone, MessageSquare, Info, ChevronUp, ChevronDown } from "lucide-react";
 import { useUIStore } from "../../store/uiStore";
 import { useDataStore } from "../../store/dataStore";
 
@@ -101,67 +101,68 @@ const DocumentHistoryCard = ({
   const totalVersions = historyList.length + 1;
 
   return (
-    <div className="rounded-xl border border-border bg-surface-2/60 overflow-hidden">
+    <div className="rounded-[12px] border border-[#e9edf3] bg-[#f8fafc] overflow-hidden">
       {/* ── Current Version (always visible) ── */}
-      <div className="p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-cyan/10 border border-cyan/20 text-cyan">
-            <FileText size={20} />
+      <div className="p-3">
+        <div className="flex items-center gap-2.5 mb-2.5">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#eff4ff] text-[#2563eb]">
+            <FileText size={16} />
           </span>
           <div className="min-w-0 flex-1">
-            <h4 className="text-sm font-semibold text-text-primary truncate">{documentLabel}</h4>
-            <p className="text-[11px] text-text-muted mt-0.5">
+            <h4 className="text-[13px] font-bold text-[#0b1220] truncate">{documentLabel}</h4>
+            <p className="text-[11px] text-[#64748b]">
               Version {totalVersions} — Current
             </p>
           </div>
-          <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-400 border border-emerald-500/20 shrink-0">
+          <span className="inline-flex items-center rounded-full bg-[#dbeafe] px-2.5 py-0.5 text-[10.5px] font-bold text-[#1d4ed8] shrink-0">
             Latest
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background/50 px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2.5 rounded-[10px] border border-[#e9edf3] bg-white px-3 py-2">
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-text-primary truncate font-medium">{fileName}</p>
+            <p className="text-[12px] text-[#0b1220] truncate font-medium">{fileName}</p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => handleOpenDocument(currentPath)}
-              className="inline-flex h-8 px-3 items-center justify-center gap-1.5 rounded-md border border-border bg-surface-2 text-xs text-text-primary hover:border-cyan/40 hover:text-cyan transition-colors"
+              className="inline-flex h-7 px-2.5 items-center justify-center gap-1 rounded-[8px] bg-[#eff4ff] text-[11.5px] font-bold text-[#2563eb] hover:bg-[#dbeafe] transition-colors cursor-pointer"
               title="Preview"
             >
-              <FileText size={13} />
+              <FileText size={12} />
               Preview
             </button>
             <button
               type="button"
               onClick={() => handleDownload(currentPath)}
-              className="inline-flex h-8 px-3 items-center justify-center gap-1.5 rounded-md border border-border bg-surface-2 text-xs text-text-primary hover:border-cyan/40 hover:text-cyan transition-colors"
+              className="inline-flex h-7 px-2.5 items-center justify-center gap-1 rounded-[8px] border border-[#e9edf3] bg-white text-[11.5px] font-bold text-[#0b1220] hover:bg-[#f8fafc] transition-colors cursor-pointer"
               title="Download"
             >
-              <Download size={13} />
+              <Download size={12} />
+              Download
             </button>
           </div>
         </div>
       </div>
 
       {/* ── History Toggle ── */}
-      <div className="border-t border-border">
+      <div className="border-t border-[#e9edf3]">
         <button
           type="button"
           onClick={() => setShowHistory(!showHistory)}
-          className="flex w-full items-center justify-between px-4 py-2.5 text-xs hover:bg-surface-2/80 transition-colors"
+          className="flex w-full items-center justify-between px-3 py-2 text-[11.5px] hover:bg-white/80 transition-colors cursor-pointer"
         >
-          <span className="flex items-center gap-2 font-medium text-text-muted">
-            <Clock size={13} />
+          <span className="flex items-center gap-2 font-semibold text-[#64748b]">
+            <Clock size={12} />
             Previous Versions
             {historyList.length > 0 && (
-              <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-400 border border-amber-500/20">
+              <span className="inline-flex items-center rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-bold text-[#b45309]">
                 {historyList.length}
               </span>
             )}
           </span>
-          <span className="text-text-muted text-[10px]">
+          <span className="text-[#64748b] text-[10px]">
             {showHistory ? "▲ Hide" : "▼ Show"}
           </span>
         </button>
@@ -237,20 +238,22 @@ const DocumentHistoryCard = ({
 };
 
 
-const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
+const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectApp }) => {
   
   const navigate = useNavigate();
   const { showToast } = useUIStore();
   const bookings = useDataStore((state) => state.bookings);
   const [documentPreview, setDocumentPreview] = useState(null);
-  const [application, setApplication] = useState(null);
+  const [fetchedApplication, setFetchedApplication] = useState(null);
   const [loading, setLoading] = useState(true);
   const [visaFileUploading, setVisaFileUploading] = useState(false);
   const [travelerVisaUploading, setTravelerVisaUploading] = useState({});
   const [sendingVisaMail, setSendingVisaMail] = useState(false);
+  const [customEmailNote, setCustomEmailNote] = useState("");
   const [updatingOtherDocs, setUpdatingOtherDocs] = useState({});
   const visaFileInputRef = useRef(null);
   const travelerVisaInputRefs = useRef({});
+  const scrollContainerRef = useRef(null);
   const [expandedTravelerDocs, setExpandedTravelerDocs] = useState({});
   const [uploadSettings, setUploadSettings] = useState({
     enableGDriveUpload: true,
@@ -279,9 +282,9 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
   };
 
   const handleDeleteTravelerOtherDoc = async (travelerNo, docIndex) => {
-    if (!application) return;
+    if (!fetchedApplication) return;
     const travelerNoNum = Number(travelerNo);
-    const traveler = (Array.isArray(application.travellerDocuments) ? application.travellerDocuments : []).find(
+    const traveler = (Array.isArray(fetchedApplication.travellerDocuments) ? fetchedApplication.travellerDocuments : []).find(
       (t) => Number(t.travelerNo) === travelerNoNum
     );
     if (!traveler) {
@@ -304,7 +307,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
       });
 
       if (data?.success && data.application) {
-        setApplication(data.application);
+        setFetchedApplication(data.application);
         showToast('Other document deleted successfully.', 'success');
       } else {
         showToast(data?.message || 'Failed to delete other document.', 'error');
@@ -316,13 +319,103 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
     }
   };
 
+  const cachedBooking = useMemo(() => {
+    if (!id) return null;
+    const target = String(id);
+    return (
+      bookings.find(
+        (b) =>
+          String(b?._id || "") === target ||
+          String(b?.id || "") === target ||
+          String(b?.applicationId || "") === target
+      ) || null
+    );
+  }, [id, bookings]);
+
+  const application = useMemo(() => {
+    if (!id) return null;
+    const target = String(id);
+    if (
+      fetchedApplication &&
+      (String(fetchedApplication._id || "") === target ||
+        String(fetchedApplication.id || "") === target ||
+        String(fetchedApplication.applicationId || "") === target)
+    ) {
+      return fetchedApplication;
+    }
+    return cachedBooking;
+  }, [id, fetchedApplication, cachedBooking]);
+
   useEffect(() => {
+    setCustomEmailNote(String(application?.adminEmailNote || ""));
+  }, [id, application?._id, application?.adminEmailNote]);
+
+  const appList = useMemo(
+    () => (Array.isArray(applications) && applications.length > 0 ? applications : bookings),
+    [applications, bookings]
+  );
+
+  const currentAppIndex = useMemo(() => {
+    if (!id || !appList.length) return -1;
+    const target = String(id);
+    return appList.findIndex(
+      (b) =>
+        String(b?._id || "") === target ||
+        String(b?.id || "") === target ||
+        String(b?.applicationId || "") === target
+    );
+  }, [id, appList]);
+
+  const prevApp = currentAppIndex > 0 ? appList[currentAppIndex - 1] : null;
+  const nextApp =
+    currentAppIndex >= 0 && currentAppIndex < appList.length - 1
+      ? appList[currentAppIndex + 1]
+      : null;
+
+  const goToAdjacentApp = (targetApp) => {
+    if (!targetApp || typeof onSelectApp !== "function") return;
+    const nextId = targetApp.id || targetApp._id || targetApp.applicationId;
+    if (!nextId) return;
+    onSelectApp(nextId);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  };
+
+  useEffect(() => {
+    if (!id || typeof onSelectApp !== "function") return;
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable) {
+        return;
+      }
+      if (e.key === "ArrowUp" && prevApp) {
+        e.preventDefault();
+        goToAdjacentApp(prevApp);
+      } else if (e.key === "ArrowDown" && nextApp) {
+        e.preventDefault();
+        goToAdjacentApp(nextApp);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [id, onSelectApp, prevApp, nextApp]);
+
+  useEffect(() => {
+    if (!id) {
+      setFetchedApplication(null);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
     const fetchApplication = async () => {
+      setLoading(!cachedBooking);
       // Fallback for mock data
-      if (id.startsWith("bk-")) {
+      if (String(id).startsWith("bk-")) {
         const mockBooking = bookings.find(b => (b.id === id || b._id === id));
-        if (mockBooking) {
-          setApplication({
+        if (mockBooking && !cancelled) {
+          setFetchedApplication({
             ...mockBooking,
             _id: mockBooking.id,
             firstName: mockBooking.userName.split(" ")[0],
@@ -338,29 +431,33 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
             dob: mockBooking.dob || "1990-01-01T00:00:00.000Z",
           });
         }
-        setLoading(false);
+        if (!cancelled) setLoading(false);
         return;
       }
 
       try {
         const { data } = await api.get(`/admin/applications/${id}`);
-        if (data.success) {
-          setApplication(data.application);
+        if (!cancelled && data.success) {
+          setFetchedApplication(data.application);
           return;
         }
       } catch (error) {
         console.error("Failed to fetch application:", error);
-        const localApplication = bookings.find((b) => (b._id === id || b.id === id));
-        if (localApplication) {
-          setApplication(localApplication);
+        if (!cancelled && cachedBooking) {
+          setFetchedApplication(cachedBooking);
           return;
         }
-        showToast(error?.response?.data?.message || "Failed to load applicant data", "error");
+        if (!cancelled) {
+          showToast(error?.response?.data?.message || "Failed to load applicant data", "error");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     fetchApplication();
+    return () => {
+      cancelled = true;
+    };
   }, [id, showToast]);
 
   /** Paths already shown under per-traveler cards (server also mirrors them on application.documents). */
@@ -517,7 +614,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
       if (id.startsWith("bk-")) {
         // Fallback for mock data
         useDataStore.getState().updateBookingStatus(id, newStatus);
-        setApplication(prev => ({ ...prev, status: newStatus }));
+        setFetchedApplication(prev => ({ ...(prev || application), status: newStatus }));
         showToast(`Application updated to ${newStatus}`, "success");
         return;
       }
@@ -527,7 +624,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
       );
       
       if (data.success) {
-        setApplication(data.application);
+        setFetchedApplication(data.application);
         showToast(`Application updated to ${newStatus}`, "success");
       }
     } catch (error) {
@@ -548,7 +645,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
       );
       
       if (data.success) {
-        setApplication(data.application);
+        setFetchedApplication(data.application);
         showToast(`Traveler ${travelerNo} status updated to ${newStatus}`, "success");
       }
     } catch (error) {
@@ -643,7 +740,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
         headers: { "Content-Type": "multipart/form-data" },
       });
       if (data.success && data.application) {
-        setApplication(data.application);
+        setFetchedApplication(data.application);
         showToast("Visa file uploaded successfully.", "success");
       }
     } catch (error) {
@@ -685,7 +782,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
         headers: { "Content-Type": "multipart/form-data" },
       });
       if (data.success && data.application) {
-        setApplication(data.application);
+        setFetchedApplication(data.application);
         showToast(`Traveler ${travelerNo} visa file uploaded & approved.`, "success");
       }
     } catch (error) {
@@ -700,9 +797,11 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
     if (!id || sendingVisaMail) return;
     setSendingVisaMail(true);
     try {
-      const { data } = await api.post(`/admin/applications/${id}/send-visa-mail`);
+      const { data } = await api.post(`/admin/applications/${id}/send-visa-mail`, {
+        customNote: customEmailNote,
+      });
       if (data?.success) {
-        if (data.application) setApplication(data.application);
+        if (data.application) setFetchedApplication(data.application);
         showToast(data.message || "Visa update email sent successfully.", "success");
       } else {
         showToast(data?.message || "Failed to send visa email.", "error");
@@ -715,35 +814,40 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-cyan"></div>
-      </div>
-    );
-  }
+  const effectiveApp = application;
+  const progress = effectiveApp ? getApplicationProgress(effectiveApp, uploadSettings) : null;
+  const resolvedAppStatus = effectiveApp ? resolveApplicationStatus(effectiveApp, progress) : "pending";
+  const applicantName = effectiveApp
+    ? effectiveApp.user?.name || [effectiveApp.firstName, effectiveApp.lastName].filter(Boolean).join(" ") || effectiveApp.userName || "N/A"
+    : "N/A";
+  const applicantEmail = effectiveApp?.user?.email || effectiveApp?.email || effectiveApp?.userEmail || "N/A";
+  const applicantPhone = effectiveApp?.user?.phone || "";
+  const formattedPhone = applicantPhone
+    ? String(applicantPhone).replace(/\D/g, "").length === 10
+      ? `+91 ${String(applicantPhone).replace(/\D/g, "").slice(0, 5)} ${String(applicantPhone).replace(/\D/g, "").slice(5)}`
+      : applicantPhone
+    : "N/A";
+  const applicantAge = effectiveApp?.user?.age ?? "";
+  const applicantGender = effectiveApp?.user?.gender || "";
+  const applicantDob = effectiveApp?.dob ? fmtDate(effectiveApp.dob) : "N/A";
 
-  if (!application) {
-    return (
-      <div className="min-h-screen bg-background flex flex-col">
-        <Navbar />
-        <div className="flex-1 flex flex-col items-center justify-center p-4">
-          <h2 className="text-2xl font-bold text-text-primary mb-4">Applicant Not Found</h2>
-          <Button variant="primary" onClick={() => navigate("/")}>Back to Dashboard</Button>
-        </div>
-      </div>
-    );
-  }
+  const statusPillStyle = (st) => {
+    const s = String(st || "").toLowerCase();
+    if (s === "approved" || s === "completed" || s === "paid") return "bg-[#dbeafe] text-[#1d4ed8]";
+    if (s === "rejected" || s === "failed") return "bg-[#fee2e2] text-[#b91c1c]";
+    if (s === "review" || s === "under_review" || s === "submitted") return "bg-[#e0e7ff] text-[#4338ca]";
+    return "bg-[#fef3c7] text-[#b45309]";
+  };
 
-  const progress = getApplicationProgress(application, uploadSettings);
-  const applicantName = application.user?.name || [application.firstName, application.lastName].filter(Boolean).join(" ") || "N/A";
-  const applicantEmail = application.user?.email || application.email || "N/A";
-  const applicantPhone = application.user?.phone || "";
-  const applicantAge = application.user?.age ?? "";
-  const applicantGender = application.user?.gender || "";
-  const applicantDob = application.dob ? fmtDate(application.dob) : "N/A";
+  const statusLabel = (st) => {
+    const s = String(st || "").toLowerCase();
+    if (s === "review" || s === "under_review") return "Under Review";
+    if (s === "doc_pending") return "Doc Pending";
+    if (s === "dash" || !s) return "Pending";
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
 
-    return createPortal(
+  return createPortal(
     <AnimatePresence>
       {id && (
         <div className="fixed inset-0 z-[9999] flex justify-end">
@@ -751,276 +855,246 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 "
+            className="absolute inset-0 bg-black/25"
             onClick={onClose}
           />
           <motion.div
+            key="app-details-drawer"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className="relative w-full lg:w-[30%] bg-background h-full shadow-2xl flex flex-col overflow-hidden border-l border-border"
+            transition={{ type: "spring", damping: 28, stiffness: 260 }}
+            className="relative w-full max-w-[620px] bg-white h-full border-l border-[#e9edf3] shadow-[-8px_0_30px_rgba(0,0,0,0.08)] flex flex-col overflow-hidden"
           >
-            <div className="flex-1 overflow-y-auto px-4 pt-6 pb-12 sm:px-6 lg:px-8 custom-scrollbar">
-              <div className="flex items-center justify-between mb-6">
+            {/* ── Sticky Drawer Top Bar (.dh) ── */}
+            <div className="sticky top-0 z-20 bg-white border-b border-[#e9edf3] px-5 py-3 flex items-center justify-between gap-2.5 flex-shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 bg-white text-[#0b1220] border border-[#e9edf3] rounded-[10px] px-3.5 py-2 text-[12.5px] font-bold hover:bg-[#f8fafc] transition-colors cursor-pointer"
+              >
+                ← Applications
+              </button>
+              <span className="text-[11px] font-bold tracking-[0.08em] uppercase text-[#64748b] truncate">
+                APPLICATION #{effectiveApp?.applicationId || effectiveApp?._id || id}
+              </span>
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                {typeof onSelectApp === "function" && appList.length > 1 && (
+                  <div className="inline-flex items-center rounded-[10px] border border-[#e9edf3] bg-white overflow-hidden divide-x divide-[#e9edf3]">
+                    <button
+                      type="button"
+                      disabled={!prevApp}
+                      onClick={() => goToAdjacentApp(prevApp)}
+                      className="w-8 h-8 grid place-items-center text-[#0b1220] hover:bg-[#f8fafc] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      title="Previous application (Up arrow)"
+                      aria-label="Previous application"
+                    >
+                      <ChevronUp size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!nextApp}
+                      onClick={() => goToAdjacentApp(nextApp)}
+                      className="w-8 h-8 grid place-items-center text-[#0b1220] hover:bg-[#f8fafc] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      title="Next application (Down arrow)"
+                      aria-label="Next application"
+                    >
+                      <ChevronDown size={15} />
+                    </button>
+                  </div>
+                )}
                 <button
+                  type="button"
                   onClick={onClose}
-                  className="flex items-center text-sm font-medium text-text-muted hover:text-text-primary transition-colors"
+                  className="w-8 h-8 rounded-[10px] bg-[#eff4ff] text-[#2563eb] hover:bg-[#dbeafe] grid place-items-center font-bold transition-colors cursor-pointer flex-shrink-0"
+                  aria-label="Close details"
                 >
-                  <X size={16} className="mr-1" />
-                  Close
+                  <X size={16} />
                 </button>
               </div>
-              <div className="mb-8">
-                <h1 className="text-2xl sm:text-3xl font-bold text-text-primary flex items-center gap-3 mb-2">
-                  Application Details
-                  <StatusBadge status={resolveApplicationStatus(application, progress)} />
+            </div>
+
+            {!effectiveApp ? (
+              loading ? (
+                <div className="flex-1 flex items-center justify-center">
+                  <div className="animate-spin rounded-full h-8 w-8 border-2 border-[#e9edf3] border-t-[#2563eb]" />
+                </div>
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
+                  <h2 className="text-[18px] font-extrabold text-[#0b1220] mb-2">Applicant Not Found</h2>
+                  <p className="text-[13px] text-[#64748b] mb-4">Could not load this application.</p>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 rounded-[10px] bg-[#2563eb] text-white text-[13px] font-bold cursor-pointer"
+                  >
+                    Back to Applications
+                  </button>
+                </div>
+              )
+            ) : (
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-5 py-5 custom-scrollbar">
+              {/* Header Title + Subtitle + Status/Mail Pills */}
+              <div className="mb-4">
+                <h1 className="text-[22px] font-extrabold tracking-[-0.03em] text-[#0b1220] leading-tight">
+                  {application.countryName ? `${application.countryName} visa application` : "Application Details"}
                 </h1>
-                <p className="text-text-secondary text-sm mt-1">
-                  Application ID: {application.applicationId || application._id} • Submitted on {fmtDate(application.createdAt)}
+                <p className="text-[13px] text-[#64748b] mt-1 mb-3">
+                  Submitted by {applicantName} on {fmtDate(application.createdAt)}
                 </p>
-              </div>
-
-        <div className="space-y-6">
-          {/* Main content: applicant, travel, documents */}
-          <div className="space-y-6">
-            <Card>
-              <h2 className="text-lg font-semibold text-text-primary border-b border-border pb-4 mb-6 flex items-center gap-2">
-                <User size={18} className="text-cyan" />
-                Personal Information
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-8">
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Full Name</p>
-                  <p className="font-medium text-text-primary">{applicantName}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Email Address</p>
-                  <p className="font-medium text-text-primary flex items-center gap-2">
-                    {applicantEmail}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-text-muted mb-1 flex items-center gap-1">
-                    <Phone size={12} className="opacity-70" /> Mobile
-                  </p>
-                  <p className="font-medium text-text-primary">
-                    {applicantPhone
-                      ? String(applicantPhone).replace(/\D/g, "").length === 10
-                        ? `+91 ${String(applicantPhone).replace(/\D/g, "").slice(0, 5)} ${String(applicantPhone).replace(/\D/g, "").slice(5)}`
-                        : applicantPhone
-                      : "N/A"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Age</p>
-                  <p className="font-medium text-text-primary">{applicantAge || "N/A"}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Gender</p>
-                  <p className="font-medium text-text-primary">{applicantGender || "N/A"}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Date of Birth</p>
-                  <p className="font-medium text-text-primary">{applicantDob}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`inline-block px-3 py-1 rounded-full text-[11.5px] font-bold ${statusPillStyle(resolvedAppStatus)}`}>
+                    {statusLabel(resolvedAppStatus)}
+                  </span>
+                  <span
+                    className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                      progress.allDocumentsUploaded
+                        ? "bg-[#dbeafe] text-[#1d4ed8]"
+                        : "bg-[#fef3c7] text-[#b45309]"
+                    }`}
+                  >
+                    {progress.allDocumentsUploaded
+                      ? "All docs uploaded"
+                      : `${progress.totalMissingDocuments} missing`}
+                  </span>
                 </div>
               </div>
-            </Card>
 
-            <Card>
-              <h2 className="text-lg font-semibold text-text-primary border-b border-border pb-4 mb-6 flex items-center gap-2">
-                <Plane size={18} className="text-cyan" />
-                Travel Information
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-8">
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Destination</p>
-                  <p className="font-medium text-text-primary text-lg flex items-center gap-2">
-                    {application.flagEmoji} {application.countryName}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Visa Type</p>
-                  <p className="font-medium text-text-primary">{application.visaType}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Intended Arrival</p>
-                  <p className="font-medium text-text-primary">{fmtDate(application.travelDate)}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-text-muted mb-1">Intended Return</p>
-                  <p className="font-medium text-text-primary">
-                    {application.returnDate ? fmtDate(application.returnDate) : "Not Specified"}
-                  </p>
-                </div>
+              {/* ── Section: APPLICATION DETAILS (.sh + .rw) ── */}
+              <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mt-5 mb-2">
+                <span>Application Details</span>
               </div>
-            </Card>
-
-            {String(application.applicantNotes || "").trim() && (
-              <Card>
-                <h2 className="text-lg font-semibold text-text-primary border-b border-border pb-4 mb-4 flex items-center gap-2">
-                  <MessageSquare size={18} className="text-cyan" />
-                  Further information
-                </h2>
-                <div className="rounded-xl border border-border bg-surface-2 p-4">
-                  <p className="whitespace-pre-wrap text-sm text-text-primary">
-                    {application.applicantNotes}
-                  </p>
-                </div>
-              </Card>
-            )}
-
-            <Card>
-              <div className={`rounded-xl border p-4 mb-5 ${progress.allDocumentsUploaded ? "border-emerald-500/30 bg-emerald-500/5" : "border-amber-500/30 bg-amber-500/5"}`}>
-                <p className="text-xs text-text-muted">Document completion</p>
-                <p className={`text-sm font-semibold mt-1 ${progress.allDocumentsUploaded ? "text-emerald-400" : "text-amber-400"}`}>
-                  {progress.allDocumentsUploaded
-                    ? "All required documents uploaded."
-                    : `${progress.totalMissingDocuments} required document${progress.totalMissingDocuments === 1 ? "" : "s"} still missing.`}
-                </p>
-              </div>
-              <div className="border-b border-border pb-4 mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold text-text-primary flex items-center gap-2">
-                  <FileText size={18} className="text-emerald-400" />
-                  Uploaded Documents
-                </h2>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  className="bg-cyan hover:bg-cyan-dim"
-                  leftIcon={<Mail size={14} />}
-                  loading={sendingVisaMail}
-                  disabled={sendingVisaMail}
-                  onClick={handleSendVisaMail}
-                >
-                  {sendingVisaMail ? "Sending…" : "Send Mail"}
-                </Button>
+              <div className="divide-y divide-[#e9edf3] text-[13px]">
+                {[
+                  ["Applicant", applicantName],
+                  ["Email", applicantEmail],
+                  ["Mobile", formattedPhone],
+                  ["Age", applicantAge || "N/A"],
+                  ["Gender", applicantGender || "N/A"],
+                  ["Date of Birth", applicantDob],
+                  ["Destination", `${application.flagEmoji ? `${application.flagEmoji} ` : ""}${application.countryName || "N/A"}`],
+                  ["Visa type", application.visaType || "N/A"],
+                  ["Intended Arrival", fmtDate(application.travelDate)],
+                  ["Intended Return", application.returnDate ? fmtDate(application.returnDate) : "Not Specified"],
+                ].map(([label, val]) => (
+                  <div key={label} className="grid grid-cols-[130px_1fr] gap-3 py-2.5 items-start">
+                    <span className="text-[#64748b]">{label}</span>
+                    <b className="font-semibold text-[#0b1220] break-all min-w-0">{val}</b>
+                  </div>
+                ))}
               </div>
 
-              {travelerDocumentCards.length > 0 && (
-                <div className="grid grid-cols-1 gap-3 mb-5 items-start">
-                  {travelerDocumentCards.map((traveler, idx) => {
-                    const travelerNo = Number(traveler.travelerNo || idx + 1);
-                    const isSingleTravelerApplication = travelerDocumentCards.length === 1;
-                    const rootDocs = rootDocumentsByTraveler.get(travelerNo) || [];
-                    const effectiveRootDocs =
-                      travelerNo === 1
-                        ? [...rootDocs, ...legacyDocumentsFiltered]
-                        : rootDocs;
-                    const effectiveFurtherInfoLink =
-                      traveler.gdriveFurtherInfoLink ||
-                      (travelerNo === 1 && isSingleTravelerApplication ? application.gdriveFurtherInfoLink || "" : "");
-                    const travelerDriveLinkHistory = Array.isArray(traveler.gdriveLinkHistory)
-                      ? traveler.gdriveLinkHistory.filter((entry) => Boolean(String(entry?.url || "").trim()))
-                      : [];
-                    const documentEntries = getTravelerDocumentEntries(traveler.documents);
-                    const documentHistory = Array.isArray(traveler.documentHistory)
-                      ? traveler.documentHistory.filter((entry) => Boolean(String(entry?.url || "").trim()))
-                      : [];
-                    const docHistoryMap = {};
-                    documentHistory.forEach(entry => {
-                      const dt = entry.docType || 'unknown';
-                      if (!docHistoryMap[dt]) docHistoryMap[dt] = [];
-                      docHistoryMap[dt].push(entry);
-                    });
-                    const otherDocs = Array.isArray(traveler.otherDocuments)
-                      ? traveler.otherDocuments.filter(Boolean)
-                      : [];
-                    const hasTravelerDocs =
-                      documentEntries.length > 0 ||
-                      documentHistory.length > 0 ||
-                      otherDocs.length > 0 ||
-                      effectiveRootDocs.length > 0 ||
-                      Boolean(effectiveFurtherInfoLink);
-                    const isExpanded = Boolean(expandedTravelerDocs[travelerNo]);
+              {/* ── Section: FURTHER INFORMATION (if any) ── */}
+              {String(application.applicantNotes || "").trim() && (
+                <>
+                  <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mt-5 mb-2.5">
+                    <span>Further Information</span>
+                  </div>
+                  <div className="rounded-[12px] border border-[#e9edf3] bg-[#f8fafc] p-3.5">
+                    <p className="whitespace-pre-wrap text-[13px] text-[#0b1220]">
+                      {application.applicantNotes}
+                    </p>
+                  </div>
+                </>
+              )}
 
-                    return (
-                    <div key={`traveler-docs-${idx}`} className="rounded-xl border border-border bg-surface-2 p-3">
-                      <div className="flex flex-col gap-3">
-                        <div>
-                          <p className="text-sm font-semibold text-text-primary">
-                            Traveler {travelerNo}
-                            {traveler.travelerName ? ` - ${traveler.travelerName}` : ""}
-                          </p>
-                          <p className="text-[11px] text-text-muted">
+              {/* ── Section: TRAVELERS (.sh + .tc) ── */}
+              <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mt-5 mb-2.5">
+                <span>Travelers</span>
+                <span className="text-[#64748b] font-semibold tracking-normal normal-case">
+                  ({travelerDocumentCards.length})
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {travelerDocumentCards.map((traveler, idx) => {
+                  const travelerNo = Number(traveler.travelerNo || idx + 1);
+                  const isSingleTravelerApplication = travelerDocumentCards.length === 1;
+                  const rootDocs = rootDocumentsByTraveler.get(travelerNo) || [];
+                  const effectiveRootDocs =
+                    travelerNo === 1
+                      ? [...rootDocs, ...legacyDocumentsFiltered]
+                      : rootDocs;
+                  const effectiveFurtherInfoLink =
+                    traveler.gdriveFurtherInfoLink ||
+                    (travelerNo === 1 && isSingleTravelerApplication ? application.gdriveFurtherInfoLink || "" : "");
+                  const travelerDriveLinkHistory = Array.isArray(traveler.gdriveLinkHistory)
+                    ? traveler.gdriveLinkHistory.filter((entry) => Boolean(String(entry?.url || "").trim()))
+                    : [];
+                  const documentEntries = getTravelerDocumentEntries(traveler.documents);
+                  const documentHistory = Array.isArray(traveler.documentHistory)
+                    ? traveler.documentHistory.filter((entry) => Boolean(String(entry?.url || "").trim()))
+                    : [];
+                  const docHistoryMap = {};
+                  documentHistory.forEach((entry) => {
+                    const dt = entry.docType || "unknown";
+                    if (!docHistoryMap[dt]) docHistoryMap[dt] = [];
+                    docHistoryMap[dt].push(entry);
+                  });
+                  const otherDocs = Array.isArray(traveler.otherDocuments)
+                    ? traveler.otherDocuments.filter(Boolean)
+                    : [];
+                  const hasTravelerDocs =
+                    documentEntries.length > 0 ||
+                    documentHistory.length > 0 ||
+                    otherDocs.length > 0 ||
+                    effectiveRootDocs.length > 0 ||
+                    Boolean(effectiveFurtherInfoLink);
+                  const isExpanded = Boolean(expandedTravelerDocs[travelerNo]);
+                  const travelerTitle = traveler.travelerName
+                    ? `Traveler ${travelerNo} - ${traveler.travelerName}`
+                    : `Traveler ${travelerNo}`;
+                  const avatarInitial = String(traveler.travelerName || `T${travelerNo}`).trim().charAt(0).toUpperCase();
+                  const visaFileName = traveler.visaFilePath
+                    ? String(traveler.visaFilePath).split("/").pop()
+                    : "";
+
+                  return (
+                    <div
+                      key={`traveler-docs-${idx}`}
+                      className="border border-[#e9edf3] rounded-[14px] p-3.5 bg-white"
+                    >
+                      {/* Traveler header (.th) */}
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <div className="w-9 h-9 rounded-full bg-[#eff4ff] text-[#2563eb] grid place-items-center font-extrabold text-[13px] flex-shrink-0">
+                          {avatarInitial}
+                        </div>
+                        <div className="flex-1 min-w-[140px]">
+                          <b className="block text-[13.5px] font-bold text-[#0b1220] truncate">
+                            {travelerTitle}
+                          </b>
+                          <small className="block text-[11.5px] text-[#64748b]">
                             {hasTravelerDocs ? "Uploaded documents available" : "Documents aren't uploaded"}
-                          </p>
+                          </small>
                         </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
-                          <StatusDropdown
-                            currentStatus={traveler.status}
-                            onChange={(status) => handleUpdateTravelerStatus(travelerNo, status)}
-                          />
-                          <div className="flex flex-wrap items-center gap-2">
-                            <input
-                              ref={(el) => {
-                                travelerVisaInputRefs.current[travelerNo] = el;
-                              }}
-                              type="file"
-                              className="sr-only"
-                              accept=".pdf,image/png,image/jpeg,image/jpg,image/webp"
-                              disabled={Boolean(travelerVisaUploading[travelerNo])}
-                              onChange={(e) => {
-                                handleTravelerVisaFileUpload(travelerNo, e.target.files?.[0] ?? null);
-                                e.target.value = "";
-                              }}
-                            />
-                            {traveler.visaFilePath && (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                className="h-8 text-xs shrink-0"
-                                leftIcon={<Download size={12} />}
-                                onClick={() =>
-                                  setDocumentPreview({
-                                    url: getFileUrl(traveler.visaFilePath),
-                                    name: `Traveler ${travelerNo} - Visa`,
-                                    type: "application/pdf",
-                                  })
-                                }
-                              >
-                                Open Visa
-                              </Button>
-                            )}
-                            <Button
-                              type="button"
-                              variant={traveler.visaFilePath ? "secondary" : "primary"}
-                              size="sm"
-                              className={`h-8 text-xs shrink-0 ${!traveler.visaFilePath ? "bg-cyan hover:bg-cyan-dim" : ""}`}
-                              leftIcon={<Upload size={12} />}
-                              loading={Boolean(travelerVisaUploading[travelerNo])}
-                              disabled={Boolean(travelerVisaUploading[travelerNo])}
-                              onClick={() => travelerVisaInputRefs.current[travelerNo]?.click()}
-                            >
-                              {travelerVisaUploading[travelerNo]
-                                ? "Uploading…"
-                                : traveler.visaFilePath
-                                  ? "Replace Visa"
-                                  : "Upload Visa"}
-                            </Button>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="h-8 text-xs shrink-0"
-                              onClick={() => toggleTravelerDocuments(travelerNo)}
-                            >
-                              {isExpanded ? "Hide Documents" : "View Documents"}
-                            </Button>
-                          </div>
-                        </div>
+                        <StatusDropdown
+                          currentStatus={traveler.status}
+                          onChange={(status) => handleUpdateTravelerStatus(travelerNo, status)}
+                        />
                       </div>
+
+                      {/* View documents button (.tb) */}
+                      <div className="flex flex-wrap gap-2 mt-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleTravelerDocuments(travelerNo)}
+                          className="inline-flex items-center gap-1.5 bg-white text-[#0b1220] border border-[#e9edf3] rounded-[10px] px-3.5 py-1.5 text-[12.5px] font-bold hover:bg-[#f8fafc] transition-colors cursor-pointer"
+                        >
+                          {isExpanded ? "Hide documents" : "View documents"}
+                        </button>
+                      </div>
+
+                      {/* Expanded documents */}
                       {isExpanded && (
-                        <div className="mt-3 border-t border-border/60 pt-3">
+                        <div className="mt-3 pt-3 border-t border-[#e9edf3]">
                           {!hasTravelerDocs ? (
-                            <p className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
+                            <p className="rounded-[10px] border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[12px] text-[#b45309]">
                               Documents aren't uploaded for this traveler.
                             </p>
                           ) : (
-                            <div className="space-y-2">
+                            <div className="space-y-2.5">
                               {documentEntries.length > 0 && (
-                                <div className="grid grid-cols-1 gap-4">
+                                <div className="grid grid-cols-1 gap-2.5">
                                   {documentEntries.map(([labelKey, path]) => {
                                     const documentLabel = formatDocumentKeyLabel(labelKey);
                                     const historyForDoc = docHistoryMap[labelKey] || [];
@@ -1037,16 +1111,19 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
                                   })}
                                 </div>
                               )}
-                              {/* Show history-only docs (docType in history but not in current documents Map) */}
+
+                              {/* Archived / history-only docs */}
                               {(() => {
                                 const currentDocKeys = new Set(documentEntries.map(([k]) => k));
                                 const orphanEntries = Object.entries(docHistoryMap).filter(([k]) => !currentDocKeys.has(k));
                                 const orphanWithItems = orphanEntries.filter(([, v]) => v && v.length > 0);
                                 if (orphanWithItems.length === 0) return null;
                                 return (
-                                  <div className="mt-4 pt-4 border-t border-border/60">
-                                    <p className="text-[11px] text-text-muted mb-2 font-medium">Archived Documents</p>
-                                    <div className="grid grid-cols-1 gap-4">
+                                  <div className="mt-3 pt-3 border-t border-[#e9edf3]">
+                                    <p className="text-[11px] text-[#64748b] mb-2 font-bold uppercase tracking-[0.04em]">
+                                      Archived Documents
+                                    </p>
+                                    <div className="grid grid-cols-1 gap-2.5">
                                       {orphanWithItems.map(([orphanKey, histItems]) => {
                                         const documentLabel = formatDocumentKeyLabel(orphanKey);
                                         const latestArchived = histItems[histItems.length - 1];
@@ -1066,136 +1143,197 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
                                 );
                               })()}
 
-                      {otherDocs.length > 0 && (
-                        <div className="mt-2">
-                          <p className="text-[11px] text-text-muted mb-1.5">Optional Documents ({otherDocs.length})</p>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-                            {otherDocs.map((path, docIdx) => {
-                              const fileName = String(path).split("/").pop();
-                              return (
-                                <div
-                                  key={`other-doc-${traveler.travelerNo || idx}-${docIdx}`}
-                                  className="flex cursor-pointer items-start justify-between gap-2 rounded-lg border border-border bg-background/40 px-2 py-2 text-[11px] text-text-secondary transition-colors hover:border-cyan/40 hover:bg-surface-2/70"
-                                  onClick={() => handleOpenDocument(path)}
-                                  role="button"
-                                  tabIndex={0}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter" || e.key === " ") {
-                                      e.preventDefault();
-                                      handleOpenDocument(path);
-                                    }
-                                  }}
-                                >
-                                  <div className="flex min-w-0 items-start gap-2">
-                                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-cyan">
-                                      <FileText size={14} />
-                                    </span>
-                                    <div className="min-w-0">
-                                      <span className="font-medium text-text-primary block truncate mb-0.5">Other Document {docIdx + 1}</span>
-                                      <span className="truncate block">{fileName}</span>
-                                    </div>
+                              {otherDocs.length > 0 && (
+                                <div className="mt-2">
+                                  <p className="text-[11px] text-[#64748b] mb-1.5 font-semibold">
+                                    Optional Documents ({otherDocs.length})
+                                  </p>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {otherDocs.map((path, docIdx) => {
+                                      const fileName = String(path).split("/").pop();
+                                      return (
+                                        <div
+                                          key={`other-doc-${traveler.travelerNo || idx}-${docIdx}`}
+                                          className="flex cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-[#e9edf3] bg-[#f8fafc] px-2.5 py-2 text-[11.5px] text-[#475569] hover:border-[#cfe0ff] hover:bg-[#eff4ff] transition-colors"
+                                          onClick={() => handleOpenDocument(path)}
+                                          role="button"
+                                          tabIndex={0}
+                                          onKeyDown={(e) => {
+                                            if (e.key === "Enter" || e.key === " ") {
+                                              e.preventDefault();
+                                              handleOpenDocument(path);
+                                            }
+                                          }}
+                                        >
+                                          <div className="flex min-w-0 items-center gap-2">
+                                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[#eff4ff] text-[#2563eb]">
+                                              <FileText size={13} />
+                                            </span>
+                                            <div className="min-w-0">
+                                              <span className="font-semibold text-[#0b1220] block truncate">
+                                                Other Document {docIdx + 1}
+                                              </span>
+                                              <span className="truncate block text-[11px] text-[#64748b]">{fileName}</span>
+                                            </div>
+                                          </div>
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleDownload(path);
+                                              }}
+                                              className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] border border-[#e9edf3] bg-white text-[#0b1220] hover:text-[#2563eb]"
+                                              title={`Download other document ${docIdx + 1}`}
+                                              aria-label={`Download other document ${docIdx + 1}`}
+                                            >
+                                              <Download size={13} />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(updatingOtherDocs[travelerNo])}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleDeleteTravelerOtherDoc(travelerNo, docIdx);
+                                              }}
+                                              className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-[#fee2e2] text-[#b91c1c] hover:bg-red-200 disabled:opacity-50"
+                                              title={`Delete other document ${docIdx + 1}`}
+                                              aria-label={`Delete other document ${docIdx + 1}`}
+                                            >
+                                              <span className="text-[11px] font-bold">×</span>
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleDownload(path);
-                                    }}
-                                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-text-primary hover:border-cyan/40 hover:text-cyan"
-                                    title={`Download other document ${docIdx + 1}`}
-                                    aria-label={`Download other document ${docIdx + 1}`}
-                                  >
-                                    <Download size={14} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(updatingOtherDocs[travelerNo])}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleDeleteTravelerOtherDoc(travelerNo, docIdx);
-                                    }}
-                                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
-                                    title={`Delete other document ${docIdx + 1}`}
-                                    aria-label={`Delete other document ${docIdx + 1}`}
-                                  >
-                                    <span className="text-[10px] font-semibold">×</span>
-                                  </button>
                                 </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                              )}
 
-                      {uploadSettings.enableGDriveUpload && effectiveFurtherInfoLink && (
-                        <div className="mt-3 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Link size={16} className="text-text-secondary shrink-0" />
-                            <div className="text-[11px] text-text-primary font-medium truncate">
-                              Further info: {effectiveFurtherInfoLink}
-                            </div>
-                          </div>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="h-7 text-[10px] px-2 shrink-0"
-                            onClick={() => window.open(effectiveFurtherInfoLink, "_blank")}
-                          >
-                            Open
-                          </Button>
-                        </div>
-                      )}
-                      {uploadSettings.enableGDriveUpload && travelerDriveLinkHistory.length > 0 && (
-                        <div className="mt-2">
-                          <p className="text-[11px] text-text-muted mb-1.5">Previous Drive Links ({travelerDriveLinkHistory.length})</p>
-                          <div className="space-y-2">
-                            {travelerDriveLinkHistory.map((entry, linkIdx) => {
-                              const previousUrl = String(entry?.url || "").trim();
-                              if (!previousUrl) return null;
-                              return (
-                                <div
-                                  key={`traveler-drive-history-${travelerNo}-${linkIdx}`}
-                                  className="p-2 bg-amber-500/5 border border-amber-500/20 rounded-lg flex items-center justify-between gap-2"
-                                >
+                              {uploadSettings.enableGDriveUpload && effectiveFurtherInfoLink && (
+                                <div className="mt-2 bg-[#fffbeb] border border-[#fde68a] rounded-[10px] p-2.5 flex items-center justify-between gap-2">
                                   <div className="flex items-center gap-2 min-w-0">
-                                    <Link size={16} className="text-amber-300 shrink-0" />
-                                    <div className="text-[11px] text-text-primary font-medium truncate">
-                                      {previousUrl}
+                                    <Link size={14} className="text-[#b45309] shrink-0" />
+                                    <div className="text-[11.5px] text-[#0b1220] font-medium truncate">
+                                      Further info: {effectiveFurtherInfoLink}
                                     </div>
                                   </div>
-                                  <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    className="h-7 text-[10px] px-2 shrink-0"
-                                    onClick={() => window.open(previousUrl, "_blank")}
+                                  <button
+                                    type="button"
+                                    onClick={() => window.open(effectiveFurtherInfoLink, "_blank")}
+                                    className="px-2.5 py-1 rounded-[8px] bg-white border border-[#e9edf3] text-[11px] font-bold text-[#0b1220] hover:bg-[#f8fafc] shrink-0 cursor-pointer"
                                   >
                                     Open
-                                  </Button>
+                                  </button>
                                 </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                              )}
+
+                              {uploadSettings.enableGDriveUpload && travelerDriveLinkHistory.length > 0 && (
+                                <div className="mt-2 space-y-1.5">
+                                  <p className="text-[11px] text-[#64748b] font-semibold">
+                                    Previous Drive Links ({travelerDriveLinkHistory.length})
+                                  </p>
+                                  {travelerDriveLinkHistory.map((entry, linkIdx) => {
+                                    const previousUrl = String(entry?.url || "").trim();
+                                    if (!previousUrl) return null;
+                                    return (
+                                      <div
+                                        key={`traveler-drive-history-${travelerNo}-${linkIdx}`}
+                                        className="p-2 bg-[#fffbeb] border border-[#fde68a] rounded-[8px] flex items-center justify-between gap-2"
+                                      >
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <Link size={13} className="text-[#b45309] shrink-0" />
+                                          <div className="text-[11.5px] text-[#0b1220] font-medium truncate">
+                                            {previousUrl}
+                                          </div>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => window.open(previousUrl, "_blank")}
+                                          className="px-2.5 py-1 rounded-[7px] bg-white border border-[#e9edf3] text-[11px] font-bold text-[#0b1220] shrink-0 cursor-pointer"
+                                        >
+                                          Open
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
                       )}
-                    </div>
-                    );
-                  })}
-                </div>
-              )}
 
+                      {/* Visa upload box (.vb) */}
+                      <div className="mt-3 border border-dashed border-[#cfe0ff] rounded-[12px] p-3 bg-[#f8fafc] flex items-center justify-between gap-3 flex-wrap">
+                        <div className="min-w-0">
+                          <b className="block text-[13px] font-bold text-[#0b1220]">Visa</b>
+                          <div className="text-[12px] text-[#64748b] truncate max-w-[260px]">
+                            {traveler.visaFilePath ? visaFileName : "No visa uploaded yet"}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <input
+                            ref={(el) => {
+                              travelerVisaInputRefs.current[travelerNo] = el;
+                            }}
+                            type="file"
+                            className="sr-only"
+                            accept=".pdf,image/png,image/jpeg,image/jpg,image/webp"
+                            disabled={Boolean(travelerVisaUploading[travelerNo])}
+                            onChange={(e) => {
+                              handleTravelerVisaFileUpload(travelerNo, e.target.files?.[0] ?? null);
+                              e.target.value = "";
+                            }}
+                          />
+                          {traveler.visaFilePath && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDocumentPreview({
+                                  url: getFileUrl(traveler.visaFilePath),
+                                  name: `Traveler ${travelerNo} - Visa`,
+                                  type: "application/pdf",
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-white border border-[#e9edf3] text-[12px] font-bold text-[#0b1220] hover:bg-[#f8fafc] cursor-pointer"
+                            >
+                              <Download size={12} />
+                              Open Visa
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={Boolean(travelerVisaUploading[travelerNo])}
+                            onClick={() => travelerVisaInputRefs.current[travelerNo]?.click()}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            <Upload size={12} />
+                            <span>
+                              {travelerVisaUploading[travelerNo]
+                                ? "Uploading…"
+                                : traveler.visaFilePath
+                                ? "Replace visa"
+                                : "Upload visa"}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Shared Google Drive Link (preserved) */}
               {uploadSettings.enableGDriveUpload && (sharedTravelerDriveLink || sharedDriveLinkHistory.length > 0) && (
-                <div className="mt-6 rounded-xl border border-cyan/20 bg-cyan/5 p-5 shadow-inner">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-cyan">
+                <div className="mt-4 rounded-[12px] border border-[#cfe0ff] bg-[#eff4ff] p-3.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-[0.06em] text-[#2563eb]">
                     Shared Google Drive Link
                   </p>
 
                   {sharedDriveLinkHistory.length > 0 && (
-                    <div className="mt-3 space-y-2">
-                      <p className="text-[11px] font-medium text-amber-300">
+                    <div className="mt-2 space-y-1.5">
+                      <p className="text-[11px] font-semibold text-[#b45309]">
                         Previous links ({sharedDriveLinkHistory.length})
                       </p>
                       {sharedDriveLinkHistory.map((entry, index) => {
@@ -1204,17 +1342,16 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
                         return (
                           <div
                             key={`shared-drive-history-${index}`}
-                            className="rounded-lg border border-amber-500/20 bg-background/40 px-3 py-2 flex items-center justify-between gap-2"
+                            className="rounded-[9px] border border-[#fde68a] bg-white px-3 py-2 flex items-center justify-between gap-2"
                           >
-                            <p className="min-w-0 break-all text-xs text-text-primary">{previousUrl}</p>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="h-7 shrink-0 text-[10px]"
+                            <p className="min-w-0 break-all text-[12px] text-[#0b1220]">{previousUrl}</p>
+                            <button
+                              type="button"
                               onClick={() => window.open(previousUrl, "_blank")}
+                              className="px-2.5 py-1 rounded-[8px] border border-[#e9edf3] bg-[#f8fafc] text-[11px] font-bold text-[#0b1220] shrink-0 cursor-pointer"
                             >
                               Open
-                            </Button>
+                            </button>
                           </div>
                         );
                       })}
@@ -1222,88 +1359,144 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose }) => {
                   )}
 
                   {sharedTravelerDriveLink && (
-                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
-                        <p className="text-[11px] font-medium text-cyan/80">Current link</p>
-                        <p className="mt-1 text-sm text-text-primary break-all">
+                        <p className="text-[11px] font-semibold text-[#2563eb]">Current link</p>
+                        <p className="mt-0.5 text-[12.5px] text-[#0b1220] break-all">
                           {sharedTravelerDriveLink}
                         </p>
                       </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="h-8 shrink-0 text-xs"
+                      <button
+                        type="button"
                         onClick={() => window.open(sharedTravelerDriveLink, "_blank")}
+                        className="px-3 py-1.5 rounded-[9px] bg-[#2563eb] text-white text-[12px] font-bold shrink-0 cursor-pointer"
                       >
                         Open Link
-                      </Button>
+                      </button>
                     </div>
                   )}
                 </div>
               )}
 
               {!hasAnyUploadedDocs && travelerDocumentCards.length === 0 && (
-                <p className="text-sm text-text-muted text-center py-6">No documents were uploaded.</p>
+                <p className="text-[12.5px] text-[#64748b] text-center py-4">No documents were uploaded.</p>
               )}
-            </Card>
-          </div>
 
-          {/* Financial + Visa stacked */}
-          <div className="flex flex-col gap-6">
-            <Card className="flex min-h-[280px] flex-col">
-              <h3 className="mb-4 shrink-0 border-b border-border pb-3 font-semibold text-text-primary">
-                Financial Overview
-              </h3>
-              <ul className="min-h-0 flex-1 space-y-3 text-sm">
-                <li className="flex justify-between">
-                  <span className="text-text-secondary">Fee Paid</span>
-                  <span className="font-medium text-text-primary">₹{application.fee}.00</span>
-                </li>
-                <li className="flex justify-between items-center">
-                  <span className="text-text-secondary">Application ID</span>
-                  <span className="font-mono text-xs bg-surface-3 px-2 py-1 rounded text-text-primary">
-                    {application.applicationId || application._id}
-                  </span>
-                </li>
-                <li className="flex justify-between items-center">
-                  <span className="text-text-secondary">Transaction ID</span>
-                  <span className="font-mono text-xs bg-surface-3 px-2 py-1 rounded text-text-primary">
-                    {application.transactionId || application.paymentIntentId || "N/A"}
-                  </span>
-                </li>
-                <li className="flex justify-between">
-                  <span className="text-text-secondary">Payment Method</span>
-                  <span className="font-medium text-text-primary flex items-center gap-1.5">
-                    <CreditCard size={14} className="text-cyan" />
+              {/* ── Send Mail Action + Custom Per-Application Note + Info Tooltip ── */}
+              <div className="mt-4 rounded-[12px] border border-[#e9edf3] bg-[#f8fafc] p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[12.5px] font-semibold text-[#0b1220]">
+                      Notify Applicant via Email
+                    </span>
+                    <div className="relative group inline-flex items-center">
+                      <button
+                        type="button"
+                        tabIndex={0}
+                        aria-label="How Send Mail works"
+                        className="w-5 h-5 rounded-full bg-[#eff4ff] text-[#2563eb] border border-[#cfe0ff] grid place-items-center cursor-help hover:bg-[#dbeafe] transition-colors"
+                      >
+                        <Info size={12} />
+                      </button>
+                      <div
+                        role="tooltip"
+                        className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-72 sm:w-80 rounded-[12px] border border-[#e9edf3] bg-[#0b1220] text-white p-3 text-[11.5px] leading-relaxed shadow-xl z-50"
+                      >
+                        <p className="font-bold text-white mb-1">How Visa Email Delivery Works</p>
+                        <ul className="space-y-1 text-slate-200 list-disc pl-4">
+                          <li>Sends an official visa update email to <strong>{applicantEmail}</strong>.</li>
+                          <li>Includes each traveler&apos;s current status (Approved, Rejected, or Under Review).</li>
+                          <li>Automatically attaches any uploaded visa files (PDF/image) plus secure download links.</li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor={`admin-email-note-${id}`}
+                    className="block text-[11.5px] font-semibold text-[#475569] mb-1.5"
+                  >
+                    Custom Note for this Application (Optional — included inside email)
+                  </label>
+                  <textarea
+                    id={`admin-email-note-${id}`}
+                    rows={3}
+                    value={customEmailNote}
+                    onChange={(e) => setCustomEmailNote(e.target.value)}
+                    placeholder="Write a specific note for this applicant (e.g. Carry printed visa copy & original passport at airport)..."
+                    className="w-full rounded-[10px] border border-[#e9edf3] bg-white px-3 py-2 text-[12.5px] text-[#0b1220] placeholder-[#94a3b8] focus:outline-none focus:border-[#2563eb] resize-y"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    disabled={sendingVisaMail}
+                    onClick={handleSendVisaMail}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <Mail size={13} />
+                    <span>{sendingVisaMail ? "Sending…" : "Send Mail"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* ── Section: PAYMENT (.sh + .rw) ── */}
+              <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mt-5 mb-2">
+                <span>Payment</span>
+              </div>
+              <div className="divide-y divide-[#e9edf3] text-[13px]">
+                <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                  <span className="text-[#64748b]">Fee</span>
+                  <b className="font-semibold text-[#0b1220]">
+                    ₹{Number(application.fee || 0).toLocaleString("en-IN")}.00
+                  </b>
+                </div>
+                <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                  <span className="text-[#64748b]">Status</span>
+                  <div>
+                    <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11.5px] font-bold ${statusPillStyle(application.paymentStatus === "completed" ? "paid" : application.paymentStatus)}`}>
+                      {application.paymentStatus === "completed"
+                        ? "Paid"
+                        : application.paymentStatus === "pending_payment"
+                        ? "Pending payment"
+                        : application.paymentStatus === "cancelled"
+                        ? "Cancelled"
+                        : application.paymentStatus === "failed"
+                        ? "Failed"
+                        : application.paymentStatus || "Pending"}
+                    </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                  <span className="text-[#64748b]">Method</span>
+                  <b className="font-semibold text-[#0b1220]">
                     {application.paymentMethod || "Card (Default)"}
-                  </span>
-                </li>
-                <li className="flex justify-between items-start gap-2">
-                  <span className="text-text-secondary shrink-0">Payment</span>
-                  <span className={`font-medium text-right flex items-center gap-1 justify-end ${
-                    application.paymentStatus === "completed" ? "text-emerald-400" :
-                    application.paymentStatus === "pending_payment" ? "text-amber-400" :
-                    application.paymentStatus === "cancelled" ? "text-red-400" :
-                    application.paymentStatus === "failed" ? "text-red-400" : "text-text-secondary"
-                  }`}>
-                    <CheckCircle size={14} className="shrink-0" />
-                    {application.paymentStatus === "completed" ? "Paid" :
-                      application.paymentStatus === "pending_payment" ? "Pending payment" :
-                      application.paymentStatus === "cancelled" ? "Cancelled" :
-                      application.paymentStatus === "failed" ? "Failed" :
-                      application.paymentStatus || "—"}
-                  </span>
-                </li>
-              </ul>
-            </Card>
-          </div>
-        </div>
-      </div>
-      <FilePreviewModal
-        isOpen={Boolean(documentPreview)}
-        onClose={() => setDocumentPreview(null)}
-        previewFile={documentPreview}
-      />
+                  </b>
+                </div>
+                <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                  <span className="text-[#64748b]">Application ID</span>
+                  <b className="font-mono text-[12px] text-[#0b1220] break-all">
+                    {application.applicationId || application._id}
+                  </b>
+                </div>
+                <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                  <span className="text-[#64748b]">Transaction ID</span>
+                  <b className="font-mono text-[12px] text-[#0b1220] break-all">
+                    {application.transactionId || application.paymentIntentId || "N/A"}
+                  </b>
+                </div>
+              </div>
+            </div>
+            )}
+
+            <FilePreviewModal
+              isOpen={Boolean(documentPreview)}
+              onClose={() => setDocumentPreview(null)}
+              previewFile={documentPreview}
+            />
           </motion.div>
         </div>
       )}

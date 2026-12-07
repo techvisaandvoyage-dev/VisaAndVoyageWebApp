@@ -212,6 +212,8 @@ const ApplicationsTable = () => {
 
       <ApplicationDetailsDrawer
         appId={selectedAppId}
+        applications={data.map((r) => r.application).filter((a) => a && (a.applicationId || a._id))}
+        onSelectApp={(nextId) => setSelectedAppId(nextId)}
         onClose={() => setSelectedAppId(null)}
       />
     </Card>

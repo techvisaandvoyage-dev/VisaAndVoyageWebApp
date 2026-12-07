@@ -145,6 +145,7 @@ const applicationSchema = new mongoose.Schema({
   notes: { type: String },
   /** Free-text message from the applicant (special requests, extra context). */
   applicantNotes: { type: String, default: '', maxlength: 8000 },
+  adminEmailNote: { type: String, default: '', maxlength: 4000 },
   
   /** Admin remark/note specifically for google sheets sync or manual review */
   adminRemark: { type: String, default: '' },

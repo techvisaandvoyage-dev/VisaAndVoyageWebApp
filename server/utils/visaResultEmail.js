@@ -49,7 +49,7 @@ const resolvePublicUrl = (rawPath, apiOrigin) => {
   return s.startsWith('/') ? `${cleanOrigin}${s}` : `${cleanOrigin}/${s}`;
 };
 
-const buildVisaResultEmail = ({ application, clientOrigin, apiOrigin, logoSrc = '' }) => {
+const buildVisaResultEmail = ({ application, clientOrigin, apiOrigin, logoSrc = '', customNote = '' }) => {
   const countryName = String(application?.countryName || 'Visa').trim();
   const countryUpper = countryName.toUpperCase();
   const appIdShort = String(application?.applicationId || application?._id || '').trim();
@@ -166,6 +166,13 @@ const buildVisaResultEmail = ({ application, clientOrigin, apiOrigin, logoSrc = 
         )}" style="color:#a23a2a;font-weight:700">Talk to support</a></div></td></tr>`
       : '';
 
+  const resolvedNote = String(customNote || application?.adminEmailNote || '').trim();
+  const customNoteHtml = resolvedNote
+    ? `<tr><td style="background:#f1e6d0;padding:18px 32px 0"><div style="background:#ebdfc6;border-left:4px solid #5f7a38;border-radius:12px;padding:14px 18px;font-size:14px;line-height:1.6;color:#2b2a22"><div style="font-size:11px;letter-spacing:2px;font-weight:700;color:#5f7a38;padding-bottom:6px">NOTE FROM VISA TEAM</div><div>${escapeHtml(
+        resolvedNote
+      ).replace(/\r?\n/g, '<br>')}</div></div></td></tr>`
+    : '';
+
   const barcodeStripes = [
     3, 3, 3, 2, 1, 3, 1, 1, 3, 2, 1, 1, 1, 3, 3, 2, 1, 1, 1, 1, 1, 2, 1, 3, 2, 3, 1, 2, 2, 3, 1, 1, 3, 2, 3, 1, 2, 2,
     1, 2, 1, 1, 1, 3, 1, 2, 3, 1, 1, 1, 1, 2, 1, 3, 3, 3, 3, 1, 1, 2, 2, 1, 2, 2, 1, 3, 1, 2,
@@ -220,6 +227,8 @@ const buildVisaResultEmail = ({ application, clientOrigin, apiOrigin, logoSrc = 
 
 ${rejectedCalloutHtml}
 
+${customNoteHtml}
+
 <tr><td style="background:#f1e6d0;padding:18px 32px 8px"><div style="background:#ebdfc6;border-radius:16px;padding:16px 20px"><div style="font-size:12px;letter-spacing:2px;font-weight:600;color:#7a7560;padding-bottom:6px">BEFORE YOU TRAVEL</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top" width="26" style="padding:6px 0;color:#5f7a38;font-weight:700">✓</td><td style="padding:6px 0;font-size:14px;color:#4a4736;line-height:1.5">Print a copy of each visa, or keep the PDF available offline.</td></tr><tr><td valign="top" width="26" style="padding:6px 0;color:#5f7a38;font-weight:700">✓</td><td style="padding:6px 0;font-size:14px;color:#4a4736;line-height:1.5">Make sure each passport is valid for the period required by ${escapeHtml(countryName)}.</td></tr><tr><td valign="top" width="26" style="padding:6px 0;color:#5f7a38;font-weight:700">✓</td><td style="padding:6px 0;font-size:14px;color:#4a4736;line-height:1.5">Carry the visa with your passport when you travel.</td></tr></table></div></td></tr>
 
 <tr><td align="center" style="background:#e6dabe;border-radius:0 0 24px 24px;padding:18px 32px;font-size:12px;line-height:1.6;color:#6b6652">Approved traveller visa files are attached where issued. Need help? <a href="${escapeHtml(supportUrl)}" style="color:#4f6a2c;font-weight:600">View your dashboard</a></td></tr>
@@ -227,9 +236,10 @@ ${rejectedCalloutHtml}
 </table></td></tr></table></body></html>`;
 
   const subject = `${countryName} Visa Update (#${appIdShort}) — ${approvedCount} of ${totalCount} Approved`;
+  const noteTextBlock = resolvedNote ? `\n\nNote from Visa Team:\n${resolvedNote}` : '';
   const text = `Your ${countryName} visa update (#${appIdShort}): ${summaryLine}\n\n${travelers
     .map((t) => `- ${t.name}: ${t.status.toUpperCase()}${t.downloadUrl ? ` (${t.downloadUrl})` : ''}`)
-    .join('\n')}\n\nView details: ${detailsUrl}`;
+    .join('\n')}${noteTextBlock}\n\nView details: ${detailsUrl}`;
 
   return { subject, html, text, travelers };
 };

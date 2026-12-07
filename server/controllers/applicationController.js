@@ -1193,6 +1193,10 @@ const updateApplicationByAdmin = async (req, res) => {
       }
     }
 
+    if (req.body.adminEmailNote !== undefined) {
+      updates.adminEmailNote = String(req.body.adminEmailNote || '').trim().slice(0, 4000);
+    }
+
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ success: false, message: 'Nothing to update.' });
     }
@@ -1383,11 +1387,20 @@ const sendTravelerVisaResultEmail = async (req, res) => {
       /* fallback to text logo */
     }
 
+    const incomingCustomNote =
+      req.body?.customNote !== undefined
+        ? String(req.body.customNote || '').trim().slice(0, 4000)
+        : undefined;
+    if (incomingCustomNote !== undefined) {
+      application.adminEmailNote = incomingCustomNote;
+    }
+
     const { subject, html, text, travelers } = buildVisaResultEmail({
       application,
       clientOrigin,
       apiOrigin,
       logoSrc,
+      customNote: incomingCustomNote !== undefined ? incomingCustomNote : application.adminEmailNote || '',
     });
 
     for (const t of travelers) {

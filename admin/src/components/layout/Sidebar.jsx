@@ -29,9 +29,9 @@ const ADMIN_NAV = [
   { label: "Activity Center",  icon: BarChart2,         to: "/activity",     id: "nav-admin-activity", inlineTree: true,
     subItems: [
       { label: "Analytics", sectionKey: "analytics" },
-      { label: "Visitor Analytics", sectionKey: "visitor-analytics" },
       { label: "Applications", sectionKey: "applications" },
-      { label: "Transactions", sectionKey: "transactions" },
+      { label: "Registered Users", sectionKey: "registered-users" },
+      { label: "Visitor Analytics", sectionKey: "visitor-analytics" },
     ]
   },
   { label: "Header",           icon: Home,              to: "/header", id: "nav-admin-landing", inlineTree: true,
@@ -144,6 +144,7 @@ const ADMIN_NAV = [
         children: [
           { label: "Site maintenance mode", sectionKey: "maintenance-mode" },
           { label: "Theme Settings", sectionKey: "theme-settings" },
+          { label: "Admin Theme Settings", sectionKey: "admin-theme-settings" },
         ]
       },
       { label: "SEO manager", sectionKey: "seo-manager" },
