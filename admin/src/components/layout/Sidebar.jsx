@@ -146,7 +146,8 @@ const ADMIN_NAV = [
           { label: "Theme Settings", sectionKey: "theme-settings" },
         ]
       },
-      { label: "SEO manager", sectionKey: "seo-manager" }
+      { label: "SEO manager", sectionKey: "seo-manager" },
+      { label: "Database Backup", sectionKey: "database-backup" }
     ]
   },
 ];

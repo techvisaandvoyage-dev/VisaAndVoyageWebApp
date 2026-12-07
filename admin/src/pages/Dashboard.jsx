@@ -30,6 +30,7 @@ import StaticPagesManager from "../components/cms/StaticPagesManager";
 import BlogAdminPanel from "../components/blog/BlogAdminPanel";
 import SeoManagerPanel from "../components/admin/SeoManagerPanel";
 import AuthorizedAdminsManager from "../components/admin/AuthorizedAdminsManager";
+import DatabaseBackupManager from "../components/admin/DatabaseBackupManager";
 import UserProfileEditor from "../components/admin/UserProfileEditor";
 import UserDashboardEditor from "../components/admin/UserDashboardEditor";
 import ApplicationsTable from "../components/application/ApplicationsTable";
@@ -2780,6 +2781,7 @@ const Dashboard = () => {
           ],
         },
         { key: "seo-manager", label: "SEO manager" },
+        { key: "database-backup", label: "Database Backup" },
       ],
     },
   ];
@@ -12358,6 +12360,12 @@ const Dashboard = () => {
                     savingSettingsKey={savingSettingsKey}
                     showToast={showToast}
                   />
+                </Card>
+              </div>
+
+              <div className={isControlSectionVisible("database-backup") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                <Card>
+                  <DatabaseBackupManager showToast={showToast} />
                 </Card>
               </div>
 

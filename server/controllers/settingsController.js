@@ -828,6 +828,8 @@ const updateSettings = async (req, res) => {
       userProfilePageCopy,
       userDashboardPageCopy,
       paymentSummaryPageConfig,
+      backupEmail,
+      backupFrequencyDays,
     } = safePayload;
     console.log('Admin updating settings:', {
       razorpayKeyId,
@@ -868,6 +870,15 @@ const updateSettings = async (req, res) => {
     if (smtpFromEmail !== undefined) settings.smtpFromEmail = String(smtpFromEmail || '').trim();
     if (smtpEmailService !== undefined) {
       settings.smtpEmailService = String(smtpEmailService || '').trim();
+    }
+    if (backupEmail !== undefined) {
+      settings.backupEmail = String(backupEmail || '').trim();
+    }
+    if (backupFrequencyDays !== undefined) {
+      const parsedDays = Number(backupFrequencyDays);
+      if (Number.isFinite(parsedDays) && parsedDays >= 1 && parsedDays <= 365) {
+        settings.backupFrequencyDays = Math.floor(parsedDays);
+      }
     }
     if (enableGDriveUpload !== undefined) {
       settings.enableGDriveUpload = Boolean(enableGDriveUpload);

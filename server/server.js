@@ -79,7 +79,7 @@ app.use(
 );
 
 app.options(/(.*)/, cors());
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
 
 // ── Health Check Routes ────────────────────────────────────────────────────────
 const formatUptime = (seconds) => {
@@ -180,6 +180,7 @@ app.post('/api/admin/control/display-toggles', protect, requireAdmin, updateCoun
 
 // Routes
 app.use('/api/admin/auth', require('./routes/adminAuthRoutes'));
+app.use('/api/admin/backup', require('./routes/backupRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/users', require('./routes/userRoutes'));
@@ -1269,6 +1270,14 @@ app.listen(port, host, () => {
 const bootstrap = async () => {
   // ── 4a. Connect to MongoDB (retries internally) ─────────────────────────────
   await connectDB();
+
+  // ── 4a.2. Start 15-Day Automated Database Backup Scheduler ──────────────────
+  try {
+    const { initBackupScheduler } = require('./services/backupSchedulerService');
+    initBackupScheduler();
+  } catch (err) {
+    logger.error('Failed to start backup scheduler:', err);
+  }
 
   // ── 4a.5. Start Google Sheets Polling Job ───────────────────────────────────
   try {

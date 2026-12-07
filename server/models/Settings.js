@@ -909,6 +909,11 @@ const settingsSchema = new mongoose.Schema({
   gstEnabled: { type: Boolean, default: true },
   gstRate: { type: Number, default: 18 },
 
+  /** Automated Database Backup & 15-Day Email Scheduler settings */
+  backupEmail: { type: String, trim: true, default: '' },
+  backupFrequencyDays: { type: Number, default: 15, min: 1, max: 365 },
+  lastBackupSentAt: { type: Date, default: null },
+
   /** Payment Summary Page & Coupon Controls (managed under Admin -> Cards -> Payment Summary Page). */
   paymentSummaryPageConfig: {
     couponsEnabled: { type: Boolean, default: true },
