@@ -59,7 +59,7 @@ const formatDate = (iso) => {
  */
 const BlogCard = ({ post, index }) => {
   const dateBits = formatDay(post.publishedAt || post.createdAt);
-  const thumbSrc = resolveAssetUrl(post.thumbnail) || FALLBACK_THUMB;
+  const thumbSrc = resolveAssetUrl(post.thumbnail || post.bannerImage) || FALLBACK_THUMB;
   const categoryLabel = post.category?.name;
 
   return (
@@ -68,9 +68,9 @@ const BlogCard = ({ post, index }) => {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-40px" }}
       transition={{ duration: 0.45, delay: Math.min(index * 0.04, 0.4), ease: "easeOut" }}
-      className="group flex flex-col overflow-hidden rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3] transition-all duration-300 hover:-translate-y-1 hover:shadow-[8px_10px_24px_#8c8273,-6px_-6px_18px_#d6c9b3]"
+      className="group relative isolate flex flex-col overflow-hidden rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3] transition-all duration-300 hover:-translate-y-1 hover:shadow-[8px_10px_24px_#8c8273,-6px_-6px_18px_#d6c9b3]"
     >
-      <Link to={`/blog/${post.slug}`} className="relative block overflow-hidden bg-[#dfd2bc]">
+      <Link to={`/blog/${post.slug}`} className="relative isolate block overflow-hidden bg-[#dfd2bc]">
         <ImageWithShimmer
           src={thumbSrc}
           alt={post.title}
@@ -318,7 +318,7 @@ const BlogListingPage = () => {
       </div>
 
       {/* ── Grid ────────────────────────────────────────────── */}
-      <main className="flex-1">
+      <main className="flex-1 relative z-0">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
           <div className="mb-8 flex items-end justify-between">
             <div>

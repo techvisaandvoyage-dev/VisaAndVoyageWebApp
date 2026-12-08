@@ -58,7 +58,7 @@ const Input = ({
           type={type}
           className={`
             w-full bg-surface-2 text-text-primary placeholder-text-muted
-            border rounded-xl transition-all duration-200 [color-scheme:dark]
+            border rounded-xl transition-all duration-200
             ${error ? "border-red-500/50" : "border-border"}
             ${leftIcon ? "pl-10" : "pl-4"}
             ${rightIcon ? "pr-10" : "pr-4"}
@@ -107,7 +107,7 @@ export const Textarea = ({
         rows={rows}
         className={`
           w-full bg-surface-2 text-text-primary placeholder-text-muted
-          border rounded-xl transition-all duration-200 resize-none [color-scheme:dark]
+          border rounded-xl transition-all duration-200 resize-none
           ${error ? "border-red-500/50" : "border-border"}
           px-4 py-2.5 text-sm
           focus:outline-none focus:ring-2 focus:ring-cyan/20 focus:border-cyan
@@ -138,7 +138,7 @@ export const Select = ({
         id={inputId}
         className={`
           w-full bg-surface-2 text-text-primary
-          border rounded-xl transition-all duration-200 [color-scheme:dark]
+          border rounded-xl transition-all duration-200
           ${error ? "border-red-500/50" : "border-border"}
           px-4 py-2.5 text-sm cursor-pointer
           focus:outline-none focus:ring-2 focus:ring-cyan/20 focus:border-cyan

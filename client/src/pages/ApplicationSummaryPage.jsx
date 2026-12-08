@@ -410,7 +410,16 @@ const ApplicationSummaryPage = () => {
   );
   const [passportPreview, setPassportPreview] = useState(null);
   const [documentPreview, setDocumentPreview] = useState(null);
-  const [uploadSettings, setUploadSettings] = useState({ enableFileUpload: true, enableGDriveUpload: true, allowedFileFormats: ["pdf", "jpg", "jpeg", "png"] });
+  const [uploadSettings, setUploadSettings] = useState(() => {
+    try {
+      const raw = localStorage.getItem("vb-upload-settings");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") return parsed;
+      }
+    } catch {}
+    return { enableFileUpload: true, enableGDriveUpload: true, allowedFileFormats: ["pdf", "jpg", "jpeg", "png"] };
+  });
   const [razorpayReady, setRazorpayReady] = useState(false);
   const [razorpayMessage, setRazorpayMessage] = useState("");
   const [startAppCopy, setStartAppCopy] = useState(() => {
@@ -443,6 +452,9 @@ const ApplicationSummaryPage = () => {
         const { data } = await api.get("/config/upload-settings");
         if (alive && data?.success && data.config) {
           setUploadSettings(data.config);
+          try {
+            localStorage.setItem("vb-upload-settings", JSON.stringify(data.config));
+          } catch {}
         }
       } catch {
         /* keep defaults */

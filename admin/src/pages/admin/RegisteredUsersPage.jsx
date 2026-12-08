@@ -11,6 +11,7 @@ import {
 import { api } from "../../store/authStore";
 import UserDetailsDrawer from "../../components/admin/UserDetailsDrawer";
 import ApplicationDetailsDrawer from "../../components/application/ApplicationDetailsDrawer";
+import ThemeSelect from "../../components/ui/ThemeSelect";
 
 const isBookingPaid = (b) =>
   b?.paymentStatus === "completed" ||
@@ -189,18 +190,16 @@ const RegisteredUsersPage = ({ bookings = [], onTotalUsersLoaded }) => {
               />
             </div>
 
-            <div className="flex items-center gap-2 bg-white border border-[#e9edf3] rounded-[10px] px-3 py-2">
-              <Filter size={14} className="text-[#64748b]" />
-              <select
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
-                className="bg-transparent text-[13px] font-medium text-[#0b1220] focus:outline-none cursor-pointer"
-              >
-                <option value="all">All Users ({effectiveUsers.length})</option>
-                <option value="with_apps">With Applications</option>
-                <option value="paid">Paying Users ({paidUsersCount})</option>
-              </select>
-            </div>
+            <ThemeSelect
+              value={filterType}
+              onChange={setFilterType}
+              icon={Filter}
+              options={[
+                { value: "all", label: `All Users (${effectiveUsers.length})` },
+                { value: "with_apps", label: "With Applications" },
+                { value: "paid", label: `Paying Users (${paidUsersCount})` },
+              ]}
+            />
           </div>
 
           <span className="text-[12px] font-medium text-[#64748b]">

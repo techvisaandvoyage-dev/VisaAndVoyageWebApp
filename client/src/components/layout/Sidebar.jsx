@@ -54,13 +54,14 @@ const Sidebar = () => {
         <div className="flex items-center h-16 px-4 border-b border-border flex-shrink-0">
           <Link to="/" replace className="flex items-center gap-2 flex-1 min-w-0 hover:opacity-80 transition-opacity cursor-pointer group" title="Back to Home">
             <img
-              src={brandLogo}
+              src={siteLogo}
+              onError={(e) => {
+                if (e.currentTarget.src !== brandLogo) e.currentTarget.src = brandLogo;
+              }}
               alt="Visa &amp; Voyage"
-              width="160"
-              height="64"
               loading="lazy"
               decoding="async"
-              className={sidebarOpen ? "block h-10 w-auto object-contain" : "block h-8 w-8 object-contain object-left"}
+              className={sidebarOpen ? "block h-10 w-auto max-w-[168px] object-contain object-left" : "block h-8 w-8 object-contain object-left"}
             />
           </Link>
 

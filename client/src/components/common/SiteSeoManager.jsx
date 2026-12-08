@@ -85,6 +85,8 @@ const buildCanonicalUrl = (baseUrl, pathname, search, hash) => {
   }
 };
 
+import { fetchAndCacheConfig, readConfigCache } from "../../utils/configCache";
+
 const hasPageManagedSeo = (pathname) =>
   pathname.startsWith("/page/") ||
   pathname === "/terms" ||
@@ -93,19 +95,20 @@ const hasPageManagedSeo = (pathname) =>
 
 const SiteSeoManager = () => {
   const location = useLocation();
-  const [seo, setSeo] = useState(DEFAULT_SEO);
+  const [seo, setSeo] = useState(() => readConfigCache("seo", DEFAULT_SEO));
 
   useEffect(() => {
     let cancelled = false;
 
     const loadSeo = async () => {
-      try {
-        const { data } = await api.get("/config/seo");
-        if (!cancelled && data?.success && data?.config) {
-          setSeo({ ...DEFAULT_SEO, ...data.config });
-        }
-      } catch {
-        if (!cancelled) setSeo(DEFAULT_SEO);
+      const cfg = await fetchAndCacheConfig(
+        "seo",
+        "/config/seo",
+        (d) => (d?.success && d?.config ? d.config : null),
+        true
+      );
+      if (!cancelled && cfg) {
+        setSeo({ ...DEFAULT_SEO, ...cfg });
       }
     };
 

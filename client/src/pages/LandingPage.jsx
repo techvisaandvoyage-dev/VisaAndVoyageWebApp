@@ -28,6 +28,7 @@ import Navbar from "../components/layout/Navbar";
 import LandingCountriesGrid from "../components/landing/LandingCountriesGrid";
 import { normalizeCountryFromApi, useCountries } from "../hooks/useCountries";
 import { api, useAuthStore } from "../store/authStore";
+import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../utils/configCache";
 import { useUIStore } from "../store/uiStore";
 import { getCountryFlagEmoji, getCountrySearchHint, matchesCountrySearch } from "../utils/countrySearch";
 import { getCountryRouteId } from "../utils/countryRouting";
@@ -79,9 +80,13 @@ const HERO_HIGHLIGHTS_CACHE_KEY = "vv_landing_hero_highlights_v1";
 const loadCachedHeroHighlights = () => {
   if (typeof window === "undefined") return DEFAULT_HERO_HIGHLIGHTS;
   try {
+    const configHighlights = readConfigCache("destination-content", null)?.landingHeroHighlights;
     const raw = window.localStorage.getItem(HERO_HIGHLIGHTS_CACHE_KEY);
-    if (!raw) return DEFAULT_HERO_HIGHLIGHTS;
-    const parsed = JSON.parse(raw);
+    const parsed = Array.isArray(configHighlights) && configHighlights.length
+      ? configHighlights
+      : raw
+        ? JSON.parse(raw)
+        : null;
     if (Array.isArray(parsed) && parsed.length) {
       return DEFAULT_HERO_HIGHLIGHTS.map((fallback, index) => {
         const item = parsed[index];
@@ -157,9 +162,19 @@ const LandingPage = () => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 
   // Global requirements for merging logic on cards
-  const [globalRequirements, setGlobalRequirements] = useState([]);
-  const [showVisaRequirements, setShowVisaRequirements] = useState(false);
+  const [globalRequirements, setGlobalRequirements] = useState(() => {
+    const cached = readConfigCache("destination-content", null);
+    return Array.isArray(cached?.visaRequirements) ? cached.visaRequirements : [];
+  });
+  const [showVisaRequirements, setShowVisaRequirements] = useState(() => {
+    const cached = readConfigCache("destination-content", null);
+    return cached?.showVisaRequirements !== undefined ? cached.showVisaRequirements : false;
+  });
   const [heroHighlights, setHeroHighlights] = useState(() => loadCachedHeroHighlights());
+  const [heroSearchPlaceholder, setHeroSearchPlaceholder] = useState(() => {
+    const cached = readConfigCache("destination-content", null);
+    return String(cached?.heroSearchPlaceholder || "").trim() || "Search country";
+  });
   const [popularCountryCards, setPopularCountryCards] = useState(() => loadPopularCountriesCache());
   const [popularCountriesLoading, setPopularCountriesLoading] = useState(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_COUNTRY_CARD_COUNT);
@@ -255,31 +270,44 @@ const LandingPage = () => {
 
   useEffect(() => {
     let alive = true;
+    const applyHeroConfig = (cfg) => {
+      if (!alive || !cfg) return;
+      if (typeof cfg.heroSearchPlaceholder === "string" && cfg.heroSearchPlaceholder.trim()) {
+        setHeroSearchPlaceholder(cfg.heroSearchPlaceholder.trim());
+      }
+      if (Array.isArray(cfg.landingHeroHighlights) && cfg.landingHeroHighlights.length) {
+        try {
+          window.localStorage.setItem(
+            HERO_HIGHLIGHTS_CACHE_KEY,
+            JSON.stringify(cfg.landingHeroHighlights)
+          );
+        } catch {}
+        setHeroHighlights(
+          DEFAULT_HERO_HIGHLIGHTS.map((fallback, index) => {
+            const iconName = cfg.landingHeroHighlights[index]?.icon;
+            return {
+              ...fallback,
+              icon: AVAILABLE_ICONS[iconName] || fallback.icon,
+              title: String(cfg.landingHeroHighlights[index]?.title ?? "").trim() || fallback.title,
+              body: String(cfg.landingHeroHighlights[index]?.body ?? "").trim() || fallback.body,
+            };
+          })
+        );
+      }
+    };
+    const unsubscribe = subscribeConfigCache("destination-content", applyHeroConfig);
     const fetchDestinationContent = async () => {
       try {
-        const { data } = await api.get("/config/destination-content");
-        if (alive && data?.success) {
-          if (data.config?.visaRequirements) setGlobalRequirements(data.config.visaRequirements);
-          if (data.config?.showVisaRequirements !== undefined) setShowVisaRequirements(data.config.showVisaRequirements);
-          if (Array.isArray(data.config?.landingHeroHighlights) && data.config.landingHeroHighlights.length) {
-            try {
-              window.localStorage.setItem(
-                HERO_HIGHLIGHTS_CACHE_KEY,
-                JSON.stringify(data.config.landingHeroHighlights)
-              );
-            } catch {}
-            setHeroHighlights(
-              DEFAULT_HERO_HIGHLIGHTS.map((fallback, index) => {
-                const iconName = data.config.landingHeroHighlights[index]?.icon;
-                return {
-                  ...fallback,
-                  icon: AVAILABLE_ICONS[iconName] || fallback.icon,
-                  title: String(data.config.landingHeroHighlights[index]?.title ?? "").trim() || fallback.title,
-                  body: String(data.config.landingHeroHighlights[index]?.body ?? "").trim() || fallback.body,
-                };
-              })
-            );
-          }
+        const cfg = await fetchAndCacheConfig(
+          "destination-content",
+          "/config/destination-content",
+          (d) => (d?.success && d?.config ? d.config : null),
+          true
+        );
+        if (alive && cfg) {
+          applyHeroConfig(cfg);
+          if (cfg.visaRequirements) setGlobalRequirements(cfg.visaRequirements);
+          if (cfg.showVisaRequirements !== undefined) setShowVisaRequirements(cfg.showVisaRequirements);
         }
       } catch (err) {
         console.error("Failed to fetch global requirements:", err);
@@ -288,6 +316,7 @@ const LandingPage = () => {
     fetchDestinationContent();
     return () => {
       alive = false;
+      unsubscribe();
     };
   }, []);
 
@@ -702,7 +731,7 @@ const LandingPage = () => {
               ref={searchInputRef}
               type="search"
               autoComplete="off"
-              placeholder="Search country"
+              placeholder={heroSearchPlaceholder}
               value={searchDestination}
               onChange={(e) => setSearchDestination(e.target.value)}
               onFocus={() => setIsSearchFocused(true)}
@@ -711,7 +740,7 @@ const LandingPage = () => {
                 if (searchFormRef.current?.contains(nextFocused)) return;
                 window.setTimeout(() => setIsSearchFocused(false), 120);
               }}
-              aria-label="Search country"
+              aria-label={heroSearchPlaceholder}
               id="hero-destination-input"
               autoFocus
             />

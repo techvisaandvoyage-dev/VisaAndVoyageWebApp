@@ -228,6 +228,8 @@ const sanitizeStartApplicationPageCopy = (input = {}) => {
 const USER_PROFILE_PAGE_COPY_FALLBACK = {
   backToDashboardText: 'Back to Dashboard',
   profileActiveBadgeText: 'Profile Active',
+  profileOverviewTabText: 'Profile & Overview',
+  securityPrivacyTabText: 'Security & Privacy',
   editProfileButtonText: 'Edit Profile',
   saveChangesButtonText: 'Save Changes',
   cancelButtonText: 'Cancel',
@@ -243,6 +245,9 @@ const USER_PROFILE_PAGE_COPY_FALLBACK = {
   mobileNumberLabel: 'Mobile Number',
   phonePlaceholder: 'Enter phone number',
   phoneHelperText: 'Use OTP verification to add or change your mobile number.',
+  phoneOtpSelectHelperText: 'Choose a country code and enter a 10-digit mobile number.',
+  phoneOtpEnterHelperText: 'Enter the OTP sent to this mobile number.',
+  phoneOtpConfirmPrompt: 'Send an OTP to confirm this mobile number.',
   phoneCountrySearchPlaceholder: 'Search country',
   ageLabel: 'Age',
   agePlaceholder: 'Enter your age',
@@ -264,6 +269,8 @@ const USER_PROFILE_PAGE_COPY_FALLBACK = {
   accountStatusLabel: 'Account Status',
   accountStatusValue: 'Active',
   badgeAddedText: 'Added',
+  badgeEmailAddedText: 'Added',
+  badgePhoneAddedText: 'Added',
   badgeAddEmailText: 'Add email',
   badgeAddPhoneText: 'Add phone',
 
@@ -272,6 +279,15 @@ const USER_PROFILE_PAGE_COPY_FALLBACK = {
   createPasswordDescription: 'Create a password so this account can also sign in with email and password.',
   changePasswordButtonText: 'Change Password',
   createPasswordButtonText: 'Create Password',
+  currentPasswordFieldLabel: 'Current Password',
+  createPasswordFieldLabel: 'Create Password',
+  newPasswordFieldLabel: 'New Password',
+  reenterPasswordFieldLabel: 'Re-enter Password',
+  confirmNewPasswordFieldLabel: 'Confirm New Password',
+  passwordRulesHelperText: 'Min 8 chars, 1 uppercase, 1 lowercase, 1 digit, 1 special char',
+  securityCancelButtonText: 'Cancel',
+  createPasswordSubmitText: 'Create Password',
+  updatePasswordSubmitText: 'Update Password',
 
   deletionTitle: 'Account Deletion',
   deletionDescription: 'Permanently delete your account and all associated profile data.',
@@ -375,6 +391,69 @@ const USER_DASHBOARD_PAGE_COPY_FALLBACK = {
   stepDocumentsLabel: 'Documents',
   stepReviewLabel: 'Review',
   stepVisaLabel: 'Visa',
+
+  // Application Details Page Specific Copy (common fields above auto-sync with this page)
+  detailsBackToAppsText: 'Back to applications',
+  detailsEyebrowText: 'Application Details',
+  detailsPendingUploadDocText: 'Pending Upload Doc',
+  detailsDestinationLabel: 'Destination',
+  detailsVisaTypeLabel: 'Visa Type',
+  detailsAppIdLabel: 'Application ID',
+  detailsAppliedOnLabel: 'Applied On',
+  detailsTravelDateLabel: 'Travel Date',
+  detailsReturnDateLabel: 'Return Date',
+  detailsNotSpecifiedText: 'Not specified',
+  detailsPaymentStatusLabel: 'Payment Status',
+  detailsPaymentCompletedText: 'Completed',
+  detailsTransactionIdLabel: 'Transaction ID',
+  detailsPaymentMethodLabel: 'Payment Method',
+  detailsTravellersLabel: 'Travellers',
+  detailsAmountPaidLabel: 'Amount paid',
+  detailsAmountDueLabel: 'Amount due',
+  detailsDownloadReceiptText: 'Download receipt',
+  detailsOpenVisaFileText: 'Open Visa File',
+  detailsTermsPrefixText: 'I agree to the',
+  detailsTermsLinkText: 'Terms & Conditions',
+  detailsTermsSuffixText: 'and understand that the amount above covers service charges only.',
+  detailsProceedToPaymentText: 'Proceed to Payment',
+  detailsVisaBannerEyebrow: 'Visa Approved & Received',
+  detailsVisaBannerTitle: 'Your approved visa is ready',
+  detailsPreviewButtonText: 'Preview',
+  detailsProgressTitle: 'Application progress',
+  detailsTravelerTitle: 'Traveler Details',
+  detailsPassportsUploadedSuffix: 'passports uploaded',
+  detailsAddTravelerText: 'Add traveler',
+  detailsTravelerVisaApprovedText: 'Visa Approved',
+  detailsTravelerSubmittedText: 'Submitted',
+  detailsTravelerDocsSubmittedText: 'Docs submitted',
+  detailsUploadPassportText: 'Upload passport',
+  detailsRemoveButtonText: 'Remove',
+  detailsReuploadButtonText: 'Re-upload',
+  detailsUploadDocsPrefix: 'Upload docs',
+  detailsDocsReadyPrefix: 'Docs ready',
+  detailsHideDocsPrefix: 'Hide docs',
+  detailsReplaceButtonText: 'Replace',
+  detailsDriveTitle: 'Documents & Google Drive',
+  detailsDriveSubtitlePrefix: 'One shared Drive folder for all',
+  detailsDriveLinkSavedChip: 'Link saved',
+  detailsDriveLinkNeededChip: 'Link needed',
+  detailsDriveStep1Title: 'Add these documents to your Drive folder',
+  detailsDriveStep1Subtitle: 'Upload the files below for each traveler.',
+  detailsDriveTipText: 'Tip: name files with the traveler\'s name (for example Aarav_Aadhaar.pdf) and set sharing to "Anyone with the link can view".',
+  detailsDriveStep2Title: 'Paste your Google Drive link here',
+  detailsDriveStep2Subtitle: 'Share the folder as "Anyone with the link can view", then paste its link in the box below.',
+  detailsSavedLabel: 'Saved',
+  detailsActionNeededLabel: 'Action needed',
+  detailsDriveSavedConfirmText: 'Google Drive link saved',
+  detailsDriveInputPlaceholder: 'https://drive.google.com/drive/folders/…',
+  detailsPasteButtonText: 'Paste',
+  detailsSaveLinkButtonText: 'Save link',
+  detailsUpdateLinkButtonText: 'Update link',
+  detailsFurtherInfoTitle: 'Further information',
+  detailsMessageLabel: 'Message for our team (optional)',
+  detailsMessagePlaceholder: 'Special requests, travel context, document explanations',
+  detailsSaveMessageButtonText: 'Save message',
+  detailsSavedMessageTitle: 'Saved message for our team',
 };
 
 const sanitizeUserDashboardPageCopy = (input = {}) => {
@@ -571,10 +650,11 @@ const sanitizeLandingHeroHighlights = (arr) => {
   if (!Array.isArray(arr)) return [];
   return arr
     .map((item) => ({
+      icon: String(item?.icon ?? '').trim(),
       title: String(item?.title ?? '').trim(),
       body: String(item?.body ?? '').trim(),
     }))
-    .filter((item) => item.title || item.body)
+    .filter((item) => item.icon || item.title || item.body)
     .slice(0, 4);
 };
 
@@ -614,6 +694,14 @@ const normalizeSettingsUpdatePayload = (body = {}) => ({
     body.landingHeroHighlights === undefined
       ? undefined
       : sanitizeLandingHeroHighlights(body.landingHeroHighlights),
+  heroSearchPlaceholder:
+    body.heroSearchPlaceholder === undefined
+      ? undefined
+      : String(body.heroSearchPlaceholder || '').trim(),
+  navbarSearchPlaceholder:
+    body.navbarSearchPlaceholder === undefined
+      ? undefined
+      : String(body.navbarSearchPlaceholder || '').trim(),
   popularCountries:
     body.popularCountries === undefined
       ? undefined
@@ -820,6 +908,8 @@ const updateSettings = async (req, res) => {
       destinationHowItWorks,
       destinationVisaRequirements,
       landingHeroHighlights,
+      heroSearchPlaceholder,
+      navbarSearchPlaceholder,
       popularCountries,
       showPopularCountries,
       destinationVisaInfo,
@@ -1001,6 +1091,12 @@ const updateSettings = async (req, res) => {
     }
     if (landingHeroHighlights !== undefined) {
       settings.landingHeroHighlights = sanitizeLandingHeroHighlights(landingHeroHighlights);
+    }
+    if (heroSearchPlaceholder !== undefined) {
+      settings.heroSearchPlaceholder = heroSearchPlaceholder || 'Search country';
+    }
+    if (navbarSearchPlaceholder !== undefined) {
+      settings.navbarSearchPlaceholder = navbarSearchPlaceholder || 'Search country';
     }
     if (popularCountries !== undefined) {
       settings.popularCountries = popularCountries;
@@ -1274,6 +1370,8 @@ const getDestinationPageContent = async (req, res) => {
         showWhatsIncluded,
         showFaqs,
         landingHeroHighlights,
+        heroSearchPlaceholder: String(settings?.heroSearchPlaceholder || '').trim() || 'Search country',
+        navbarSearchPlaceholder: String(settings?.navbarSearchPlaceholder || '').trim() || 'Search country',
         popularCountries,
         showPopularCountries,
         destinationVisaInfo: settings?.destinationVisaInfo || {

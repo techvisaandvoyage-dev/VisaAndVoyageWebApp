@@ -33,6 +33,12 @@ import ProfileImageUploadModal from "../components/profile/ProfileImageUploadMod
 import { useLocation, useNavigate } from "react-router-dom";
 import { formatOrdinalDate } from "../utils/dateUtils";
 import { getFileUrl } from "../utils/fileUrl";
+import {
+  fetchAndCacheConfig,
+  hasConfigCache,
+  readConfigCache,
+  subscribeConfigCache,
+} from "../utils/configCache";
 import { useAuthControls } from "../hooks/useAuthControls";
 import {
   DEFAULT_PHONE_COUNTRY_CODE,
@@ -55,6 +61,8 @@ const createEmptyOtp = (length = 6) => Array.from({ length: length === 4 ? 4 : 6
 const DEFAULT_PROFILE_PAGE_COPY = {
   backToDashboardText: "Back to Dashboard",
   profileActiveBadgeText: "Profile Active",
+  profileOverviewTabText: "Profile & Overview",
+  securityPrivacyTabText: "Security & Privacy",
   editProfileButtonText: "Edit Profile",
   saveChangesButtonText: "Save Changes",
   cancelButtonText: "Cancel",
@@ -70,6 +78,9 @@ const DEFAULT_PROFILE_PAGE_COPY = {
   mobileNumberLabel: "Mobile Number",
   phonePlaceholder: "Enter phone number",
   phoneHelperText: "Use OTP verification to add or change your mobile number.",
+  phoneOtpSelectHelperText: "Choose a country code and enter a 10-digit mobile number.",
+  phoneOtpEnterHelperText: "Enter the OTP sent to this mobile number.",
+  phoneOtpConfirmPrompt: "Send an OTP to confirm this mobile number.",
   phoneCountrySearchPlaceholder: "Search country",
   ageLabel: "Age",
   agePlaceholder: "Enter your age",
@@ -91,6 +102,8 @@ const DEFAULT_PROFILE_PAGE_COPY = {
   accountStatusLabel: "Account Status",
   accountStatusValue: "Active",
   badgeAddedText: "Added",
+  badgeEmailAddedText: "Added",
+  badgePhoneAddedText: "Added",
   badgeAddEmailText: "Add email",
   badgeAddPhoneText: "Add phone",
 
@@ -99,6 +112,15 @@ const DEFAULT_PROFILE_PAGE_COPY = {
   createPasswordDescription: "Create a password so this account can also sign in with email and password.",
   changePasswordButtonText: "Change Password",
   createPasswordButtonText: "Create Password",
+  currentPasswordFieldLabel: "Current Password",
+  createPasswordFieldLabel: "Create Password",
+  newPasswordFieldLabel: "New Password",
+  reenterPasswordFieldLabel: "Re-enter Password",
+  confirmNewPasswordFieldLabel: "Confirm New Password",
+  passwordRulesHelperText: "Min 8 chars, 1 uppercase, 1 lowercase, 1 digit, 1 special char",
+  securityCancelButtonText: "Cancel",
+  createPasswordSubmitText: "Create Password",
+  updatePasswordSubmitText: "Update Password",
 
   // Account Deletion Section
   deletionTitle: "Account Deletion",
@@ -192,7 +214,12 @@ const ProfilePage = () => {
   const countryCodeDropdownRef = useRef(null);
   const genderDropdownRef = useRef(null);
   const phoneInputRef = useRef(null);
-  const [profileCopy, setProfileCopy] = useState(DEFAULT_PROFILE_PAGE_COPY);
+  const [profileCopy, setProfileCopy] = useState(() =>
+    readConfigCache("profile-copy", DEFAULT_PROFILE_PAGE_COPY)
+  );
+  const [profileCopyReady, setProfileCopyReady] = useState(() =>
+    hasConfigCache("profile-copy")
+  );
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
 
@@ -204,24 +231,42 @@ const ProfilePage = () => {
 
   useEffect(() => {
     let alive = true;
+    const unsubscribe = subscribeConfigCache("profile-copy", (nextCopy) => {
+      if (alive && nextCopy) {
+        setProfileCopy({ ...DEFAULT_PROFILE_PAGE_COPY, ...nextCopy });
+        setProfileCopyReady(true);
+      }
+    });
+
     const fetchProfileCopy = async () => {
       try {
-        const { data } = await api.get("/config/profile-copy");
-        if (alive && data?.success && data?.copy) {
-          setProfileCopy((prev) => ({ ...prev, ...data.copy }));
-        }
-      } catch {
-        try {
-          const { data } = await api.get("/config/destination-content");
-          if (alive && data?.config?.userProfilePageCopy) {
-            setProfileCopy((prev) => ({ ...prev, ...data.config.userProfilePageCopy }));
+        const copy = await fetchAndCacheConfig(
+          "profile-copy",
+          "/config/profile-copy",
+          (d) => (d?.success && d?.copy ? d.copy : null),
+          true
+        );
+        if (alive && copy) {
+          setProfileCopy({ ...DEFAULT_PROFILE_PAGE_COPY, ...copy });
+        } else if (alive) {
+          const destCfg = await fetchAndCacheConfig(
+            "destination-content",
+            "/config/destination-content",
+            (d) => (d?.success && d?.config ? d.config : null),
+            true
+          );
+          if (alive && destCfg?.userProfilePageCopy) {
+            setProfileCopy({ ...DEFAULT_PROFILE_PAGE_COPY, ...destCfg.userProfilePageCopy });
           }
-        } catch {}
+        }
+      } finally {
+        if (alive) setProfileCopyReady(true);
       }
     };
     fetchProfileCopy();
     return () => {
       alive = false;
+      unsubscribe();
     };
   }, []);
   const [isEditing, setIsEditing] = useState(false);
@@ -676,6 +721,14 @@ const ProfilePage = () => {
 
   if (!user) return null;
 
+  if (!profileCopyReady) {
+    return (
+      <div className="compact-application min-h-screen bg-[var(--dp-bg,#EEDFC7)] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-[var(--dp-accent,#607938)]" />
+      </div>
+    );
+  }
+
   const displayPhoneDigits = String(user.phone || formData.phone || "").replace(/\D/g, "");
   const displayPhoneCountryCode = formData.phoneCountryCode || DEFAULT_PHONE_COUNTRY_CODE;
   const displayPhone =
@@ -770,7 +823,7 @@ const ProfilePage = () => {
                 }`}
               >
                 <User size={17} className="shrink-0" />
-                <span className="truncate">Profile & Overview</span>
+                <span className="truncate">{profileCopy.profileOverviewTabText || "Profile & Overview"}</span>
               </button>
               <button
                 type="button"
@@ -782,7 +835,7 @@ const ProfilePage = () => {
                 }`}
               >
                 <Shield size={17} className="shrink-0" />
-                <span className="truncate">Security & Privacy</span>
+                <span className="truncate">{profileCopy.securityPrivacyTabText || "Security & Privacy"}</span>
               </button>
             </div>
           </aside>
@@ -1129,11 +1182,11 @@ const ProfilePage = () => {
                 <SectionShell icon={BadgeCheck} title={profileCopy.accountOverviewTitle || "Account Overview"}>
                   <div className="divide-y divide-[#2D2B22]/10">
                     <OverviewRow icon={CalendarDays} label={profileCopy.memberSinceLabel || "Member Since"} value={memberSince} valueTone="zinc" />
-                    <OverviewRow icon={Mail} label={profileCopy.accountEmailLabel || "Email Address"} value={user.email ? (profileCopy.badgeAddedText || "Added") : (profileCopy.badgeAddEmailText || "Add email")} valueTone={user.email ? "green" : "amber"} />
+                    <OverviewRow icon={Mail} label={profileCopy.accountEmailLabel || "Email Address"} value={user.email ? (profileCopy.badgeEmailAddedText || profileCopy.badgeAddedText || "Added") : (profileCopy.badgeAddEmailText || "Add email")} valueTone={user.email ? "green" : "amber"} />
                     <OverviewRow
                       icon={Phone}
                       label={profileCopy.accountPhoneLabel || "Phone Number"}
-                      value={displayPhoneDigits ? (profileCopy.badgeAddedText || "Added") : (profileCopy.badgeAddPhoneText || "Add phone")}
+                      value={displayPhoneDigits ? (profileCopy.badgePhoneAddedText || profileCopy.badgeAddedText || "Added") : (profileCopy.badgeAddPhoneText || "Add phone")}
                       valueTone={displayPhoneDigits ? "green" : "amber"}
                       onValueClick={
                         !displayPhoneDigits
@@ -1182,7 +1235,7 @@ const ProfilePage = () => {
                         >
                           {!isCreatingPassword && (
                             <Input
-                              label="Current Password"
+                              label={profileCopy.currentPasswordFieldLabel || "Current Password"}
                               type="password"
                               name="currentPassword"
                               value={passwordForm.currentPassword}
@@ -1194,19 +1247,27 @@ const ProfilePage = () => {
                           )}
 
                           <Input
-                            label={isCreatingPassword ? "Create Password" : "New Password"}
+                            label={
+                              isCreatingPassword
+                                ? (profileCopy.createPasswordFieldLabel || "Create Password")
+                                : (profileCopy.newPasswordFieldLabel || "New Password")
+                            }
                             type="password"
                             name="newPassword"
                             value={passwordForm.newPassword}
                             onChange={(e) => setPasswordForm((prev) => ({ ...prev, newPassword: e.target.value }))}
                             placeholder="........"
-                            helper="Min 8 chars, 1 uppercase, 1 lowercase, 1 digit, 1 special char"
+                            helper={profileCopy.passwordRulesHelperText || "Min 8 chars, 1 uppercase, 1 lowercase, 1 digit, 1 special char"}
                             error={passwordErrors.newPassword}
                             className="rounded-xl border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_12%,transparent)] bg-transparent px-4 py-3.5 text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-inner-drop-shadow)]"
                           />
 
                           <Input
-                            label={isCreatingPassword ? "Re-enter Password" : "Confirm New Password"}
+                            label={
+                              isCreatingPassword
+                                ? (profileCopy.reenterPasswordFieldLabel || "Re-enter Password")
+                                : (profileCopy.confirmNewPasswordFieldLabel || "Confirm New Password")
+                            }
                             type="password"
                             name="confirmPassword"
                             value={passwordForm.confirmPassword}
@@ -1227,7 +1288,7 @@ const ProfilePage = () => {
                               }}
                               className="rounded-xl border border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_12%,transparent)] bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] active:![box-shadow:var(--master-inner-drop-shadow)]"
                             >
-                              Cancel
+                              {profileCopy.securityCancelButtonText || "Cancel"}
                             </Button>
                             <Button
                               variant="primary"
@@ -1237,7 +1298,9 @@ const ProfilePage = () => {
                               loading={isChangingPassword}
                               className="rounded-xl bg-[var(--dp-accent,#607938)] text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] hover:brightness-95 active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)]"
                             >
-                              {isCreatingPassword ? "Create Password" : "Update Password"}
+                              {isCreatingPassword
+                                ? (profileCopy.createPasswordSubmitText || "Create Password")
+                                : (profileCopy.updatePasswordSubmitText || "Update Password")}
                             </Button>
                           </div>
                         </motion.div>

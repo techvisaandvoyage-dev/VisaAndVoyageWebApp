@@ -14,11 +14,14 @@ import {
   RefreshCw,
   Trash2,
   UploadCloud,
+  X,
+  Image as ImageIcon,
 } from "lucide-react";
 import Card from "../ui/Card";
 import Button from "../ui/Button";
 import Input, { Select, Textarea } from "../ui/Input";
 import Modal from "../ui/Modal";
+import ThemeSelect from "../ui/ThemeSelect";
 import RichTextEditor from "../cms/RichTextEditor";
 import { api, SERVER_URL } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
@@ -220,7 +223,9 @@ const BlogAdminPanel = () => {
   const [editingId, setEditingId] = useState(null);
   /** When editing, slug is used for “View on site” from preview. */
   const [editingSlug, setEditingSlug] = useState(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [uploadingImageKey, setUploadingImageKey] = useState(null);
 
   /** Server-side pagination + status filter for the blog list */
   const [page, setPage] = useState(1);
@@ -342,6 +347,7 @@ const BlogAdminPanel = () => {
       seoDescription: post.seoDescription || "",
       mainContent,
     });
+    setEditorOpen(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -413,15 +419,14 @@ const BlogAdminPanel = () => {
         if (data.success) {
           showToast("Blog updated.", "success");
           await Promise.all([loadPosts(), loadCategories()]);
+          setEditorOpen(false);
         } else showToast(data.message || "Update failed.", "error");
       } else {
         const { data } = await api.post("/blog", body);
         if (data.success) {
           showToast("Blog created.", "success");
-          if (data.data?._id) {
-            setEditingId(String(data.data._id));
-            setEditingSlug(data.data.slug || null);
-          }
+          resetForm();
+          setEditorOpen(false);
           await Promise.all([loadPosts(), loadCategories()]);
         } else showToast(data.message || "Create failed.", "error");
       }
@@ -469,7 +474,7 @@ const BlogAdminPanel = () => {
   }
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-text-primary flex items-center gap-2">
@@ -477,27 +482,67 @@ const BlogAdminPanel = () => {
             Visa blog
           </h2>
           <p className="text-sm text-text-muted mt-1 max-w-xl">
-            Create and manage posts shown on the visa blog. Categories power the public navbar — add at least one
-            category before publishing (use the quick form below if the list is empty).
+            {editorOpen
+              ? "Write or update your blog post, attach images, and set SEO metadata."
+              : "Browse all published and draft blog posts, or click Create Blog to write a new article."}
           </p>
         </div>
-        <Button variant="secondary" size="sm" leftIcon={<RefreshCw size={16} />} onClick={refresh} id="blog-refresh">
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {editorOpen ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              leftIcon={<ChevronLeft size={16} />}
+              onClick={() => {
+                resetForm();
+                setEditorOpen(false);
+              }}
+              id="blog-back-to-list"
+            >
+              Back to Blogs
+            </Button>
+          ) : (
+            <>
+              <Button variant="secondary" size="sm" leftIcon={<RefreshCw size={16} />} onClick={refresh} id="blog-refresh">
+                Refresh
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus size={16} />}
+                onClick={() => {
+                  resetForm();
+                  setEditorOpen(true);
+                }}
+                id="blog-open-create"
+              >
+                Create Blog
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
-
-
+      {editorOpen && (
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <h3 className="font-semibold text-text-primary">
             {editingId ? "Edit blog post" : "Create blog post"}
           </h3>
-          {editingId ? (
-            <Button type="button" variant="ghost" size="sm" onClick={resetForm} id="blog-cancel-edit">
-              Cancel edit
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              resetForm();
+              setEditorOpen(false);
+            }}
+            id="blog-cancel-edit"
+          >
+            Cancel
+          </Button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -590,72 +635,186 @@ const BlogAdminPanel = () => {
           />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="flex items-end gap-2">
-              <div className="flex-1">
-                <Input
-                  label="Thumbnail URL"
-                  value={form.thumbnail}
-                  onChange={(e) => setField("thumbnail", e.target.value)}
-                  placeholder="https://… or /uploads/…"
-                  id="blog-thumb"
+            {/* Thumbnail Image Upload & Live Preview */}
+            <div className="rounded-2xl border border-border bg-surface-2 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-text-primary flex items-center gap-1.5">
+                  <ImageIcon size={15} className="text-cyan" />
+                  Card Thumbnail
+                </span>
+                {String(form.thumbnail || "").trim() ? (
+                  <button
+                    type="button"
+                    onClick={() => setField("thumbnail", "")}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-red-500 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <X size={12} /> Remove
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-text-muted">4:3 card image</span>
+                )}
+              </div>
+
+              <div
+                onClick={() => document.getElementById("blog-thumb-upload").click()}
+                className="relative h-40 w-full rounded-xl border border-dashed border-border bg-background overflow-hidden flex items-center justify-center cursor-pointer group hover:border-cyan transition-colors"
+              >
+                {uploadingImageKey === "thumbnail" ? (
+                  <div className="flex flex-col items-center gap-2 text-xs text-text-muted">
+                    <Loader2 className="w-6 h-6 animate-spin text-cyan" />
+                    <span>Uploading thumbnail…</span>
+                  </div>
+                ) : String(form.thumbnail || "").trim() ? (
+                  <>
+                    <img
+                      src={resolveAssetUrl(form.thumbnail)}
+                      alt="Thumbnail preview"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#0b1220] text-xs font-bold shadow" data-tone-preserve="true">
+                        <UploadCloud size={14} /> Replace Image
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center text-center px-4">
+                    <div className="w-10 h-10 rounded-xl bg-surface-3 text-cyan grid place-items-center mb-2">
+                      <UploadCloud size={18} />
+                    </div>
+                    <span className="text-xs font-bold text-text-primary">Click to upload thumbnail</span>
+                    <span className="text-[11px] text-text-muted mt-0.5">or paste an image URL below</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="flex-1">
+                  <Input
+                    value={form.thumbnail}
+                    onChange={(e) => setField("thumbnail", e.target.value)}
+                    placeholder="https://… or /uploads/…"
+                    id="blog-thumb"
+                    aria-label="Thumbnail URL"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-[42px] px-3 flex-shrink-0"
+                  onClick={() => document.getElementById("blog-thumb-upload").click()}
+                  title="Upload Thumbnail"
+                >
+                  <UploadCloud size={16} />
+                </Button>
+                <input
+                  type="file"
+                  id="blog-thumb-upload"
+                  className="hidden"
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setUploadingImageKey("thumbnail");
+                    const u = await handleBlogImageUpload(file);
+                    setUploadingImageKey(null);
+                    if (u) setField("thumbnail", u);
+                    e.target.value = "";
+                  }}
                 />
               </div>
-              <Button
-                type="button"
-                variant="secondary"
-                className="mb-[2px] h-[46px] px-3 flex-shrink-0"
-                onClick={() => document.getElementById('blog-thumb-upload').click()}
-                title="Upload Local Image"
-              >
-                <UploadCloud size={18} />
-              </Button>
-              <input
-                type="file"
-                id="blog-thumb-upload"
-                className="hidden"
-                accept="image/*"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const u = await handleBlogImageUpload(file);
-                  if (u) setField("thumbnail", u);
-                  e.target.value = "";
-                }}
-              />
             </div>
-            
-            <div className="flex items-end gap-2">
-              <div className="flex-1">
-                <Input
-                  label="Banner image URL"
-                  value={form.bannerImage}
-                  onChange={(e) => setField("bannerImage", e.target.value)}
-                  placeholder="https://…"
-                  id="blog-banner"
+
+            {/* Banner Image Upload & Live Preview */}
+            <div className="rounded-2xl border border-border bg-surface-2 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-text-primary flex items-center gap-1.5">
+                  <ImageIcon size={15} className="text-cyan" />
+                  Article Banner Image
+                </span>
+                {String(form.bannerImage || "").trim() ? (
+                  <button
+                    type="button"
+                    onClick={() => setField("bannerImage", "")}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-red-500 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <X size={12} /> Remove
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-text-muted">Wide header hero</span>
+                )}
+              </div>
+
+              <div
+                onClick={() => document.getElementById("blog-banner-upload").click()}
+                className="relative h-40 w-full rounded-xl border border-dashed border-border bg-background overflow-hidden flex items-center justify-center cursor-pointer group hover:border-cyan transition-colors"
+              >
+                {uploadingImageKey === "bannerImage" ? (
+                  <div className="flex flex-col items-center gap-2 text-xs text-text-muted">
+                    <Loader2 className="w-6 h-6 animate-spin text-cyan" />
+                    <span>Uploading banner…</span>
+                  </div>
+                ) : String(form.bannerImage || "").trim() ? (
+                  <>
+                    <img
+                      src={resolveAssetUrl(form.bannerImage)}
+                      alt="Banner preview"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#0b1220] text-xs font-bold shadow" data-tone-preserve="true">
+                        <UploadCloud size={14} /> Replace Banner
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center text-center px-4">
+                    <div className="w-10 h-10 rounded-xl bg-surface-3 text-cyan grid place-items-center mb-2">
+                      <UploadCloud size={18} />
+                    </div>
+                    <span className="text-xs font-bold text-text-primary">Click to upload banner</span>
+                    <span className="text-[11px] text-text-muted mt-0.5">or paste a banner URL below</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="flex-1">
+                  <Input
+                    value={form.bannerImage}
+                    onChange={(e) => setField("bannerImage", e.target.value)}
+                    placeholder="https://… or /uploads/…"
+                    id="blog-banner"
+                    aria-label="Banner image URL"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-[42px] px-3 flex-shrink-0"
+                  onClick={() => document.getElementById("blog-banner-upload").click()}
+                  title="Upload Banner"
+                >
+                  <UploadCloud size={16} />
+                </Button>
+                <input
+                  type="file"
+                  id="blog-banner-upload"
+                  className="hidden"
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setUploadingImageKey("bannerImage");
+                    const u = await handleBlogImageUpload(file);
+                    setUploadingImageKey(null);
+                    if (u) setField("bannerImage", u);
+                    e.target.value = "";
+                  }}
                 />
               </div>
-              <Button
-                type="button"
-                variant="secondary"
-                className="mb-[2px] h-[46px] px-3 flex-shrink-0"
-                onClick={() => document.getElementById('blog-banner-upload').click()}
-                title="Upload Local Image"
-              >
-                <UploadCloud size={18} />
-              </Button>
-              <input
-                type="file"
-                id="blog-banner-upload"
-                className="hidden"
-                accept="image/*"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const u = await handleBlogImageUpload(file);
-                  if (u) setField("bannerImage", u);
-                  e.target.value = "";
-                }}
-              />
             </div>
           </div>
 
@@ -667,16 +826,21 @@ const BlogAdminPanel = () => {
               placeholder="schengen, student, news"
               id="blog-tags"
             />
-            <Select
-              label="Publish status"
-              value={form.status}
-              onChange={(e) => setField("status", e.target.value)}
-              options={[
-                { value: "draft", label: "Draft" },
-                { value: "published", label: "Published" },
-              ]}
-              id="blog-status"
-            />
+            <div className="flex flex-col gap-1.5 w-full">
+              <label htmlFor="blog-status" className="text-sm font-medium text-text-secondary">
+                Publish status
+              </label>
+              <ThemeSelect
+                id="blog-status"
+                value={form.status}
+                onChange={(val) => setField("status", val)}
+                className="w-full [&>button]:w-full [&>button]:justify-between [&>button]:py-2.5"
+                options={[
+                  { value: "draft", label: "Draft" },
+                  { value: "published", label: "Published" },
+                ]}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -729,14 +893,15 @@ const BlogAdminPanel = () => {
 
 
       </Card>
+      )}
 
+      {!editorOpen && (
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div>
-            <h3 className="font-semibold text-text-primary">All blog cards</h3>
+            <h3 className="font-semibold text-text-primary">All blog posts</h3>
             <p className="text-xs text-text-muted mt-1">
-              {pagination.total ? `${pagination.total} posts` : "Posts will appear here"} — same
-              layout users see on the public site.
+              {pagination.total ? `${pagination.total} posts` : "Posts will appear here"} — click any card&apos;s edit icon to open the editor.
             </p>
           </div>
           <div className="flex items-center gap-2 bg-surface-2 p-1 rounded-xl">
@@ -750,9 +915,9 @@ const BlogAdminPanel = () => {
                   setPage(1);
                   loadPosts(1, f.id);
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   statusFilter === f.id
-                    ? "bg-cyan text-background"
+                    ? "bg-cyan text-white"
                     : "text-text-secondary hover:text-text-primary"
                 }`}
               >
@@ -763,8 +928,20 @@ const BlogAdminPanel = () => {
         </div>
 
         {posts.length === 0 ? (
-          <div className="py-16 text-center text-text-muted">
-            No posts in this view. Create one above or change the filter.
+          <div className="py-16 text-center text-text-muted space-y-3">
+            <p>No posts in this view yet.</p>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              leftIcon={<Plus size={15} />}
+              onClick={() => {
+                resetForm();
+                setEditorOpen(true);
+              }}
+            >
+              Create your first blog
+            </Button>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -811,7 +988,7 @@ const BlogAdminPanel = () => {
                   }}
                   className={`w-8 h-8 rounded-lg text-xs font-semibold transition-colors ${
                     n === page
-                      ? "bg-cyan text-background"
+                      ? "bg-cyan text-white"
                       : "text-text-secondary hover:text-text-primary hover:bg-surface-2"
                   }`}
                 >
@@ -836,6 +1013,7 @@ const BlogAdminPanel = () => {
           </div>
         ) : null}
       </Card>
+      )}
 
       <Modal
         isOpen={previewOpen}
@@ -867,14 +1045,17 @@ const BlogAdminPanel = () => {
         }
       >
         <div
-          className="prose-blog max-w-none text-text-secondary text-base leading-relaxed
+          className="prose-blog flow-root max-w-none text-text-secondary text-base leading-relaxed
             [&_a]:text-cyan [&_a]:underline
             [&_blockquote]:border-l-4 [&_blockquote]:border-cyan/40 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:my-4
-            [&_h2]:mt-6 [&_h2]:text-2xl [&_h2]:font-semibold [&_h3]:mt-5 [&_h3]:text-xl [&_h3]:font-semibold
-            [&_li]:ml-5 [&_p]:mb-3
+            [&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:text-3xl [&_h1]:font-bold [&_h1]:text-text-primary
+            [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-text-primary
+            [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-text-primary
+            [&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:text-lg [&_h4]:font-semibold [&_h4]:text-text-primary
+            [&_li]:ml-5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-1.5 [&_p]:min-h-[1.2em] [&_p]:leading-[1.55]
             [&_table]:w-full [&_table]:border-collapse [&_table]:my-4
             [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-3 [&_td]:py-2 [&_th]:bg-surface-2 [&_th]:text-left
-            [&_img]:max-w-full [&_img]:rounded-xl"
+            [&_img]:max-w-full"
           dangerouslySetInnerHTML={{ __html: String(form.mainContent || "") }}
         />
       </Modal>

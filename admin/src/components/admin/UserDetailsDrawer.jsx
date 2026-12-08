@@ -358,7 +358,12 @@ const UserDetailsDrawer = ({
                               ],
                               ["Status", latestVisitor.status || "Active"],
                               ["Sessions", latestVisitor.sessionCount || 1],
-                              ["Browsed Country", latestVisitor.country || "Unknown"],
+                              [
+                                "Browsed Country",
+                                latestVisitor.country && latestVisitor.country !== "Unknown"
+                                  ? latestVisitor.country
+                                  : "Home",
+                              ],
                               ["Current Page", latestVisitor.currentPage || "/"],
                               ["First Visit", formatTimestamp(latestVisitor.firstVisitAt)],
                               ["Last Active", formatTimestamp(latestVisitor.lastActiveAt)],

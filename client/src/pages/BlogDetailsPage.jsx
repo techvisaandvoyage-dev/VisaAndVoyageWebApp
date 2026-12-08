@@ -155,14 +155,17 @@ const SectionRenderer = ({ section }) => {
       if (html) {
         return (
           <div
-            className="blog-post-html text-base text-text-secondary leading-relaxed mb-5
+            className="blog-post-html flow-root text-base text-text-secondary leading-relaxed mb-5
               [&_a]:text-cyan [&_a]:underline
               [&_blockquote]:border-l-4 [&_blockquote]:border-cyan/40 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:my-4
-              [&_h2]:mt-6 [&_h2]:text-2xl [&_h2]:font-semibold [&_h3]:mt-5 [&_h3]:text-xl [&_h3]:font-semibold
-              [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:ml-5 [&_p]:mb-1 [&_p]:leading-[1.4]
+              [&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:text-3xl [&_h1]:font-bold [&_h1]:text-text-primary
+              [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-text-primary
+              [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-text-primary
+              [&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:text-lg [&_h4]:font-semibold [&_h4]:text-text-primary
+              [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:ml-5 [&_p]:mb-1.5 [&_p]:min-h-[1.2em] [&_p]:leading-[1.55]
               [&_table]:w-full [&_table]:border-collapse [&_table]:my-4
               [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-3 [&_td]:py-2 [&_th]:bg-surface-2 [&_th]:text-left
-              [&_img]:max-w-full [&_img]:rounded-xl"
+              [&_img]:max-w-full"
             dangerouslySetInnerHTML={{ __html: stripUnsafeBlogHtml(html) }}
           />
         );
@@ -721,6 +724,7 @@ const BlogDetailsPage = () => {
   }
 
   const bannerSrc = resolveAssetUrl(post.bannerImage || post.thumbnail) || FALLBACK_BANNER;
+  const featuredSrc = resolveAssetUrl(post.thumbnail || post.bannerImage) || FALLBACK_BANNER;
   const dateBadge = formatDayBadge(post.publishedAt || post.createdAt);
 
   return (
@@ -729,9 +733,10 @@ const BlogDetailsPage = () => {
 
       {/* ── Hero banner ─────────────────────────────────────── */}
       <section className="relative">
-        <div className="absolute inset-0">
+        <div className="absolute inset-0 overflow-hidden">
           <img src={bannerSrc} alt="" className="w-full h-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-br from-cyan/85 via-cyan-dim/80 to-black/70" />
+          <div className="absolute inset-0 bg-[#141510]/30" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#141510]/95 via-[#1b1c15]/75 to-[#141510]/35" />
         </div>
 
         <div className="relative max-w-5xl mx-auto px-4 sm:px-6 pt-24 sm:pt-28 pb-24 sm:pb-32 text-white">
@@ -912,10 +917,10 @@ const BlogDetailsPage = () => {
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 lg:pt-12 pb-16 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8 lg:gap-12">
           <article className="bg-surface rounded-3xl shadow-card border border-border-light overflow-hidden">
-            {/* Featured image inside article body — gives the page magazine feel */}
+            {/* Featured image inside article body — uses card thumbnail when set so both images render distinctly */}
             <div className="relative">
               <img
-                src={bannerSrc}
+                src={featuredSrc}
                 alt={post.title}
                 className="w-full aspect-[16/9] object-cover"
                 loading="eager"

@@ -3,6 +3,7 @@ import { Search, Filter, Loader2, AlertCircle } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import { api } from "../../store/authStore";
 import Card from "../ui/Card";
+import ThemeSelect from "../ui/ThemeSelect";
 import { useNavigate } from "react-router-dom";
 import ApplicationDetailsDrawer from "./ApplicationDetailsDrawer";
 
@@ -53,22 +54,21 @@ const ApplicationsTable = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2 bg-surface-2 border border-border rounded-xl px-3 py-2">
-          <Filter size={14} className="text-text-muted" />
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="bg-transparent text-sm text-text-secondary focus:outline-none cursor-pointer"
-          >
-            <option value="all">All Status</option>
-            <option value="pending">Pending</option>
-            <option value="submitted">Submitted</option>
-            <option value="review">Under Review</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        </div>
+        <ThemeSelect
+          value={status || "all"}
+          onChange={setStatus}
+          icon={Filter}
+          menuAlign="right"
+          options={[
+            { value: "all", label: "All Status" },
+            { value: "pending", label: "Pending" },
+            { value: "submitted", label: "Submitted" },
+            { value: "review", label: "Under Review" },
+            { value: "approved", label: "Approved" },
+            { value: "rejected", label: "Rejected" },
+            { value: "cancelled", label: "Cancelled" },
+          ]}
+        />
       </div>
 
       <div className="overflow-x-auto">

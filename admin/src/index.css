@@ -187,12 +187,15 @@ html[data-admin-surface="tinted"] main {
 
 html[data-admin-surface="tinted"] .bg-background,
 html[data-admin-surface="tinted"] .bg-surface,
-html[data-admin-surface="tinted"] .bg-white:not(.w-4):not(.w-3):not([data-tone-preserve]),
+html[data-admin-surface="tinted"] [class*="bg-background/"],
+html[data-admin-surface="tinted"] [class*="bg-surface/"],
+html[data-admin-surface="tinted"] .bg-white:not(.rounded-full):not(.w-4):not(.w-3):not(.w-5):not([data-tone-preserve]),
 html[data-admin-surface="tinted"] .bg-\[\#ffffff\]:not([data-tone-preserve]) {
   background-color: var(--vv-page) !important;
 }
 
 html[data-admin-surface="tinted"] .bg-surface-2,
+html[data-admin-surface="tinted"] [class*="bg-surface-2/"],
 html[data-admin-surface="tinted"] .bg-\[\#f8fafc\],
 html[data-admin-surface="tinted"] .bg-\[\#f1f5f9\],
 html[data-admin-surface="tinted"] .bg-\[\#f9fafb\],
@@ -205,6 +208,7 @@ html[data-admin-surface="tinted"] .bg-gray-100 {
 }
 
 html[data-admin-surface="tinted"] .bg-surface-3,
+html[data-admin-surface="tinted"] [class*="bg-surface-3/"],
 html[data-admin-surface="tinted"] .bg-\[\#eff4ff\],
 html[data-admin-surface="tinted"] .bg-\[\#eff4ff\]\/70,
 html[data-admin-surface="tinted"] .bg-\[\#eff4ff\]\/50 {
@@ -213,9 +217,19 @@ html[data-admin-surface="tinted"] .bg-\[\#eff4ff\]\/50 {
 
 html[data-admin-surface="tinted"] .border-border,
 html[data-admin-surface="tinted"] .border-border-light,
+html[data-admin-surface="tinted"] [class*="border-border/"],
 html[data-admin-surface="tinted"] .border-\[\#e9edf3\],
+html[data-admin-surface="tinted"] .border-\[\#f1f5f9\],
 html[data-admin-surface="tinted"] .border-slate-200,
-html[data-admin-surface="tinted"] .border-gray-200 {
+html[data-admin-surface="tinted"] .border-gray-200,
+html[data-admin-surface="tinted"] .border-slate-100,
+html[data-admin-surface="tinted"] .border-gray-100,
+html[data-admin-surface="tinted"] .divide-\[\#e9edf3\] > :not([hidden]) ~ :not([hidden]),
+html[data-admin-surface="tinted"] .divide-border > :not([hidden]) ~ :not([hidden]),
+html[data-admin-surface="tinted"] .divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+html[data-admin-surface="tinted"] .divide-gray-200 > :not([hidden]) ~ :not([hidden]),
+html[data-admin-surface="tinted"] .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+html[data-admin-surface="tinted"] .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
   border-color: var(--vv-line) !important;
 }
 
@@ -226,8 +240,20 @@ html[data-admin-surface="tinted"] .border-\[\#cfe0ff\] {
 html[data-admin-surface="tinted"] .hover\:bg-\[\#f8fafc\]:hover,
 html[data-admin-surface="tinted"] .hover\:bg-gray-50:hover,
 html[data-admin-surface="tinted"] .hover\:bg-slate-50:hover,
-html[data-admin-surface="tinted"] .hover\:bg-\[\#eff4ff\]\/50:hover {
+html[data-admin-surface="tinted"] .hover\:bg-\[\#eff4ff\]\/50:hover,
+html[data-admin-surface="tinted"] .hover\:bg-surface-2:hover,
+html[data-admin-surface="tinted"] [class*="hover:bg-surface-2/"]:hover {
   background-color: var(--vv-bg) !important;
+}
+
+html[data-admin-surface="tinted"] .hover\:bg-surface:hover,
+html[data-admin-surface="tinted"] [class*="hover:bg-surface/"]:hover {
+  background-color: var(--vv-page) !important;
+}
+
+html[data-admin-surface="tinted"] .hover\:bg-surface-3:hover,
+html[data-admin-surface="tinted"] [class*="hover:bg-surface-3/"]:hover {
+  background-color: var(--vv-soft) !important;
 }
 
 /* Google Material Dark polish when dark mode is active */
@@ -257,8 +283,22 @@ html[data-admin-dark="true"] .text-gray-500 {
 }
 
 html[data-admin-dark="true"] .text-\[\#2563eb\],
-html[data-admin-dark="true"] .text-\[\#1d4ed8\] {
+html[data-admin-dark="true"] .text-\[\#1d4ed8\],
+html[data-admin-dark="true"] .text-cyan {
   color: #8ab4f8 !important;
+}
+
+html[data-admin-dark="true"] .bg-cyan {
+  background-color: #1a73e8 !important;
+  color: #ffffff !important;
+}
+
+html[data-admin-dark="true"] [class*="bg-cyan/"] {
+  background-color: rgba(138, 180, 248, 0.14) !important;
+}
+
+html[data-admin-dark="true"] [class*="border-cyan/"] {
+  border-color: rgba(138, 180, 248, 0.30) !important;
 }
 
 html[data-admin-dark="true"] .from-\[\#eff6ff\],
@@ -311,6 +351,17 @@ html[data-admin-dark="true"] textarea {
   background-color: var(--vv-bg) !important;
   border-color: var(--vv-line) !important;
   color: var(--vv-ink) !important;
+}
+
+/* Soften any remaining subtle hairlines & borders in dark mode */
+html[data-admin-dark="true"] table,
+html[data-admin-dark="true"] thead,
+html[data-admin-dark="true"] tbody,
+html[data-admin-dark="true"] tr,
+html[data-admin-dark="true"] th,
+html[data-admin-dark="true"] td,
+html[data-admin-dark="true"] hr {
+  border-color: var(--vv-line) !important;
 }
 
 html[data-admin-dark="true"] ::-webkit-scrollbar-track {

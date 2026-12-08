@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { api } from "../store/authStore";
+import {
+  fetchAndCacheConfig,
+  hasConfigCache,
+  readConfigCache,
+  subscribeConfigCache,
+} from "../utils/configCache";
 
 export const DEFAULT_AUTH_CONTROLS = {
   passwordEnabled: true,
@@ -8,8 +13,6 @@ export const DEFAULT_AUTH_CONTROLS = {
   phoneOtpEnabled: true,
   emailOtpEnabled: true,
 };
-
-let cachedAuthControls = null;
 
 const normalizeAuthControls = (value = {}) => ({
   passwordEnabled: value.passwordEnabled !== false,
@@ -20,26 +23,30 @@ const normalizeAuthControls = (value = {}) => ({
 });
 
 export const useAuthControls = () => {
-  const [authControls, setAuthControls] = useState(
-    cachedAuthControls || DEFAULT_AUTH_CONTROLS
+  const [authControls, setAuthControls] = useState(() =>
+    normalizeAuthControls(readConfigCache("auth-controls", DEFAULT_AUTH_CONTROLS))
   );
-  const [loading, setLoading] = useState(!cachedAuthControls);
+  const [loading, setLoading] = useState(() => !hasConfigCache("auth-controls"));
 
   useEffect(() => {
     let active = true;
-    setLoading(!cachedAuthControls);
+    const unsubscribe = subscribeConfigCache("auth-controls", (next) => {
+      if (active && next) {
+        setAuthControls(normalizeAuthControls(next));
+        setLoading(false);
+      }
+    });
 
-    api
-      .get("/auth/otp-config")
-      .then(({ data }) => {
-        if (!active) return;
-        const next = normalizeAuthControls(data?.authControls);
-        cachedAuthControls = next;
-        setAuthControls(next);
-      })
-      .catch(() => {
-        if (!active) return;
-        setAuthControls(cachedAuthControls || DEFAULT_AUTH_CONTROLS);
+    fetchAndCacheConfig(
+      "auth-controls",
+      "/auth/otp-config",
+      (d) => (d?.authControls ? normalizeAuthControls(d.authControls) : null),
+      true
+    )
+      .then((next) => {
+        if (active && next) {
+          setAuthControls(normalizeAuthControls(next));
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -47,6 +54,7 @@ export const useAuthControls = () => {
 
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 

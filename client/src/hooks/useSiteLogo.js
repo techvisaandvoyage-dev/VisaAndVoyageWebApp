@@ -48,8 +48,10 @@ export const useSiteLogo = () => {
     };
 
     loadSiteLogo();
+    window.addEventListener("focus", loadSiteLogo);
     return () => {
       active = false;
+      window.removeEventListener("focus", loadSiteLogo);
     };
   }, []);
 

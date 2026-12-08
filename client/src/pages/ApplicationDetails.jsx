@@ -74,6 +74,97 @@ import { getFileUrl } from "../utils/fileUrl";
 import CountryFlagBadge from "../components/ui/CountryFlagBadge";
 import AtlasLoader from "../components/ui/AtlasLoader";
 import { saveTravelDraft } from "../utils/travelDraftStorage";
+import {
+  fetchAndCacheConfig,
+  hasConfigCache,
+  readConfigCache,
+  subscribeConfigCache,
+} from "../utils/configCache";
+
+const DEFAULT_APP_DETAILS_COPY = {
+  // Linked with Dashboard
+  approvedLabel: "Approved",
+  underReviewLabel: "Under Review",
+  rejectedFilterLabel: "Rejected",
+  pendingPaymentChipText: "Pending payment",
+  passportUploadedText: "Passport uploaded",
+  govFeeLabel: "Government Fee",
+  serviceFeeLabel: "Our Service Fee",
+  gstLabel: "GST",
+  totalAmountLabel: "Total Amount",
+  travelDatePassedText: "Travel date passed",
+  expiredDateSubtitle: "Update your travel date before completing payment.",
+  updateTravelDateButtonText: "Update travel date",
+  downloadVisaButtonText: "Download visa",
+  stepAppliedLabel: "Applied",
+  stepPaymentLabel: "Payment",
+  stepDocumentsLabel: "Documents",
+  stepReviewLabel: "Review",
+  stepVisaLabel: "Visa",
+
+  // Application Details specific
+  detailsBackToAppsText: "Back to applications",
+  detailsEyebrowText: "Application Details",
+  detailsPendingUploadDocText: "Pending Upload Doc",
+  detailsDestinationLabel: "Destination",
+  detailsVisaTypeLabel: "Visa Type",
+  detailsAppIdLabel: "Application ID",
+  detailsAppliedOnLabel: "Applied On",
+  detailsTravelDateLabel: "Travel Date",
+  detailsReturnDateLabel: "Return Date",
+  detailsNotSpecifiedText: "Not specified",
+  detailsPaymentStatusLabel: "Payment Status",
+  detailsPaymentCompletedText: "Completed",
+  detailsTransactionIdLabel: "Transaction ID",
+  detailsPaymentMethodLabel: "Payment Method",
+  detailsTravellersLabel: "Travellers",
+  detailsAmountPaidLabel: "Amount paid",
+  detailsAmountDueLabel: "Amount due",
+  detailsDownloadReceiptText: "Download receipt",
+  detailsOpenVisaFileText: "Open Visa File",
+  detailsTermsPrefixText: "I agree to the",
+  detailsTermsLinkText: "Terms & Conditions",
+  detailsTermsSuffixText: "and understand that the amount above covers service charges only.",
+  detailsProceedToPaymentText: "Proceed to Payment",
+  detailsVisaBannerEyebrow: "Visa Approved & Received",
+  detailsVisaBannerTitle: "Your approved visa is ready",
+  detailsPreviewButtonText: "Preview",
+  detailsProgressTitle: "Application progress",
+  detailsTravelerTitle: "Traveler Details",
+  detailsPassportsUploadedSuffix: "passports uploaded",
+  detailsAddTravelerText: "Add traveler",
+  detailsTravelerVisaApprovedText: "Visa Approved",
+  detailsTravelerSubmittedText: "Submitted",
+  detailsTravelerDocsSubmittedText: "Docs submitted",
+  detailsUploadPassportText: "Upload passport",
+  detailsRemoveButtonText: "Remove",
+  detailsReuploadButtonText: "Re-upload",
+  detailsUploadDocsPrefix: "Upload docs",
+  detailsDocsReadyPrefix: "Docs ready",
+  detailsHideDocsPrefix: "Hide docs",
+  detailsReplaceButtonText: "Replace",
+  detailsDriveTitle: "Documents & Google Drive",
+  detailsDriveSubtitlePrefix: "One shared Drive folder for all",
+  detailsDriveLinkSavedChip: "Link saved",
+  detailsDriveLinkNeededChip: "Link needed",
+  detailsDriveStep1Title: "Add these documents to your Drive folder",
+  detailsDriveStep1Subtitle: "Upload the files below for each traveler.",
+  detailsDriveTipText: "Tip: name files with the traveler's name (for example Aarav_Aadhaar.pdf) and set sharing to \"Anyone with the link can view\".",
+  detailsDriveStep2Title: "Paste your Google Drive link here",
+  detailsDriveStep2Subtitle: "Share the folder as \"Anyone with the link can view\", then paste its link in the box below.",
+  detailsSavedLabel: "Saved",
+  detailsActionNeededLabel: "Action needed",
+  detailsDriveSavedConfirmText: "Google Drive link saved",
+  detailsDriveInputPlaceholder: "https://drive.google.com/drive/folders/…",
+  detailsPasteButtonText: "Paste",
+  detailsSaveLinkButtonText: "Save link",
+  detailsUpdateLinkButtonText: "Update link",
+  detailsFurtherInfoTitle: "Further information",
+  detailsMessageLabel: "Message for our team (optional)",
+  detailsMessagePlaceholder: "Special requests, travel context, document explanations",
+  detailsSaveMessageButtonText: "Save message",
+  detailsSavedMessageTitle: "Saved message for our team",
+};
 
 const MAX_DOCUMENT_SIZE_BYTES = FINAL_UPLOAD_TARGET_BYTES;
 const FILE_SIZE_ERROR = "File must be below 8 MB before optimization.";
@@ -323,6 +414,44 @@ const ApplicationDetails = () => {
   );
   const { showToast } = useUIStore();
   const { documentCatalog, display } = useCountries();
+
+  const [dashCopy, setDashCopy] = useState(() =>
+    readConfigCache("dashboard-copy", DEFAULT_APP_DETAILS_COPY)
+  );
+  const [dashCopyReady, setDashCopyReady] = useState(() =>
+    hasConfigCache("dashboard-copy")
+  );
+
+  useEffect(() => {
+    let alive = true;
+    const unsubscribe = subscribeConfigCache("dashboard-copy", (nextCopy) => {
+      if (alive && nextCopy) {
+        setDashCopy({ ...DEFAULT_APP_DETAILS_COPY, ...nextCopy });
+        setDashCopyReady(true);
+      }
+    });
+
+    const fetchCopy = async () => {
+      try {
+        const copy = await fetchAndCacheConfig(
+          "dashboard-copy",
+          "/config/dashboard-copy",
+          (d) => (d?.success && d?.copy ? d.copy : null),
+          true
+        );
+        if (alive && copy) {
+          setDashCopy({ ...DEFAULT_APP_DETAILS_COPY, ...copy });
+        }
+      } finally {
+        if (alive) setDashCopyReady(true);
+      }
+    };
+    fetchCopy();
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
 
   const [uploadingStates, setUploadingStates] = useState({});
   const [optimizingStates, setOptimizingStates] = useState({});
@@ -1104,7 +1233,7 @@ const ApplicationDetails = () => {
     return () => window.clearTimeout(timer);
   }, [loading, booking, hashExpandedTravelerNo]);
 
-  if (loading) {
+  if (loading || !dashCopyReady) {
     return <AtlasLoader />;
   }
 
@@ -1987,9 +2116,23 @@ const ApplicationDetails = () => {
   const isDocsDone = allTravelersComplete || (uploadedPassportCount === travelerCount && (!uploadSettings.enableGDriveUpload || driveLinkSaved));
   const isApprovedOrVisaReady = booking.status === "approved" || Boolean(booking.visaFilePath) || allTravelersApproved;
   const isVisaStepComplete = Boolean(booking.visaFilePath) || allTravelersHaveVisa || allTravelersApproved;
-  const progressStepsDone = [true, isPaymentDone, isDocsDone, isApprovedOrVisaReady, isVisaStepComplete];
+  const isDocsStepDone = isDocsDone || isApprovedOrVisaReady;
+  const progressStepsDone = [true, isPaymentDone, isDocsStepDone, isApprovedOrVisaReady, isVisaStepComplete];
   const activeProgressIndex = progressStepsDone.indexOf(false);
   const effectiveBookingStatus = allTravelersApproved && booking.status !== "rejected" ? "approved" : booking.status;
+
+  const firstTravelerDoc = travellerDocsArr.find((t) => Number(t.travelerNo) === 1);
+  const anyTravelerHasOwnVisa = travellerDocsArr.some((t) => Boolean(t?.visaFilePath));
+  const topSingleVisaPath =
+    travelerCount === 1
+      ? booking.visaFilePath || firstTravelerDoc?.visaFilePath || ""
+      : booking.visaFilePath && !anyTravelerHasOwnVisa
+        ? booking.visaFilePath
+        : "";
+  const topSingleVisaName =
+    (booking.visaFilePath && booking.visaFileName) ||
+    (travelerCount === 1 ? firstTravelerDoc?.visaFileName : "") ||
+    (topSingleVisaPath ? topSingleVisaPath.split("/").pop() : "visa.pdf");
   const statusChipClass =
     effectiveBookingStatus === "approved"
       ? "c-ok"
@@ -2000,14 +2143,14 @@ const ApplicationDetails = () => {
           : "c-pay";
   const statusChipLabel =
     effectiveBookingStatus === "approved"
-      ? "Approved"
+      ? dashCopy.approvedLabel || "Approved"
       : effectiveBookingStatus === "rejected"
-        ? "Rejected"
+        ? dashCopy.rejectedFilterLabel || "Rejected"
         : detailsHeaderStatus === "pending_payment"
-          ? "Pending Payment"
+          ? dashCopy.pendingPaymentChipText || "Pending Payment"
           : detailsHeaderStatus === "under_review" || isPaymentDone
-            ? "Under Review"
-            : "Pending Upload Doc";
+            ? dashCopy.underReviewLabel || "Under Review"
+            : dashCopy.detailsPendingUploadDocText || "Pending Upload Doc";
   const requiredDriveDocs = visibleRequiredDocFields.filter((field) => field.key !== "passport");
   const optionalDriveDocs = visibleOtherDocFields;
 
@@ -2105,7 +2248,7 @@ const ApplicationDetails = () => {
       <main className="ad-main">
         <button onClick={handleBack} type="button" className="ad-back">
           <ArrowLeft size={16} />
-          Back to applications
+          {dashCopy.detailsBackToAppsText || "Back to applications"}
         </button>
 
         <div className="ad-sp">
@@ -2121,7 +2264,7 @@ const ApplicationDetails = () => {
                 />
               </div>
               <div className="min-w-0">
-                <div className="ad-gpn-eyebrow">Application Details</div>
+                <div className="ad-gpn-eyebrow">{dashCopy.detailsEyebrowText || "Application Details"}</div>
                 <h2 className="ad-gpn-title">{booking.countryName}</h2>
               </div>
             </div>
@@ -2132,47 +2275,47 @@ const ApplicationDetails = () => {
 
             <div className="ad-rows">
               <div>
-                <span>Destination</span>
+                <span>{dashCopy.detailsDestinationLabel || "Destination"}</span>
                 <b>{booking.countryName}</b>
               </div>
               <div>
-                <span>Visa Type</span>
+                <span>{dashCopy.detailsVisaTypeLabel || "Visa Type"}</span>
                 <b>{booking.visaType || "N/A"}</b>
               </div>
               <div>
-                <span>Application ID</span>
+                <span>{dashCopy.detailsAppIdLabel || "Application ID"}</span>
                 <b>{booking.applicationId || booking._id || booking.id}</b>
               </div>
               <div>
-                <span>Applied On</span>
+                <span>{dashCopy.detailsAppliedOnLabel || "Applied On"}</span>
                 <b>{formatOrdinalDate(booking.createdAt)}</b>
               </div>
               <div>
-                <span>Travel Date</span>
+                <span>{dashCopy.detailsTravelDateLabel || "Travel Date"}</span>
                 <b>{booking.travelDate ? formatOrdinalDate(booking.travelDate) : "N/A"}</b>
               </div>
               <div>
-                <span>Return Date</span>
-                <b>{booking.returnDate ? formatOrdinalDate(booking.returnDate) : "Not specified"}</b>
+                <span>{dashCopy.detailsReturnDateLabel || "Return Date"}</span>
+                <b>{booking.returnDate ? formatOrdinalDate(booking.returnDate) : (dashCopy.detailsNotSpecifiedText || "Not specified")}</b>
               </div>
               {isPaymentDone && (
                 <>
                   <div>
-                    <span>Payment Status</span>
-                    <b>Completed</b>
+                    <span>{dashCopy.detailsPaymentStatusLabel || "Payment Status"}</span>
+                    <b>{dashCopy.detailsPaymentCompletedText || "Completed"}</b>
                   </div>
                   <div>
-                    <span>Transaction ID</span>
+                    <span>{dashCopy.detailsTransactionIdLabel || "Transaction ID"}</span>
                     <b className="font-mono text-xs">{booking.transactionId || "N/A"}</b>
                   </div>
                   <div>
-                    <span>Payment Method</span>
+                    <span>{dashCopy.detailsPaymentMethodLabel || "Payment Method"}</span>
                     <b>{booking.paymentMethod || "Razorpay"}</b>
                   </div>
                 </>
               )}
               <div>
-                <span>Travellers</span>
+                <span>{dashCopy.detailsTravellersLabel || "Travellers"}</span>
                 <b>{travelerCount}</b>
               </div>
             </div>
@@ -2180,7 +2323,7 @@ const ApplicationDetails = () => {
             <div className="mt-3.5">
               <div className="group relative inline-block">
                 <div className="text-xs opacity-80">
-                  {isPaymentDone ? "Amount paid" : "Amount due"}
+                  {isPaymentDone ? (dashCopy.detailsAmountPaidLabel || "Amount paid") : (dashCopy.detailsAmountDueLabel || "Amount due")}
                 </div>
                 <div className="ad-big cursor-default">
                   {"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}
@@ -2189,7 +2332,7 @@ const ApplicationDetails = () => {
                   <div className="space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-3 opacity-80">
                       <span>
-                        Government Fee
+                        {dashCopy.govFeeLabel || "Government Fee"}
                         {travelerCount > 1 ? ` x${travelerCount}` : ""}
                       </span>
                       <span className="font-semibold">
@@ -2198,7 +2341,7 @@ const ApplicationDetails = () => {
                     </div>
                     <div className="flex items-center justify-between gap-3 opacity-80">
                       <span>
-                        Our Service Fee
+                        {dashCopy.serviceFeeLabel || "Our Service Fee"}
                         {travelerCount > 1 ? ` x${travelerCount}` : ""}
                       </span>
                       <span className="font-semibold">
@@ -2206,13 +2349,13 @@ const ApplicationDetails = () => {
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3 opacity-80">
-                      <span>GST</span>
+                      <span>{dashCopy.gstLabel || "GST"}</span>
                       <span className="font-semibold">
                         {"\u20B9"}{Number(booking.gstAmount || 0).toLocaleString("en-IN")}
                       </span>
                     </div>
                     <div className="border-t border-black/15 pt-2 flex items-center justify-between gap-3 font-bold">
-                      <span>Total Amount</span>
+                      <span>{dashCopy.totalAmountLabel || "Total Amount"}</span>
                       <span>{"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}</span>
                     </div>
                   </div>
@@ -2231,24 +2374,24 @@ const ApplicationDetails = () => {
                   ) : (
                     <Download size={16} />
                   )}
-                  {downloadingReceipt ? "Preparing receipt..." : "Download receipt"}
+                  {downloadingReceipt ? "Preparing receipt..." : (dashCopy.detailsDownloadReceiptText || "Download receipt")}
                 </button>
               )}
 
-              {booking.visaFilePath && (
+              {topSingleVisaPath && (
                 <button
                   type="button"
                   onClick={() =>
                     setDocumentPreview({
-                      url: getFileUrl(booking.visaFilePath),
-                      fileName: booking.visaFileName || "Visa File",
+                      url: getFileUrl(topSingleVisaPath),
+                      fileName: topSingleVisaName || "Visa File",
                       type: "application/pdf",
                     })
                   }
                   className="ad-btn sec wide mb-3"
                 >
                   <Download size={16} />
-                  Open Visa File
+                  {dashCopy.detailsOpenVisaFileText || "Open Visa File"}
                 </button>
               )}
 
@@ -2261,11 +2404,11 @@ const ApplicationDetails = () => {
                       onChange={(e) => setTermsAccepted(e.target.checked)}
                     />
                     <span>
-                      I agree to the{" "}
+                      {dashCopy.detailsTermsPrefixText || "I agree to the"}{" "}
                       <button type="button" onClick={handleOpenPaymentTerms}>
-                        Terms &amp; Conditions
+                        {dashCopy.detailsTermsLinkText || "Terms & Conditions"}
                       </button>{" "}
-                      and understand that the amount above covers service charges only.
+                      {dashCopy.detailsTermsSuffixText || "and understand that the amount above covers service charges only."}
                     </span>
                   </label>
                   <button
@@ -2279,7 +2422,7 @@ const ApplicationDetails = () => {
                     ) : (
                       <CreditCard size={16} />
                     )}
-                    {summarySyncing || paying ? "Processing..." : "Proceed to Payment"}
+                    {summarySyncing || paying ? "Processing..." : (dashCopy.detailsProceedToPaymentText || "Proceed to Payment")}
                   </button>
                 </div>
               )}
@@ -2288,17 +2431,17 @@ const ApplicationDetails = () => {
 
           {/* Right Main Column */}
           <div>
-            {booking.visaFilePath && (
+            {topSingleVisaPath && (
               <section className="ad-visa-banner" aria-label="Approved Visa File">
                 <div className="ad-visa-banner-left">
                   <span className="ad-visa-ic">
                     <CheckCircle size={22} />
                   </span>
                   <div className="min-w-0">
-                    <div className="ad-visa-eyebrow">Visa Approved &amp; Received</div>
-                    <div className="ad-visa-title">Your approved visa is ready</div>
+                    <div className="ad-visa-eyebrow">{dashCopy.detailsVisaBannerEyebrow || "Visa Approved & Received"}</div>
+                    <div className="ad-visa-title">{dashCopy.detailsVisaBannerTitle || "Your approved visa is ready"}</div>
                     <div className="ad-visa-file">
-                      {booking.visaFileName || booking.visaFilePath.split("/").pop()}
+                      {topSingleVisaName}
                     </div>
                   </div>
                 </div>
@@ -2308,25 +2451,48 @@ const ApplicationDetails = () => {
                     className="ad-btn sec sm"
                     onClick={() =>
                       setDocumentPreview({
-                        url: getFileUrl(booking.visaFilePath),
-                        fileName: booking.visaFileName || "Visa File",
+                        url: getFileUrl(topSingleVisaPath),
+                        fileName: topSingleVisaName || "Visa File",
                         type: "application/pdf",
                       })
                     }
                   >
                     <Eye size={14} />
-                    Preview
+                    {dashCopy.detailsPreviewButtonText || "Preview"}
                   </button>
-                  <a
-                    href={getFileUrl(booking.visaFilePath)}
-                    download={booking.visaFileName || "visa.pdf"}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
                     className="ad-btn pri sm"
+                    onClick={async () => {
+                      const fileUrl = getFileUrl(topSingleVisaPath);
+                      const dlName = topSingleVisaName || "visa.pdf";
+                      try {
+                        const res = await fetch(fileUrl);
+                        if (!res.ok) throw new Error("fetch failed");
+                        const blob = await res.blob();
+                        const blobUrl = URL.createObjectURL(blob);
+                        const link = document.createElement("a");
+                        link.href = blobUrl;
+                        link.download = dlName;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        URL.revokeObjectURL(blobUrl);
+                      } catch {
+                        const link = document.createElement("a");
+                        link.href = fileUrl;
+                        link.download = dlName;
+                        link.target = "_blank";
+                        link.rel = "noopener noreferrer";
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                      }
+                    }}
                   >
                     <Download size={14} />
-                    Download Visa
-                  </a>
+                    {dashCopy.downloadVisaButtonText || "Download visa"}
+                  </button>
                 </div>
               </section>
             )}
@@ -2339,8 +2505,8 @@ const ApplicationDetails = () => {
                     <AlertTriangle size={18} />
                   </span>
                   <div className="ad-expired-text">
-                    <strong>Travel date passed ({formatOrdinalDate(booking.travelDate)})</strong>
-                    <span>Update your travel date before completing payment.</span>
+                    <strong>{dashCopy.travelDatePassedText || "Travel date passed"} ({formatOrdinalDate(booking.travelDate)})</strong>
+                    <span>{dashCopy.expiredDateSubtitle || "Update your travel date before completing payment."}</span>
                   </div>
                 </div>
                 <button
@@ -2349,7 +2515,7 @@ const ApplicationDetails = () => {
                   onClick={() => openChangeDateModal(booking)}
                 >
                   <Calendar size={15} />
-                  Update travel date
+                  {dashCopy.updateTravelDateButtonText || "Update travel date"}
                 </button>
               </section>
             )}
@@ -2358,10 +2524,16 @@ const ApplicationDetails = () => {
             <section className="ad-card ad-sec">
               <h2 className="ad-sh">
                 <CheckCircle size={20} />
-                Application progress
+                {dashCopy.detailsProgressTitle || "Application progress"}
               </h2>
               <ol className="ad-pg" aria-label="Application progress">
-                {["Applied", "Payment", "Documents", "Review", "Visa"].map((label, idx, arr) => {
+                {[
+                  dashCopy.stepAppliedLabel || "Applied",
+                  dashCopy.stepPaymentLabel || "Payment",
+                  dashCopy.stepDocumentsLabel || "Documents",
+                  dashCopy.stepReviewLabel || "Review",
+                  dashCopy.stepVisaLabel || "Visa",
+                ].map((label, idx, arr) => {
                   const isDone = activeProgressIndex === -1 || idx < activeProgressIndex;
                   const isNow = idx === activeProgressIndex;
                   const isBarDone = activeProgressIndex === -1 || idx < activeProgressIndex;
@@ -2414,7 +2586,7 @@ const ApplicationDetails = () => {
                 <div>
                   <h2 className="ad-sh" style={{ margin: 0 }}>
                     <Users size={20} />
-                    Traveler Details
+                    {dashCopy.detailsTravelerTitle || "Traveler Details"}
                   </h2>
                   <p className="text-xs opacity-70 mt-0.5 pl-8">
                     {getFileValidationRules(uploadSettings?.allowedFileFormats).displayLabel} · max 300 KB (auto-compressed)
@@ -2422,7 +2594,7 @@ const ApplicationDetails = () => {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`ad-chip ${uploadedPassportCount === travelerCount ? "c-ok" : "c-doc"}`}>
-                    {uploadedPassportCount} of {travelerCount} passports uploaded
+                    {uploadedPassportCount} of {travelerCount} {dashCopy.detailsPassportsUploadedSuffix || "passports uploaded"}
                   </span>
                   {!isPaymentDone && canUploadDocuments && travelerCount < 20 && !addingTraveler && (
                     <button
@@ -2431,7 +2603,7 @@ const ApplicationDetails = () => {
                       onClick={() => setAddingTraveler(true)}
                     >
                       <PlusCircle size={14} />
-                      Add traveler
+                      {dashCopy.detailsAddTravelerText || "Add traveler"}
                     </button>
                   )}
                 </div>
@@ -2603,17 +2775,17 @@ const ApplicationDetails = () => {
                                 : undefined
                             }
                           >
-                            Visa Approved
+                            {dashCopy.detailsTravelerVisaApprovedText || "Visa Approved"}
                           </span>
                         ) : isTravelerRejected ? (
-                          <span className="ad-chip c-err">Rejected</span>
+                          <span className="ad-chip c-err">{dashCopy.rejectedFilterLabel || "Rejected"}</span>
                         ) : isTravelerUnderReview ? (
                           <span
                             className={`ad-chip c-rev ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
                             title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
                             onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
                           >
-                            Under Review
+                            {dashCopy.underReviewLabel || "Under Review"}
                           </span>
                         ) : isTravelerSubmitted ? (
                           <span
@@ -2621,7 +2793,7 @@ const ApplicationDetails = () => {
                             title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
                             onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
                           >
-                            Submitted
+                            {dashCopy.detailsTravelerSubmittedText || "Submitted"}
                           </span>
                         ) : (
                           <span
@@ -2635,18 +2807,18 @@ const ApplicationDetails = () => {
                           >
                             {isFileMode
                               ? allTravelerDocsUploaded
-                                ? "Docs submitted"
-                                : "Pending Upload Doc"
+                                ? (dashCopy.detailsTravelerDocsSubmittedText || "Docs submitted")
+                                : (dashCopy.detailsPendingUploadDocText || "Pending Upload Doc")
                               : travelerDocsOk
-                                ? "Docs submitted"
+                                ? (dashCopy.detailsTravelerDocsSubmittedText || "Docs submitted")
                                 : hasSuccessfulUpload
-                                  ? "Passport uploaded"
-                                  : "Pending Upload Doc"}
+                                  ? (dashCopy.passportUploadedText || "Passport uploaded")
+                                  : (dashCopy.detailsPendingUploadDocText || "Pending Upload Doc")}
                           </span>
                         )}
                         <div className="ad-trb">
                           {isTravelerApproved ? (
-                            hasTravelerVisaFile ? (
+                            hasTravelerVisaFile && travelerCount > 1 ? (
                               <button
                                 type="button"
                                 className="ad-btn pri sm"
@@ -2677,11 +2849,11 @@ const ApplicationDetails = () => {
                                 }}
                               >
                                 <Download size={14} />
-                                Download Visa
+                                {dashCopy.downloadVisaButtonText || "Download visa"}
                               </button>
-                            ) : (
-                              <span className="ad-chip c-ok">Approved</span>
-                            )
+                            ) : !hasTravelerVisaFile ? (
+                              <span className="ad-chip c-ok">{dashCopy.approvedLabel || "Approved"}</span>
+                            ) : null
                           ) : isTravelerRejected ? (
                             <span className="ad-chip c-err">Not Approved</span>
                           ) : isFileMode ? (
@@ -2695,10 +2867,10 @@ const ApplicationDetails = () => {
                               {allTravelerDocsUploaded ? <CheckCircle size={14} /> : <Upload size={14} />}
                               <span>
                                 {isAccordionOpen
-                                  ? `Hide docs (${submittedDocCount}/${totalDocCount})`
+                                  ? `${dashCopy.detailsHideDocsPrefix || "Hide docs"} (${submittedDocCount}/${totalDocCount})`
                                   : allTravelerDocsUploaded
-                                    ? `Docs ready (${submittedDocCount}/${totalDocCount})`
-                                    : `Upload docs (${submittedDocCount}/${totalDocCount})`}
+                                    ? `${dashCopy.detailsDocsReadyPrefix || "Docs ready"} (${submittedDocCount}/${totalDocCount})`
+                                    : `${dashCopy.detailsUploadDocsPrefix || "Upload docs"} (${submittedDocCount}/${totalDocCount})`}
                               </span>
                               <ChevronDown size={15} className="ad-doc-toggle-chev" />
                             </button>
@@ -2740,14 +2912,14 @@ const ApplicationDetails = () => {
                                     disabled={isPassportUploading}
                                     onClick={() => handleRemoveSavedDocument(travelerNo, "passport", passportInputKey)}
                                   >
-                                    Remove
+                                    {dashCopy.detailsRemoveButtonText || "Remove"}
                                   </button>
                                   <label
                                     htmlFor={`passport-input-${travelerNoStr}`}
                                     className="ad-btn sec sm"
                                     onClick={resetPassportUploadState}
                                   >
-                                    Re-upload
+                                    {dashCopy.detailsReuploadButtonText || "Re-upload"}
                                   </label>
                                 </>
                               ) : !hasSuccessfulUpload && canUploadDocuments ? (
@@ -2756,7 +2928,7 @@ const ApplicationDetails = () => {
                                   className="ad-btn pri sm"
                                 >
                                   <Upload size={14} />
-                                  Upload passport
+                                  {dashCopy.detailsUploadPassportText || "Upload passport"}
                                 </label>
                               ) : null}
                             </>
@@ -2920,7 +3092,7 @@ const ApplicationDetails = () => {
                                                 }}
                                               >
                                                 <Eye size={13} />
-                                                Preview
+                                                {dashCopy.detailsPreviewButtonText || "Preview"}
                                               </button>
                                             )}
                                             {canUploadDocuments && (
@@ -2938,7 +3110,7 @@ const ApplicationDetails = () => {
                                                   }}
                                                 >
                                                   <RefreshCw size={12} />
-                                                  Replace
+                                                  {dashCopy.detailsReplaceButtonText || "Replace"}
                                                 </label>
                                                 <button
                                                   type="button"
@@ -2948,7 +3120,7 @@ const ApplicationDetails = () => {
                                                   onClick={() => handleRemoveSavedDocument(travelerNo, field.key, inputKey)}
                                                 >
                                                   <Trash2 size={12} />
-                                                  Remove
+                                                  {dashCopy.detailsRemoveButtonText || "Remove"}
                                                 </button>
                                               </>
                                             )}
@@ -3020,16 +3192,16 @@ const ApplicationDetails = () => {
                     </div>
                     <div>
                       <h2 className="ad-sh" style={{ margin: 0 }}>
-                        Documents &amp; Google Drive
+                        {dashCopy.detailsDriveTitle || "Documents & Google Drive"}
                       </h2>
                       <p className="text-xs opacity-70 mt-0.5">
-                        One shared Drive folder for all {travelerCount} {travelerCount === 1 ? "traveler" : "travelers"}.
+                        {dashCopy.detailsDriveSubtitlePrefix || "One shared Drive folder for all"} {travelerCount} {travelerCount === 1 ? "traveler" : "travelers"}.
                       </p>
                     </div>
                   </div>
                   {uploadSettings.enableGDriveUpload && (
                     <span className={`ad-chip ${driveLinkSaved ? "c-ok" : "c-doc"}`}>
-                      {driveLinkSaved ? "Link saved" : "Link needed"}
+                      {driveLinkSaved ? (dashCopy.detailsDriveLinkSavedChip || "Link saved") : (dashCopy.detailsDriveLinkNeededChip || "Link needed")}
                     </span>
                   )}
                 </div>
@@ -3039,8 +3211,8 @@ const ApplicationDetails = () => {
                     <div className="ad-dstep">
                       <i className="ad-sn">1</i>
                       <div>
-                        <div>Add these documents to your Drive folder</div>
-                        <p className="ad-dsub">Upload the files below for each traveler.</p>
+                        <div>{dashCopy.detailsDriveStep1Title || "Add these documents to your Drive folder"}</div>
+                        <p className="ad-dsub">{dashCopy.detailsDriveStep1Subtitle || "Upload the files below for each traveler."}</p>
                       </div>
                     </div>
 
@@ -3166,7 +3338,8 @@ const ApplicationDetails = () => {
                     <div className="ad-tips">
                       <Info size={18} />
                       <span>
-                        Tip: name files with the traveler&apos;s name (for example <b>Aarav_Aadhaar.pdf</b>) and set sharing to &ldquo;Anyone with the link can view&rdquo;.
+                        {dashCopy.detailsDriveTipText ||
+                          "Tip: name files with the traveler's name (for example Aarav_Aadhaar.pdf) and set sharing to “Anyone with the link can view”."}
                       </span>
                     </div>
                   </>
@@ -3177,19 +3350,20 @@ const ApplicationDetails = () => {
                     <div className="ad-dpaste-h">
                       <i className="ad-sn">2</i>
                       <div className="flex-1 min-w-0">
-                        <div className="ad-dpaste-t">Paste your Google Drive link here</div>
+                        <div className="ad-dpaste-t">{dashCopy.detailsDriveStep2Title || "Paste your Google Drive link here"}</div>
                         <p className="ad-dsub">
-                          Share the folder as &ldquo;Anyone with the link can view&rdquo;, then paste its link in the box below.
+                          {dashCopy.detailsDriveStep2Subtitle ||
+                            "Share the folder as “Anyone with the link can view”, then paste its link in the box below."}
                         </p>
                       </div>
-                      <span className="ad-dpaste-b">{driveLinkSaved ? "Saved" : "Action needed"}</span>
+                      <span className="ad-dpaste-b">{driveLinkSaved ? (dashCopy.detailsSavedLabel || "Saved") : (dashCopy.detailsActionNeededLabel || "Action needed")}</span>
                     </div>
 
                     {driveLinkSaved && (
                       <div className="ad-saved">
                         <CheckCircle size={18} />
                         <div className="min-w-0">
-                          <b>Google Drive link saved</b>
+                          <b>{dashCopy.detailsDriveSavedConfirmText || "Google Drive link saved"}</b>
                           <br />
                           <span className="font-mono text-xs break-all">{savedDriveLink}</span>
                         </div>
@@ -3209,7 +3383,7 @@ const ApplicationDetails = () => {
                             if (canUploadDocuments) handleSaveSharedDriveLink();
                           }
                         }}
-                        placeholder="https://drive.google.com/drive/folders/…"
+                        placeholder={dashCopy.detailsDriveInputPlaceholder || "https://drive.google.com/drive/folders/…"}
                         disabled={!canUploadDocuments || docUploading}
                         aria-label="Google Drive link"
                       />
@@ -3229,7 +3403,7 @@ const ApplicationDetails = () => {
                         }}
                       >
                         <Clipboard size={15} />
-                        Paste
+                        {dashCopy.detailsPasteButtonText || "Paste"}
                       </button>
                       <button
                         type="button"
@@ -3240,7 +3414,7 @@ const ApplicationDetails = () => {
                         {isUploadingState("shared-gdrive") ? (
                           <Loader2 size={15} className="animate-spin" />
                         ) : null}
-                        {driveLinkSaved ? "Update link" : "Save link"}
+                        {driveLinkSaved ? (dashCopy.detailsUpdateLinkButtonText || "Update link") : (dashCopy.detailsSaveLinkButtonText || "Save link")}
                       </button>
                     </div>
                   </div>
@@ -3253,13 +3427,13 @@ const ApplicationDetails = () => {
               <section className="ad-card ad-sec" id="info">
                 <h2 className="ad-sh">
                   <MessageSquare size={20} />
-                  Further information
+                  {dashCopy.detailsFurtherInfoTitle || "Further information"}
                 </h2>
 
                 {(canSaveApplicantNotes || String(booking.applicantNotes || "").trim()) && (
                   <div>
                     <label className="text-xs opacity-75 block mb-2" htmlFor="applicant-notes">
-                      Message for our team (optional)
+                      {dashCopy.detailsMessageLabel || "Message for our team (optional)"}
                     </label>
                     {canSaveApplicantNotes ? (
                       <>
@@ -3271,7 +3445,7 @@ const ApplicationDetails = () => {
                           value={activeApplicantNotes}
                           onChange={(e) => setApplicantNotesDraft(e.target.value)}
                           disabled={notesSaving}
-                          placeholder="Special requests, travel context, document explanations"
+                          placeholder={dashCopy.detailsMessagePlaceholder || "Special requests, travel context, document explanations"}
                         />
                         <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
                           <span className="text-xs opacity-70">{activeApplicantNotes.length} / 8000</span>
@@ -3282,7 +3456,7 @@ const ApplicationDetails = () => {
                             onClick={handleSaveApplicantNotes}
                           >
                             {notesSaving ? <Loader2 size={14} className="animate-spin" /> : null}
-                            Save message
+                            {dashCopy.detailsSaveMessageButtonText || "Save message"}
                           </button>
                         </div>
                         {String(booking.applicantNotes || "").trim() && (
@@ -3290,10 +3464,10 @@ const ApplicationDetails = () => {
                             <div className="ad-notes-saved-h">
                               <span>
                                 <CheckCircle size={15} />
-                                Saved message for our team
+                                {dashCopy.detailsSavedMessageTitle || "Saved message for our team"}
                               </span>
                               <span className="ad-chip c-ok" style={{ fontSize: "11px", padding: "2px 9px" }}>
-                                Saved
+                                {dashCopy.detailsSavedLabel || "Saved"}
                               </span>
                             </div>
                             <div className="ad-notes-list">
@@ -3315,7 +3489,7 @@ const ApplicationDetails = () => {
                         <div className="ad-notes-saved-h">
                           <span>
                             <CheckCircle size={15} />
-                            Saved message for our team
+                            {dashCopy.detailsSavedMessageTitle || "Saved message for our team"}
                           </span>
                         </div>
                         <div className="ad-notes-list">

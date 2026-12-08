@@ -14,7 +14,7 @@ import {
   ExternalLink, GalleryVertical, BadgeCheck, ShieldCheck, ListChecks, ScrollText, CalendarDays, MessageSquare, RotateCcw,
   Briefcase, Banknote, GraduationCap, Stethoscope, Stamp, Receipt, Home, Car, HeartHandshake, Plane, Building2, Zap, Lock,
   Mail, Youtube, Linkedin, Link as LinkIcon, MessageCircle, Trash2, Loader2, ChevronRight, PanelBottom, LayoutTemplate,
-  Info, ArrowUp, ArrowDown, Type, Eye, Tag,
+  Info, ArrowUp, ArrowDown, Type, Eye, Tag, Bell, User, Check,
 } from "lucide-react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -35,6 +35,7 @@ import AdminThemePanel from "../components/admin/AdminThemePanel";
 import UserProfileEditor from "../components/admin/UserProfileEditor";
 import UserDashboardEditor from "../components/admin/UserDashboardEditor";
 import ApplicationsTable from "../components/application/ApplicationsTable";
+import ThemeSelect from "../components/ui/ThemeSelect";
 import ApplicationDetailsDrawer from "../components/application/ApplicationDetailsDrawer";
 import AnalyticsPage from "./admin/AnalyticsPage";
 import VisitorAnalyticsPage from "./admin/VisitorAnalyticsPage";
@@ -204,7 +205,7 @@ const CustomTooltip = ({ active, payload, label }) => {
       <p className="text-xs font-semibold text-text-primary mb-2">{label}</p>
       {payload.map((p) => (
         <p key={p.dataKey} className="text-xs" style={{ color: p.color }}>
-          {p.name}: {p.dataKey === "revenue" ? `₹${p.value}` : p.value}
+          {p.name}: {p.dataKey === "revenue" ? `Ã¢â€šÂ¹${p.value}` : p.value}
         </p>
       ))}
     </div>
@@ -214,7 +215,7 @@ const CustomTooltip = ({ active, payload, label }) => {
 const formatPriceINR = (value) => {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "Not set yet";
-  return `₹${amount.toLocaleString("en-IN")}`;
+  return `Ã¢â€šÂ¹${amount.toLocaleString("en-IN")}`;
 };
 
 const formatVisitCount = (value) => {
@@ -1059,6 +1060,107 @@ const AVAILABLE_ICONS = {
   Globe, Users, CreditCard, MapPin, Plane, HeartHandshake, Smile, Search
 };
 
+const HighlightIconSelect = ({ id, label = "Icon", value, onChange, dropUp = false }) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const activeName = AVAILABLE_ICONS[value] ? value : "Zap";
+  const ActiveIcon = AVAILABLE_ICONS[activeName];
+
+  return (
+    <div ref={rootRef} className="relative space-y-1.5">
+      {label && (
+        <label htmlFor={id} className="block text-xs font-medium text-text-secondary">
+          {label}
+        </label>
+      )}
+      <button
+        id={id}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className={`w-full flex items-center justify-between gap-2.5 rounded-xl border bg-surface px-3 py-2.5 text-sm text-text-primary transition-colors cursor-pointer ${
+          open ? "border-cyan ring-2 ring-cyan/20" : "border-border hover:border-cyan/50"
+        }`}
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-cyan/15 text-cyan">
+            <ActiveIcon size={14} />
+          </span>
+          <span className="truncate font-medium">{activeName}</span>
+        </span>
+        <ChevronDown
+          size={15}
+          className={`text-text-muted shrink-0 transition-transform duration-150 ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          className={`absolute left-0 right-0 z-50 rounded-xl border border-border bg-surface shadow-xl p-1.5 max-h-56 overflow-y-auto space-y-0.5 ${
+            dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5"
+          }`}
+        >
+          {Object.entries(AVAILABLE_ICONS).map(([iconKey, IconComp]) => {
+            const isSelected = iconKey === activeName;
+            return (
+              <button
+                key={iconKey}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onChange?.(iconKey);
+                  setOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-left transition-colors cursor-pointer ${
+                  isSelected
+                    ? "bg-cyan/15 text-cyan"
+                    : "text-text-primary hover:bg-surface-2"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
+                      isSelected ? "bg-cyan text-white" : "bg-surface-2 text-text-secondary"
+                    }`}
+                  >
+                    <IconComp size={14} />
+                  </span>
+                  <span className="truncate">{iconKey}</span>
+                </span>
+                {isSelected && <Check size={14} className="shrink-0 text-cyan" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const normalizeCountrySelectorIds = (list) =>
   Array.isArray(list)
     ? list.map((item) => String(item ?? "").trim()).filter(Boolean)
@@ -1274,13 +1376,15 @@ const mapLandingHeroHighlightsFromApi = (s) => {
   const sanitized = Array.isArray(a)
     ? a
         .map((item) => ({
+          icon: String(item?.icon ?? "").trim(),
           title: String(item?.title ?? "").trim(),
           body: String(item?.body ?? "").trim(),
         }))
-        .filter((item) => item.title || item.body)
+        .filter((item) => item.icon || item.title || item.body)
     : [];
 
   return LANDING_HERO_HIGHLIGHTS_DEFAULT.map((fallback, index) => ({
+    icon: sanitized[index]?.icon || LANDING_HIGHLIGHT_ICONS[index] || "Zap",
     title: sanitized[index]?.title || fallback.title,
     body: sanitized[index]?.body || fallback.body,
   }));
@@ -1327,8 +1431,8 @@ const DEFAULT_START_APPLICATION_PAGE_COPY = {
   summaryServiceFeeLabel: "Our Service Fee",
   summaryTotalToPayLabel: "Total to pay",
   summarySecurityNote: "Your payment is safe and fully encrypted.",
-  summaryDocNoticeTitle: "No worries — you can upload your documents anytime later.",
-  summaryDocNoticeDescription: "After payment, your application will remain available in My Dashboard → Open Your Application → Upload Documents, where you can upload documents for each traveler whenever it’s convenient for you.",
+  summaryDocNoticeTitle: "No worries Ã¢â‚¬â€ you can upload your documents anytime later.",
+  summaryDocNoticeDescription: "After payment, your application will remain available in My Dashboard Ã¢â€ â€™ Open Your Application Ã¢â€ â€™ Upload Documents, where you can upload documents for each traveler whenever itÃ¢â‚¬â„¢s convenient for you.",
 
   // Document Uploads
   driveCardTitle: "Document Drive Link (for all travelers)",
@@ -1436,6 +1540,8 @@ const mapApiSettingsToFormState = (s, activeCountryIds = []) => ({
   destinationHowItWorks: mapDestinationHowItWorksItemsFromApi(s, activeCountryIds),
   destinationVisaRequirements: mapDestinationVisaRequirementItemsFromApi(s, activeCountryIds),
   landingHeroHighlights: mapLandingHeroHighlightsFromApi(s),
+  heroSearchPlaceholder: String(s?.heroSearchPlaceholder || "").trim() || "Search country",
+  navbarSearchPlaceholder: String(s?.navbarSearchPlaceholder || "").trim() || "Search country",
   customerChatEnabled: s.customerChatEnabled !== false,
   customerChatMode: s.customerChatMode || "external_link",
   customerChatLink: s.customerChatLink || "",
@@ -1586,6 +1692,7 @@ const AuthControlToggle = ({ title, description, checked, onChange }) => (
       aria-label={title}
     >
       <span
+        data-tone-preserve="true"
         className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
           checked ? "translate-x-6" : "translate-x-1"
         }`}
@@ -2091,9 +2198,9 @@ const SupportChatWorkspace = () => {
                   </h3>
                   <p className="text-xs text-text-muted mt-0.5 flex items-center gap-2">
                     <span className="truncate max-w-[150px] sm:max-w-[200px]">{activeConversation.email}</span>
-                    <span className="text-border/60">·</span>
+                    <span className="text-border/60">Ã‚Â·</span>
                     <span>{activeConversation.phone}</span>
-                    <span className="text-border/60">·</span>
+                    <span className="text-border/60">Ã‚Â·</span>
                     <span>{activeConversation.messageCount || activeConversation.messages?.length || 0} messages</span>
                   </p>
                   {activeConversation.escalationReason && (
@@ -2483,6 +2590,8 @@ const Dashboard = () => {
     destinationHowItWorks: normalizeVisibleHowItWorksItems([], DESTINATION_PAGE_DEFAULT_HOW_IT_WORKS, []),
     destinationVisaRequirements: normalizeVisibleTextItems([], DESTINATION_PAGE_DEFAULT_VISA_REQUIREMENTS, []),
     landingHeroHighlights: LANDING_HERO_HIGHLIGHTS_DEFAULT.map((item) => ({ ...item })),
+    heroSearchPlaceholder: "Search country",
+    navbarSearchPlaceholder: "Search country",
     customerChatEnabled: true,
     customerChatMode: "external_link",
     customerChatLink: "",
@@ -2524,6 +2633,9 @@ const Dashboard = () => {
   });
   const [otpSettingsForm, setOtpSettingsForm] = useState(DEFAULT_OTP_SETTINGS);
   const [savingSettingsKey, setSavingSettingsKey] = useState(null);
+  const [siteLogoMeta, setSiteLogoMeta] = useState(null);
+  const [activeAuthSettingTab, setActiveAuthSettingTab] = useState("auth-controls");
+  const [lastBodySectionByKey, setLastBodySectionByKey] = useState({});
   const [newThemePresetName, setNewThemePresetName] = useState("");
   const [instantToggleBusyKey, setInstantToggleBusyKey] = useState(null);
   const [newCouponDraft, setNewCouponDraft] = useState({
@@ -2694,9 +2806,9 @@ const Dashboard = () => {
           label: "Hero",
           icon: LayoutTemplate,
           children: [
-            { key: "searchbar", label: "Searchbar" },
-            { key: "filter", label: "Filter" },
-            { key: "landing-highlights", label: "Landing Highlights" },
+            { key: "searchbar", label: "Searchbar", icon: Search },
+            { key: "filter", label: "Filter", icon: Sliders },
+            { key: "landing-highlights", label: "Landing Highlights", icon: FileText },
           ],
         },
         {
@@ -2818,6 +2930,7 @@ const Dashboard = () => {
   
   const [activeControlSection, setActiveControlSection] = useState(() => {
     const saved = localStorage.getItem("admin_active_section");
+    if (saved === "hero") return "searchbar";
     if (!saved || saved === "transactions") return controlSections[0].key;
     return saved;
   });
@@ -2828,6 +2941,7 @@ const Dashboard = () => {
   const [activeControlGroupKey, setActiveControlGroupKey] = useState(() => {
     return localStorage.getItem("admin_active_group_key") || controlGroups[0].key;
   });
+  const [logoPreviewDark, setLogoPreviewDark] = useState(false);
 
   useEffect(() => {
     localStorage.setItem("admin_active_section", activeControlSection);
@@ -2839,7 +2953,7 @@ const Dashboard = () => {
     }
   }, [activeControlSection, activeControlGroupKey, activeControlNavKey]);
 
-  // Derive active group purely from state — no URL dependency
+  // Derive active group purely from state Ã¢â‚¬â€ no URL dependency
   const activeControlGroup = controlGroups.find((group) => group.key === activeControlGroupKey) || controlGroups[0];
   const activeControlGroupSections = activeControlGroup.sections;
   const activeControlSectionMeta = controlSections.find((s) => s.key === activeControlSection) || controlSections[0];
@@ -2862,9 +2976,10 @@ const Dashboard = () => {
   // Sync group + section whenever the URL tab changes
   useEffect(() => {
     if (!isControlsTab) return;
-    const sectionParam = searchParams.get("section");
+    const rawSectionParam = searchParams.get("section");
+    const sectionParam = rawSectionParam === "hero" ? "searchbar" : rawSectionParam;
     if (sectionParam) {
-      // Sidebar flyout clicked with a ?section= param — set exact group + section
+      // Sidebar flyout clicked with a ?section= param Ã¢â‚¬â€ set exact group + section
       const section = controlSections.find((s) => s.key === sectionParam);
       if (section) {
         const group = controlGroups.find((g) => g.key === section.groupKey);
@@ -2878,7 +2993,7 @@ const Dashboard = () => {
         return;
       }
     }
-    // No section param — sync group from URL tab (e.g. /cards → "cards")
+    // No section param Ã¢â‚¬â€ sync group from URL tab (e.g. /cards Ã¢â€ â€™ "cards")
     const matchedGroup = controlGroups.find((g) => g.key === activeTab);
     if (matchedGroup) {
       setActiveControlGroupKey(matchedGroup.key);
@@ -3603,6 +3718,8 @@ const Dashboard = () => {
               destinationHowItWorks: mapDestinationHowItWorksItemsFromApi(s, latestActiveCountryIds),
               destinationVisaRequirements: mapDestinationVisaRequirementItemsFromApi(s, latestActiveCountryIds),
               landingHeroHighlights: mapLandingHeroHighlightsFromApi(s),
+              heroSearchPlaceholder: String(s.heroSearchPlaceholder || "").trim() || "Search country",
+              navbarSearchPlaceholder: String(s.navbarSearchPlaceholder || "").trim() || "Search country",
               customerChatEnabled: s.customerChatEnabled !== false,
               customerChatMode: s.customerChatMode || "external_link",
               customerChatLink: s.customerChatLink || "",
@@ -3751,7 +3868,7 @@ const Dashboard = () => {
     excludeDestinationVisaRequirements: [],
   });
 
-  /** Snapshot of Settings → Destinations (for merging in the country edit modal). */
+  /** Snapshot of Settings Ã¢â€ â€™ Destinations (for merging in the country edit modal). */
   const [countryModalGlobalDest, setCountryModalGlobalDest] = useState({
     whyBookNow: [],
     includedItems: [],
@@ -4432,6 +4549,11 @@ const Dashboard = () => {
           });
           return nextForm;
         });
+        if (sectionKey === "site-logo") {
+          window.dispatchEvent(
+            new CustomEvent("vv-site-logo-updated", { detail: { logo: serverMapped.footerLogo || "" } })
+          );
+        }
       } else {
         switch (sectionKey) {
           case "razorpay":
@@ -6320,19 +6442,153 @@ const Dashboard = () => {
     }
   };
 
-  const handleSiteLogoFileChange = (file) => {
+  const compressLogoToWebp = (file, maxBytes = 50 * 1024) =>
+    new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const origW = img.naturalWidth || 480;
+          const origH = img.naturalHeight || 160;
+          const ratio = origW / origH;
+
+          // Target clean recommended dimensions (<= 600 wide & <= 200 tall for wide logos, else <= 360 max dim)
+          let targetW = origW;
+          let targetH = origH;
+          if (ratio >= 1.4) {
+            const scale = Math.min(1, 600 / origW, 200 / origH);
+            targetW = Math.max(120, Math.round(origW * scale));
+            targetH = Math.max(40, Math.round(origH * scale));
+          } else {
+            const scale = Math.min(1, 360 / Math.max(origW, origH));
+            targetW = Math.max(80, Math.round(origW * scale));
+            targetH = Math.max(80, Math.round(origH * scale));
+          }
+
+          const estimateBytes = (url) => {
+            const commaIdx = url.indexOf(",");
+            const b64Len = commaIdx >= 0 ? url.length - commaIdx - 1 : url.length;
+            return Math.ceil((b64Len * 3) / 4);
+          };
+
+          const renderAt = (w, h, q) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.clearRect(0, 0, w, h);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL("image/webp", q);
+          };
+
+          const qualities = [0.9, 0.82, 0.74, 0.65, 0.55, 0.45, 0.35];
+          let bestUrl = "";
+          let bestW = targetW;
+          let bestH = targetH;
+          let bestBytes = Infinity;
+
+          for (let scaleStep = 0; scaleStep < 4; scaleStep++) {
+            for (const q of qualities) {
+              const candidate = renderAt(targetW, targetH, q);
+              const bytes = estimateBytes(candidate);
+              if (bytes < bestBytes) {
+                bestUrl = candidate;
+                bestW = targetW;
+                bestH = targetH;
+                bestBytes = bytes;
+              }
+              if (bytes <= maxBytes && candidate.startsWith("data:image/webp")) {
+                URL.revokeObjectURL(objectUrl);
+                resolve({ dataUrl: candidate, width: targetW, height: targetH, bytes });
+                return;
+              }
+            }
+            if (targetW <= 200) break;
+            targetW = Math.max(160, Math.round(targetW * 0.8));
+            targetH = Math.max(50, Math.round(targetH * 0.8));
+          }
+
+          URL.revokeObjectURL(objectUrl);
+          if (bestUrl && bestBytes <= maxBytes && bestUrl.startsWith("data:image/webp")) {
+            resolve({ dataUrl: bestUrl, width: bestW, height: bestH, bytes: bestBytes });
+          } else {
+            reject(new Error("Could not compress logo under 50 KB."));
+          }
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Invalid or corrupted WEBP image."));
+      };
+      img.src = objectUrl;
+    });
+
+  const handleSiteLogoFileChange = async (file) => {
     if (!file) return false;
-    if (file.type !== "image/webp") {
-      showToast("Only WEBP logo is allowed.", "error");
+    const isWebp = file.type === "image/webp" || /\.webp$/i.test(file.name || "");
+    const isSupportedImage =
+      isWebp ||
+      ["image/png", "image/jpeg", "image/jpg", "image/svg+xml"].includes(file.type) ||
+      /\.(png|jpe?g|svg)$/i.test(file.name || "");
+    if (!isSupportedImage) {
+      showToast("Only WEBP, PNG, JPG, or SVG logo files are allowed.", "error");
       return false;
     }
-    if (file.size > 50 * 1024) {
-      showToast("Logo size must be under 50 KB.", "error");
+    if (file.size > 10 * 1024 * 1024) {
+      showToast("Logo file is too large (max 10 MB).", "error");
       return false;
     }
+
+    const originalSizeKb = (file.size / 1024).toFixed(1);
+
+    // Auto-convert non-WEBP (PNG/JPG/SVG) or compress WEBP > 50 KB to crisp WEBP under 50 KB
+    if (!isWebp || file.size > 50 * 1024) {
+      try {
+        const result = await compressLogoToWebp(file, 50 * 1024);
+        const compressedKb = (result.bytes / 1024).toFixed(1);
+        setSiteLogoMeta({
+          width: result.width,
+          height: result.height,
+          sizeKb: compressedKb,
+          originalSizeKb,
+          compressed: true,
+        });
+        setSettingsForm((prev) => ({ ...prev, footerLogo: result.dataUrl }));
+        showToast(
+          !isWebp
+            ? `Converted to WEBP (${compressedKb} KB). Click "Save Site Logo" to apply.`
+            : `Logo compressed from ${originalSizeKb} KB to ${compressedKb} KB.`,
+          "success"
+        );
+        return true;
+      } catch (err) {
+        showToast(err?.message || "Failed to process logo into WEBP under 50 KB.", "error");
+        return false;
+      }
+    }
+
     const reader = new FileReader();
     reader.onload = (ev) => {
-      setSettingsForm((prev) => ({ ...prev, footerLogo: ev.target.result }));
+      const dataUrl = String(ev?.target?.result || "");
+      const probe = new Image();
+      probe.onload = () => {
+        setSiteLogoMeta({
+          width: probe.naturalWidth || 0,
+          height: probe.naturalHeight || 0,
+          sizeKb: originalSizeKb,
+          compressed: false,
+        });
+        setSettingsForm((prev) => ({ ...prev, footerLogo: dataUrl }));
+      };
+      probe.onerror = () => {
+        showToast("Invalid or corrupted WEBP image.", "error");
+      };
+      probe.src = dataUrl;
     };
     reader.readAsDataURL(file);
     return true;
@@ -6973,11 +7229,148 @@ const Dashboard = () => {
     };
   }, [bookings, settingsForm, visitorOverview]);
 
+  // Body 3-level hierarchy:
+  // Top Primary Tabs (Hero | Cards | Testimonials) -> Sidebar items -> Top Sub-tabs (when nested)
+  const BODY_PRIMARY_TABS = [
+    { id: "hero", label: "Hero", icon: LayoutTemplate, defaultSection: "searchbar" },
+    { id: "cards", label: "Cards", icon: CreditCard, defaultSection: "visa-details-table" },
+    { id: "testimonials", label: "Testimonials", icon: MessageSquare, defaultSection: "testimonials" },
+  ];
+
+  const BODY_SIDEBAR_CONFIG = {
+    hero: [
+      { key: "searchbar", label: "Searchbar", icon: Search, subTabs: [] },
+      { key: "filter", label: "Filter", icon: Sliders, subTabs: [] },
+      { key: "landing-highlights", label: "Landing Highlights", icon: FileText, subTabs: [] },
+    ],
+    cards: [
+      {
+        key: "visa-details-and-fee-manager",
+        label: "Visa Details and Fee Update",
+        icon: CreditCard,
+        subTabs: [
+          { key: "visa-details-table", label: "Visa details", icon: FileText },
+          { key: "fee-update-manager", label: "Fee update", icon: IndianRupee },
+          { key: "country-images", label: "Country images - Unsplash", icon: ImageIcon },
+          { key: "payments-razorpay", label: "Payments - Razorpay", icon: CreditCard },
+        ],
+      },
+      {
+        key: "card-content-details",
+        label: "Visa Information Page",
+        icon: BookOpen,
+        subTabs: [
+          { key: "info-section", label: "Info", icon: Info },
+          { key: "how-it-works", label: "How it works", icon: ListChecks },
+          { key: "why-book-now", label: "Why book now?", icon: Zap },
+          { key: "visa-requirements", label: "Visa Requirements", icon: ScrollText },
+          { key: "documents", label: "Documents Required", icon: FileText },
+          { key: "whats-included", label: "What's included", icon: CheckCircle },
+          { key: "faqs", label: "FAQs", icon: HelpCircle },
+        ],
+      },
+      {
+        key: "travel-details",
+        label: "Start Application Page",
+        icon: MapPin,
+        subTabs: [
+          { key: "calendar-manager", label: "Calender", icon: CalendarDays },
+          { key: "traveler-form-manager", label: "Traveler Form", icon: Users },
+          { key: "upload-methods", label: "Document Uploads", icon: UploadCloud },
+          { key: "application-documents", label: "Documents", icon: FileText },
+        ],
+      },
+      {
+        key: "payment-summary-page",
+        label: "Payment Summary Page",
+        icon: Receipt,
+        subTabs: [
+          { key: "payment-summary-coupons", label: "Coupon Codes", icon: Tag },
+        ],
+      },
+    ],
+    testimonials: [
+      { key: "testimonials", label: "Testimonials", icon: MessageSquare, subTabs: [] },
+    ],
+  };
+
+  const resolveBodyNavigation = (sectionKey) => {
+    for (const [primaryId, sidebarItems] of Object.entries(BODY_SIDEBAR_CONFIG)) {
+      for (const item of sidebarItems) {
+        if (item.key === sectionKey) {
+          return { primaryId, sidebarItem: item };
+        }
+        if (item.subTabs.some((t) => t.key === sectionKey)) {
+          return { primaryId, sidebarItem: item };
+        }
+      }
+    }
+    return {
+      primaryId: "hero",
+      sidebarItem: BODY_SIDEBAR_CONFIG.hero[0],
+    };
+  };
+
+  const resolvedBodyNav = resolveBodyNavigation(activeControlSection);
+  const activeBodyPrimaryTab = resolvedBodyNav.primaryId;
+  const activeBodySidebarItem = resolvedBodyNav.sidebarItem;
+  const activeBodySubTabs = activeBodySidebarItem?.subTabs || [];
+
+  const handleSelectBodyPrimaryTab = (primaryId) => {
+    const fallbackSection = BODY_PRIMARY_TABS.find((t) => t.id === primaryId)?.defaultSection || "searchbar";
+    const remembered = lastBodySectionByKey[primaryId];
+    const targetSection = remembered || fallbackSection;
+    setLastBodySectionByKey((prev) => ({ ...prev, [activeBodyPrimaryTab]: activeControlSection }));
+    setActiveControlNavKey(targetSection);
+    selectControlSection(targetSection);
+  };
+
+  const layoutActiveGroup =
+    activeControlGroupKey === "body"
+      ? {
+          ...activeControlGroup,
+          sections: BODY_SIDEBAR_CONFIG[activeBodyPrimaryTab].map(({ key, label, icon }) => ({
+            key,
+            label,
+            icon,
+          })),
+        }
+      : activeControlGroup;
+
+  const layoutActiveSectionKey =
+    activeControlGroupKey === "body" ? activeBodySidebarItem.key : activeControlSection;
+
   const handleLayoutSelectGroup = (groupKey) => {
     selectControlGroup(groupKey);
   };
 
   const handleLayoutSelectSection = (sectionKey) => {
+    if (activeControlGroupKey === "body") {
+      const cardGroupMatch = BODY_SIDEBAR_CONFIG.cards.find((item) => item.key === sectionKey);
+      if (cardGroupMatch) {
+        const targetSubKey = lastBodySectionByKey[cardGroupMatch.key] || cardGroupMatch.subTabs[0]?.key;
+        if (targetSubKey) {
+          setLastBodySectionByKey((prev) => ({
+            ...prev,
+            cards: targetSubKey,
+            [cardGroupMatch.key]: targetSubKey,
+          }));
+          setActiveControlNavKey(targetSubKey);
+          selectControlSection(targetSubKey);
+          return;
+        }
+      }
+      const { primaryId, sidebarItem } = resolveBodyNavigation(sectionKey);
+      setLastBodySectionByKey((prev) => ({
+        ...prev,
+        [primaryId]: sectionKey,
+        ...(sidebarItem?.subTabs?.length ? { [sidebarItem.key]: sectionKey } : {}),
+      }));
+      setActiveControlNavKey(sectionKey);
+      selectControlSection(sectionKey);
+      return;
+    }
+
     const matched = controlSections.find((sec) => sec.key === sectionKey);
     if (!isControlsTab && matched) {
       navigate(`/${matched.groupKey}?section=${sectionKey}`);
@@ -6993,8 +7386,8 @@ const Dashboard = () => {
   return (
     <AdminLayout
       controlGroups={controlGroups}
-      activeGroup={activeControlGroup}
-      activeSectionKey={activeControlSection}
+      activeGroup={layoutActiveGroup}
+      activeSectionKey={layoutActiveSectionKey}
       onSelectGroup={handleLayoutSelectGroup}
       onSelectSection={handleLayoutSelectSection}
     >
@@ -7280,7 +7673,112 @@ const Dashboard = () => {
               ====================================== */}
           {isControlsTab && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+                  {activeControlGroupKey === "body" && (
+                    <div className="space-y-3">
+                      {/* Level 1 Top Bar: Hero | Cards | Testimonials */}
+                      <div className="rounded-2xl border border-border bg-surface p-2">
+                        <div
+                          className="flex flex-wrap items-center gap-1.5"
+                          role="tablist"
+                          aria-label="Body top sections"
+                        >
+                          {BODY_PRIMARY_TABS.map(({ id, label, icon: Icon }) => {
+                            const isActive = activeBodyPrimaryTab === id;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                role="tab"
+                                aria-selected={isActive}
+                                onClick={() => handleSelectBodyPrimaryTab(id)}
+                                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                  isActive
+                                    ? "border-cyan bg-cyan text-white shadow-sm"
+                                    : "border-transparent text-text-secondary hover:border-slate-400/45 hover:text-text-primary"
+                                }`}
+                              >
+                                <Icon size={15} className={isActive ? "text-white" : "text-text-muted"} />
+                                <span>{label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Level 3 Top Bar: Sub-settings when active sidebar section has nested tabs */}
+                      {activeBodySubTabs.length > 0 && (
+                        <div className="rounded-2xl border border-border bg-surface-2/70 p-2">
+                          <div
+                            className="flex flex-wrap items-center gap-1.5"
+                            role="tablist"
+                            aria-label={`${activeBodySidebarItem?.label || "Section"} sub-settings`}
+                          >
+                            {activeBodySubTabs.map(({ key, label, icon: SubIcon }) => {
+                              const isSubActive = activeControlSection === key;
+                              return (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={isSubActive}
+                                  onClick={() => handleLayoutSelectSection(key)}
+                                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs sm:text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                                    isSubActive
+                                      ? "border-cyan bg-cyan text-white shadow-sm"
+                                      : "border-transparent text-text-secondary hover:border-slate-400/45 hover:text-text-primary"
+                                  }`}
+                                >
+                                  <SubIcon size={14} className={isSubActive ? "text-white" : "text-text-muted"} />
+                                  <span>{label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                    <div className="rounded-2xl border border-border bg-surface p-2">
+                      <div
+                        className="flex flex-wrap items-center gap-1.5"
+                        role="tablist"
+                        aria-label="Login and Signup settings sections"
+                      >
+                        {[
+                          { id: "auth-controls", label: "Authentication Controls", icon: ShieldCheck },
+                          { id: "otp-testing", label: "OTP Testing Only", icon: Zap },
+                          { id: "otp-sms", label: "SMS OTP Settings", icon: MessageSquare },
+                          { id: "otp-whatsapp", label: "WhatsApp OTP Settings", icon: MessageCircle },
+                          { id: "otp-email", label: "Email OTP Settings", icon: Mail },
+                          { id: "otp-priority", label: "OTP Priority & Fallback", icon: Sliders },
+                          { id: "firebase", label: "Firebase Settings", icon: Lock },
+                        ].map(({ id, label, icon: Icon }) => {
+                          const isActive = activeAuthSettingTab === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              onClick={() => setActiveAuthSettingTab(id)}
+                              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                                isActive
+                                  ? "border-cyan bg-cyan text-white shadow-sm"
+                                  : "border-transparent text-text-secondary hover:border-slate-400/45 hover:text-text-primary"
+                              }`}
+                            >
+                              <Icon size={15} className={isActive ? "text-white" : "text-text-muted"} />
+                              <span>{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={isControlSectionVisible("register-page") && activeAuthSettingTab === "auth-controls" ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <SettingsSectionCard
                       title="Authentication Controls"
                       description="Control which login and signup methods are visible on the public client."
@@ -7369,7 +7867,7 @@ const Dashboard = () => {
                     </SettingsSectionCard>
                   </div>
 
-                  <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                  <div className={isControlSectionVisible("register-page") && activeAuthSettingTab === "otp-testing" ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <SettingsSectionCard
                       title="OTP Testing Only"
                       description="Use local test OTP without SMS, WhatsApp, or email provider setup. Turn this off before using real OTP providers."
@@ -7384,14 +7882,28 @@ const Dashboard = () => {
                       }
                     >
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <label className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-text-primary">
-                          <input type="checkbox" checked={otpSettingsForm.testing.enabled} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, testing: { ...p.testing, enabled: e.target.checked } }))} />
-                          Enable testing OTP
-                        </label>
-                        <label className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-text-primary">
-                          <input type="checkbox" checked={otpSettingsForm.testing.autofillEnabled} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, testing: { ...p.testing, autofillEnabled: e.target.checked } }))} />
-                          Autofill test OTP in popup
-                        </label>
+                        <AuthControlToggle
+                          title="Enable Testing OTP Mode"
+                          description="Generate test OTPs locally without calling SMS, WhatsApp, or email providers"
+                          checked={otpSettingsForm.testing.enabled}
+                          onChange={(checked) =>
+                            setOtpSettingsForm((p) => ({
+                              ...p,
+                              testing: { ...p.testing, enabled: checked },
+                            }))
+                          }
+                        />
+                        <AuthControlToggle
+                          title="Autofill Test OTP in Popup"
+                          description="Automatically fill the generated test OTP in login/signup popups"
+                          checked={otpSettingsForm.testing.autofillEnabled}
+                          onChange={(checked) =>
+                            setOtpSettingsForm((p) => ({
+                              ...p,
+                              testing: { ...p.testing, autofillEnabled: checked },
+                            }))
+                          }
+                        />
                       </div>
                       <p className="mt-3 text-xs text-text-muted">
                         When enabled, OTP is generated by the server and stored securely for verification, but no real provider is called.
@@ -7399,7 +7911,7 @@ const Dashboard = () => {
                     </SettingsSectionCard>
                   </div>
 
-                  <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                  <div className={isControlSectionVisible("register-page") && activeAuthSettingTab === "otp-sms" ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <SettingsSectionCard
                       title="SMS OTP Settings"
                       description="Enable SMS OTP through MSG91/SMS91."
@@ -7416,20 +7928,26 @@ const Dashboard = () => {
                         }, "SMS OTP settings saved.")
                       }
                     >
-                      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-                        <label className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-text-primary">
-                          <input type="checkbox" checked={otpSettingsForm.sms.enabled} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, enabled: e.target.checked } }))} />
-                          Enable SMS OTP
-                        </label>
-                        <Input label="Provider name" value={otpSettingsForm.sms.provider} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, provider: e.target.value } }))} placeholder="MSG91 / SMS91" />
-                        <Input label="Auth Key" type="password" value={otpSettingsForm.sms.authKey} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, authKey: e.target.value } }))} helper="Paste provider auth key from MSG91 dashboard." />
-                        <Input label="OTP Template ID" value={otpSettingsForm.sms.templateId} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, templateId: e.target.value } }))} helper="Paste approved OTP template ID." />
-                        <Select label="OTP Length" value={otpSettingsForm.sms.otpLength} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, otpLength: e.target.value } }))} helper="Must match your approved template." options={[{ value: "4", label: "4 digits" }, { value: "6", label: "6 digits" }]} />
+                      <div className="space-y-4">
+                        <AuthControlToggle
+                          title="Enable SMS OTP Delivery"
+                          description="Send OTP verification codes via MSG91 / SMS91 text messages"
+                          checked={otpSettingsForm.sms.enabled}
+                          onChange={(checked) =>
+                            setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, enabled: checked } }))
+                          }
+                        />
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <Input label="Provider Name" value={otpSettingsForm.sms.provider} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, provider: e.target.value } }))} placeholder="MSG91 / SMS91" />
+                          <Input label="Auth Key" type="password" value={otpSettingsForm.sms.authKey} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, authKey: e.target.value } }))} helper="From MSG91 dashboard." />
+                          <Input label="OTP Template ID" value={otpSettingsForm.sms.templateId} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, templateId: e.target.value } }))} helper="Approved SMS template ID." />
+                          <Select label="OTP Length" value={otpSettingsForm.sms.otpLength} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, sms: { ...p.sms, otpLength: e.target.value } }))} options={[{ value: "4", label: "4 digits" }, { value: "6", label: "6 digits" }]} />
+                        </div>
                       </div>
                     </SettingsSectionCard>
                   </div>
 
-                  <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                  <div className={isControlSectionVisible("register-page") && activeAuthSettingTab === "otp-whatsapp" ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <SettingsSectionCard
                       title="WhatsApp OTP Settings"
                       description="Enable WhatsApp OTP through MSG91 WhatsApp templates."
@@ -7447,21 +7965,27 @@ const Dashboard = () => {
                         }, "WhatsApp OTP settings saved.")
                       }
                     >
-                      <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-                        <label className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-text-primary">
-                          <input type="checkbox" checked={otpSettingsForm.whatsapp.enabled} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, enabled: e.target.checked } }))} />
-                          Enable WhatsApp OTP
-                        </label>
-                        <Input label="Provider" value={otpSettingsForm.whatsapp.provider} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, provider: e.target.value } }))} placeholder="MSG91 WhatsApp" />
-                        <Input label="Auth Key / API Key" type="password" value={otpSettingsForm.whatsapp.authKey} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, authKey: e.target.value } }))} helper="Paste provider auth key from MSG91 dashboard." />
-                        <Input label="WhatsApp Template ID" value={otpSettingsForm.whatsapp.templateId} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, templateId: e.target.value } }))} helper="Paste approved OTP template ID." />
-                        <Input label="WhatsApp Business Number" value={otpSettingsForm.whatsapp.businessNumber} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, businessNumber: e.target.value } }))} helper="WhatsApp Business API number connected to MSG91." />
-                        <Select label="OTP Length" value={otpSettingsForm.whatsapp.otpLength} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, otpLength: e.target.value } }))} helper="Must match your approved template." options={[{ value: "4", label: "4 digits" }, { value: "6", label: "6 digits" }]} />
+                      <div className="space-y-4">
+                        <AuthControlToggle
+                          title="Enable WhatsApp OTP Delivery"
+                          description="Send OTP messages via your MSG91-connected WhatsApp Business number"
+                          checked={otpSettingsForm.whatsapp.enabled}
+                          onChange={(checked) =>
+                            setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, enabled: checked } }))
+                          }
+                        />
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                          <Input label="Provider" value={otpSettingsForm.whatsapp.provider} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, provider: e.target.value } }))} placeholder="MSG91 WhatsApp" />
+                          <Input label="Auth Key / API Key" type="password" value={otpSettingsForm.whatsapp.authKey} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, authKey: e.target.value } }))} helper="Provider auth key from MSG91." />
+                          <Input label="WhatsApp Template ID" value={otpSettingsForm.whatsapp.templateId} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, templateId: e.target.value } }))} helper="Approved OTP template ID." />
+                          <Input label="WhatsApp Business Number" value={otpSettingsForm.whatsapp.businessNumber} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, businessNumber: e.target.value } }))} helper="Number connected to MSG91 (e.g. 918905886481)." />
+                          <Select label="OTP Length" value={otpSettingsForm.whatsapp.otpLength} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, whatsapp: { ...p.whatsapp, otpLength: e.target.value } }))} options={[{ value: "4", label: "4 digits" }, { value: "6", label: "6 digits" }]} />
+                        </div>
                       </div>
                     </SettingsSectionCard>
                   </div>
 
-                  <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                  <div className={isControlSectionVisible("register-page") && activeAuthSettingTab === "otp-email" ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <SettingsSectionCard
                       title="Email OTP Settings"
                       description="Enable Email OTP using MSG91 Email, Brevo, AWS SES, or existing SMTP."
@@ -7480,22 +8004,28 @@ const Dashboard = () => {
                         }, "Email OTP settings saved.")
                       }
                     >
-                      <div className="grid grid-cols-1 md:grid-cols-7 gap-4">
-                        <label className="flex items-center gap-3 rounded-xl border border-border bg-background px-3 py-3 text-sm text-text-primary">
-                          <input type="checkbox" checked={otpSettingsForm.email.enabled} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, enabled: e.target.checked } }))} />
-                          Enable Email OTP
-                        </label>
-                        <Select label="Provider" value={otpSettingsForm.email.provider} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, provider: e.target.value } }))} options={["MSG91 Email", "Brevo", "AWS SES", "Custom SMTP"].map((value) => ({ value, label: value }))} />
-                        <Input label="API Key" type="password" value={otpSettingsForm.email.apiKey} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, apiKey: e.target.value } }))} helper="Paste provider auth key from MSG91 dashboard." />
-                        <Input label="Sender Email" type="email" value={otpSettingsForm.email.senderEmail} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, senderEmail: e.target.value } }))} helper="Verified sender email like support@visavo.in." />
-                        <Input label="Sender Name" value={otpSettingsForm.email.senderName} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, senderName: e.target.value } }))} />
-                        <Input label="Email Template ID" value={otpSettingsForm.email.templateId} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, templateId: e.target.value } }))} helper="Paste approved OTP template ID." />
-                        <Select label="OTP Length" value={otpSettingsForm.email.otpLength} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, otpLength: e.target.value } }))} helper="Must match your approved template." options={[{ value: "4", label: "4 digits" }, { value: "6", label: "6 digits" }]} />
+                      <div className="space-y-4">
+                        <AuthControlToggle
+                          title="Enable Email OTP Delivery"
+                          description="Send email verification codes via MSG91 Email, Brevo, AWS SES, or SMTP"
+                          checked={otpSettingsForm.email.enabled}
+                          onChange={(checked) =>
+                            setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, enabled: checked } }))
+                          }
+                        />
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                          <Select label="Provider" value={otpSettingsForm.email.provider} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, provider: e.target.value } }))} options={["MSG91 Email", "Brevo", "AWS SES", "Custom SMTP"].map((value) => ({ value, label: value }))} />
+                          <Input label="API Key" type="password" value={otpSettingsForm.email.apiKey} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, apiKey: e.target.value } }))} helper="Provider API key." />
+                          <Input label="Sender Email" type="email" value={otpSettingsForm.email.senderEmail} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, senderEmail: e.target.value } }))} helper="Verified email like support@visavo.in." />
+                          <Input label="Sender Name" value={otpSettingsForm.email.senderName} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, senderName: e.target.value } }))} />
+                          <Input label="Email Template ID" value={otpSettingsForm.email.templateId} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, templateId: e.target.value } }))} helper="Approved template ID." />
+                          <Select label="OTP Length" value={otpSettingsForm.email.otpLength} onChange={(e) => setOtpSettingsForm((p) => ({ ...p, email: { ...p.email, otpLength: e.target.value } }))} options={[{ value: "4", label: "4 digits" }, { value: "6", label: "6 digits" }]} />
+                        </div>
                       </div>
                     </SettingsSectionCard>
                   </div>
 
-                  <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                  <div className={isControlSectionVisible("register-page") && activeAuthSettingTab === "otp-priority" ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <SettingsSectionCard
                       title="OTP Priority & Fallback Settings"
                       description="Choose which enabled OTP channel should be attempted first, then fallback order."
@@ -7512,18 +8042,18 @@ const Dashboard = () => {
                     </SettingsSectionCard>
                   </div>
 
-                  <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                  <div className={isControlSectionVisible("register-page") && activeAuthSettingTab === "firebase" ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <SettingsSectionCard
                       title="Firebase - web app + server verification"
                       description="Paste the Firebase web app fields below for the client. The service account private key is not stored here - set FIREBASE_SERVICE_ACCOUNT_JSON on the server (e.g. server/.env) and restart the API."
                       whereToFind={
                         <>
-                          Firebase Console → <span className="text-text-secondary">Project settings</span> → <span className="text-text-secondary">General</span> → Your apps (Web) → copy into the fields below. For the Admin SDK JSON:{" "}
-                          <span className="text-text-secondary">Project settings</span> → <span className="text-text-secondary">Service accounts</span> → <strong className="text-text-primary">Generate new private key</strong> → put the whole JSON in server environment variable <code className="text-cyan">FIREBASE_SERVICE_ACCOUNT_JSON</code> (single line or use newline escaping per your host).
+                          Firebase Console Ã¢â€ â€™ <span className="text-text-secondary">Project settings</span> Ã¢â€ â€™ <span className="text-text-secondary">General</span> Ã¢â€ â€™ Your apps (Web) Ã¢â€ â€™ copy into the fields below. For the Admin SDK JSON:{" "}
+                          <span className="text-text-secondary">Project settings</span> Ã¢â€ â€™ <span className="text-text-secondary">Service accounts</span> Ã¢â€ â€™ <strong className="text-text-primary">Generate new private key</strong> Ã¢â€ â€™ put the whole JSON in server environment variable <code className="text-cyan">FIREBASE_SERVICE_ACCOUNT_JSON</code> (single line or use newline escaping per your host).
                         </>
                       }
                       statusSlot={
-                        <div className={`rounded-lg border px-3 py-2 text-xs font-medium ${isFirebaseConfigured ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400" : "border-amber-500/30 bg-amber-500/10 text-amber-300"}`}>
+                        <div className={`rounded-lg border px-3 py-2 text-xs font-semibold ${isFirebaseConfigured ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-600" : "border-amber-500/35 bg-amber-500/10 text-amber-600"}`}>
                           {isFirebaseConfigured
                             ? "Web config is saved and the server reports Firebase Admin credentials (env)."
                             : settingsForm.firebaseAdminFromEnv
@@ -7551,7 +8081,7 @@ const Dashboard = () => {
                     >
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <Input label="API Key - paste here" type="password" value={settingsForm.firebaseApiKey} onChange={(e) => setSettingsForm((p) => ({ ...p, firebaseApiKey: e.target.value }))} id="setting-firebase-api-key" />
-                        <Input label="Auth Domain - paste here" value={settingsForm.firebaseAuthDomain} onChange={(e) => setSettingsForm((p) => ({ ...p, firebaseAuthDomain: e.target.value }))} id="setting-firebase-auth-domain" placeholder="your-project.firebaseapp.com" helper="Must be your-project-id.firebaseapp.com from Firebase → Project settings → Web app (never your Vercel/Render URL). Putting a deploy URL here breaks OAuth: Google sends you to that-host/__/auth/handler and you get 404. Authorized domains is separate - add Render hostname there." />
+                        <Input label="Auth Domain - paste here" value={settingsForm.firebaseAuthDomain} onChange={(e) => setSettingsForm((p) => ({ ...p, firebaseAuthDomain: e.target.value }))} id="setting-firebase-auth-domain" placeholder="your-project.firebaseapp.com" helper="Must be your-project-id.firebaseapp.com from Firebase Ã¢â€ â€™ Project settings Ã¢â€ â€™ Web app (never your Vercel/Render URL). Putting a deploy URL here breaks OAuth: Google sends you to that-host/__/auth/handler and you get 404. Authorized domains is separate - add Render hostname there." />
                         <Input label="Project ID - paste here" value={settingsForm.firebaseProjectId} onChange={(e) => setSettingsForm((p) => ({ ...p, firebaseProjectId: e.target.value }))} id="setting-firebase-project-id" />
                         <Input label="App ID - paste here" type="password" value={settingsForm.firebaseAppId} onChange={(e) => setSettingsForm((p) => ({ ...p, firebaseAppId: e.target.value }))} id="setting-firebase-app-id" />
                         <Input label="Storage bucket - paste here" value={settingsForm.firebaseStorageBucket} onChange={(e) => setSettingsForm((p) => ({ ...p, firebaseStorageBucket: e.target.value }))} id="setting-firebase-storage-bucket" />
@@ -7577,7 +8107,7 @@ const Dashboard = () => {
                       description="If you use Google sign-in flows that need a separate OAuth client, paste those credentials here. Many setups only need Firebase above."
                       whereToFind={
                         <>
-                          Google Cloud Console → <span className="text-text-secondary">APIs &amp; Services</span> → <span className="text-text-secondary">Credentials</span> → OAuth 2.0 Client IDs → copy <strong className="text-text-primary">Client ID</strong> and <strong className="text-text-primary">Client secret</strong>.
+                          Google Cloud Console Ã¢â€ â€™ <span className="text-text-secondary">APIs &amp; Services</span> Ã¢â€ â€™ <span className="text-text-secondary">Credentials</span> Ã¢â€ â€™ OAuth 2.0 Client IDs Ã¢â€ â€™ copy <strong className="text-text-primary">Client ID</strong> and <strong className="text-text-primary">Client secret</strong>.
                         </>
                       }
                       saveLabel="Save Google OAuth"
@@ -7642,7 +8172,7 @@ const Dashboard = () => {
                               {tx.razorpayPaymentId || tx.paymentId || tx.razorpayOrderId || "N/A"}
                             </td>
                             <td className="py-3 px-4 font-medium text-text-primary">
-                              ₹{Number(tx.amount || 0).toLocaleString("en-IN")}
+                              Ã¢â€šÂ¹{Number(tx.amount || 0).toLocaleString("en-IN")}
                             </td>
                             <td className="py-3 px-4">
                               <span className={`px-2 py-1 rounded-full text-xs font-medium ${tx.status === 'success' ? 'bg-emerald-500/10 text-emerald-400' : tx.status === 'failed' ? 'bg-red-500/10 text-red-400' : tx.status === 'cancelled' ? 'bg-slate-500/10 text-slate-300' : 'bg-amber-500/10 text-amber-400'}`}>
@@ -7675,7 +8205,7 @@ const Dashboard = () => {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   { label: "Total Bookings",  value: liveAnalytics.total,           icon: FileText,   color: "text-cyan",        bg: "bg-cyan/10",          suffix: "" },
-                  { label: "Total Revenue",   value: `₹${liveAnalytics.revenue}`,   icon: IndianRupee, color: "text-gold",        bg: "bg-gold/10",          suffix: "" },
+                  { label: "Total Revenue",   value: `Ã¢â€šÂ¹${liveAnalytics.revenue}`,   icon: IndianRupee, color: "text-gold",        bg: "bg-gold/10",          suffix: "" },
                   { label: "Pending Review", value: liveAnalytics.pendingReview,          icon: Clock,      color: "text-amber-400",   bg: "bg-amber-500/10",     suffix: "" },
                   { label: "Approval Rate",   value: liveAnalytics.approvalRate,    icon: TrendingUp, color: "text-emerald-400", bg: "bg-emerald-500/10",   suffix: "%" },
                 ].map(({ label, value, icon: Icon, color, bg, suffix }, i) => (
@@ -7735,7 +8265,7 @@ const Dashboard = () => {
                       <LineChart data={MONTHLY_REVENUE}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
                         <XAxis dataKey="month" tick={{ fill: "#9ca3af", fontSize: 12 }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fill: "#9ca3af", fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}`} />
+                        <YAxis tick={{ fill: "#9ca3af", fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={(v) => `Ã¢â€šÂ¹${v}`} />
                         <Tooltip content={<CustomTooltip />} cursor={{ stroke: '#0284c7', strokeWidth: 1, strokeDasharray: '4 4' }} />
                         <Line
                           type="monotone"
@@ -7839,23 +8369,21 @@ const Dashboard = () => {
                     </div>
 
                     {/* Status filter */}
-                    <div className="flex items-center gap-2 bg-white border border-[#e9edf3] rounded-[10px] px-3 py-2">
-                      <Filter size={14} className="text-[#64748b]" />
-                      <select
-                        value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
-                        className="bg-transparent text-[13px] font-medium text-[#0b1220] focus:outline-none cursor-pointer"
-                        id="admin-status-filter"
-                      >
-                        <option value="all">All Status</option>
-                        <option value="pending">Pending</option>
-                        <option value="submitted">Submitted</option>
-                        <option value="review">Under Review</option>
-                        <option value="approved">Approved</option>
-                        <option value="rejected">Rejected</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
-                    </div>
+                    <ThemeSelect
+                      id="admin-status-filter"
+                      value={statusFilter}
+                      onChange={setStatusFilter}
+                      icon={Filter}
+                      options={[
+                        { value: "all", label: "All Status" },
+                        { value: "pending", label: "Pending" },
+                        { value: "submitted", label: "Submitted" },
+                        { value: "review", label: "Under Review" },
+                        { value: "approved", label: "Approved" },
+                        { value: "rejected", label: "Rejected" },
+                        { value: "cancelled", label: "Cancelled" },
+                      ]}
+                    />
                   </div>
 
                   {/* Google Sheets Link */}
@@ -7960,7 +8488,7 @@ const Dashboard = () => {
                                 </span>
                               </td>
                               <td className="px-3 py-3 text-[13px] font-bold text-[#0b1220] whitespace-nowrap">
-                                ₹{Number(b.fee || 0).toLocaleString("en-IN")}
+                                Ã¢â€šÂ¹{Number(b.fee || 0).toLocaleString("en-IN")}
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
                                 <div className="space-y-1">
@@ -8088,77 +8616,146 @@ const Dashboard = () => {
           )}</div>
 
 <Card className={isControlSectionVisible("site-logo") ? "" : "hidden"}>
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-6">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <h2 className="font-semibold text-text-primary flex items-center gap-2">
-                            <ImageIcon size={18} className="text-cyan" />
-                            Site Logo
-                          </h2>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-6 pb-5 border-b border-border">
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-surface-3 text-cyan border border-[#cfe0ff] grid place-items-center shrink-0">
+                          <ImageIcon size={18} />
                         </div>
-                        <p className="text-xs text-text-muted mt-1.5 max-w-2xl leading-relaxed">
-                          Upload one shared brand logo for the public site, user dashboard, admin panel, and footer. Removing it restores the built-in default logo everywhere.
-                        </p>
-                        <p className="text-xs text-text-muted mt-3 leading-relaxed">
-                          Format: <span className="text-text-primary font-medium">WEBP</span> ? File size: <span className="text-text-primary font-medium">under 50 KB</span> ? Recommended dimensions: <span className="text-text-primary font-medium">480 x 160 px</span> or <span className="text-text-primary font-medium">600 x 180 px</span> with tight crop and no extra transparent padding.
-                        </p>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base font-bold text-text-primary">
+                              Site Logo &amp; Branding
+                            </h2>
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-surface-3 text-cyan border border-[#cfe0ff]">
+                              {String(settingsForm.footerLogo || "").trim() ? "Custom Logo Active" : "Built-in Default"}
+                            </span>
+                          </div>
+                          <p className="text-xs text-text-muted mt-1 max-w-2xl leading-relaxed">
+                            Upload one shared brand logo for the public website header, user dashboard, and footer. Removing it restores the default Visa &amp; Voyage logo.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 mt-3">
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+                              Formats: <strong className="text-text-primary">WEBP, PNG, JPG</strong>
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+                              Output: <strong className="text-text-primary">Auto-WEBP Under 50 KB</strong>
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+                              Recommended: <strong className="text-text-primary">480Ãƒâ€”160 or 600Ãƒâ€”180 px</strong>
+                            </span>
+                          </div>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-                      <div className="rounded-2xl border border-border bg-surface-2/20 p-4">
-                        <div className="flex flex-col gap-4">
-                          <div className="flex flex-wrap items-center gap-3">
-                            <input
-                              type="file"
-                              accept="image/webp"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                const ok = handleSiteLogoFileChange(file);
-                                if (!ok) e.target.value = "";
-                              }}
-                              className="text-sm"
-                            />
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              disabled={!String(settingsForm.footerLogo || "").trim()}
-                              onClick={() => setSettingsForm((prev) => ({ ...prev, footerLogo: "" }))}
-                            >
-                              Remove Logo
-                            </Button>
+                    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+                      {/* Upload & Save Controls */}
+                      <div className="rounded-2xl border border-border bg-surface-2 p-5 flex flex-col justify-between gap-4">
+                        <label
+                          htmlFor="site-logo-file-input"
+                          className="group flex flex-col items-center justify-center text-center rounded-xl border-2 border-dashed border-border hover:border-cyan bg-background px-5 py-7 transition-colors cursor-pointer"
+                        >
+                          <div className="w-11 h-11 rounded-xl bg-surface-3 text-cyan grid place-items-center mb-3 group-hover:scale-105 transition-transform">
+                            <UploadCloud size={20} />
                           </div>
-                          <div className="flex flex-wrap items-center gap-3">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              leftIcon={<Save size={15} />}
-                              loading={savingSettingsKey === "site-logo"}
-                              onClick={() =>
-                                saveSettingsPartial(
-                                  "site-logo",
-                                  { footerLogo: settingsForm.footerLogo },
-                                  "Site logo updated successfully."
-                                )
-                              }
-                            >
-                              Save Site Logo
-                            </Button>
-                          </div>
+                          <span className="text-sm font-bold text-text-primary">
+                            Click to choose a logo file (PNG, JPG, WEBP)
+                          </span>
+                          <span className="text-xs text-text-muted mt-1">
+                            Automatically converted &amp; compressed to crisp WEBP under 50 KB
+                          </span>
+                          <input
+                            id="site-logo-file-input"
+                            type="file"
+                            accept="image/webp,image/png,image/jpeg,image/svg+xml,.webp,.png,.jpg,.jpeg,.svg"
+                            onChange={async (e) => {
+                              const inputEl = e.target;
+                              const file = inputEl.files?.[0];
+                              await handleSiteLogoFileChange(file);
+                              inputEl.value = "";
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            leftIcon={<Trash2 size={14} />}
+                            disabled={!String(settingsForm.footerLogo || "").trim()}
+                            onClick={() => {
+                              setSiteLogoMeta(null);
+                              setSettingsForm((prev) => ({ ...prev, footerLogo: "" }));
+                            }}
+                          >
+                            Reset to Default
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            leftIcon={<Save size={15} />}
+                            loading={savingSettingsKey === "site-logo"}
+                            onClick={() =>
+                              saveSettingsPartial(
+                                "site-logo",
+                                { footerLogo: settingsForm.footerLogo },
+                                "Site logo updated successfully."
+                              )
+                            }
+                          >
+                            Save Site Logo
+                          </Button>
                         </div>
                       </div>
 
-                      <div className="rounded-2xl border border-border bg-background p-4">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-text-muted mb-3">
-                          Preview
-                        </p>
-                        <div className="min-h-[120px] rounded-xl border border-border bg-white px-4 py-5 flex items-center">
+                      {/* Live Logo Preview Card */}
+                      <div className="rounded-2xl border border-border bg-surface-2 p-4 flex flex-col justify-between gap-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                            Live Header Preview
+                          </span>
+                          <div className="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px] font-semibold">
+                            <button
+                              type="button"
+                              onClick={() => setLogoPreviewDark(false)}
+                              className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                                !logoPreviewDark ? "bg-cyan text-white" : "text-text-muted hover:text-text-primary"
+                              }`}
+                            >
+                              Light
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLogoPreviewDark(true)}
+                              className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                                logoPreviewDark ? "bg-cyan text-white" : "text-text-muted hover:text-text-primary"
+                              }`}
+                            >
+                              Dark
+                            </button>
+                          </div>
+                        </div>
+
+                        <div
+                          data-tone-preserve="true"
+                          style={{ backgroundColor: logoPreviewDark ? "#18191c" : "#ffffff" }}
+                          className="min-h-[140px] rounded-xl border border-border px-5 py-6 flex items-center justify-center transition-colors"
+                        >
                           <img
                             src={settingsForm.footerLogo || "/images/visa-voyage-logo.webp"}
                             alt="Site logo preview"
-                            className="block h-16 w-auto object-contain"
+                            className="block h-12 sm:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain"
                           />
                         </div>
+
+                        <p className="text-[11px] text-text-muted text-center">
+                          {siteLogoMeta?.width
+                            ? siteLogoMeta.compressed
+                              ? `Compressed: ${siteLogoMeta.width}Ãƒâ€”${siteLogoMeta.height} px Ã‚Â· ${siteLogoMeta.sizeKb} KB (from ${siteLogoMeta.originalSizeKb} KB)`
+                              : `Selected: ${siteLogoMeta.width}Ãƒâ€”${siteLogoMeta.height} px Ã‚Â· ${siteLogoMeta.sizeKb} KB (rendered at navbar height)`
+                            : "Toggle Light/Dark preview to check contrast at actual navbar size."}
+                        </p>
                       </div>
                     </div>
                   </Card>
@@ -8354,7 +8951,7 @@ const Dashboard = () => {
                     <a href="https://unsplash.com/oauth/applications" target="_blank" rel="noopener noreferrer" className="text-cyan hover:underline">
                       unsplash.com/oauth/applications
                     </a>{" "}
-                    → your app → copy <strong className="text-text-primary">Application ID</strong> (optional),{" "}
+                    Ã¢â€ â€™ your app Ã¢â€ â€™ copy <strong className="text-text-primary">Application ID</strong> (optional),{" "}
                     <strong className="text-text-primary">Access Key</strong> (required for image fetch), and{" "}
                     <strong className="text-text-primary">Secret Key</strong> (optional; for OAuth only).
                   </>
@@ -8411,7 +9008,7 @@ const Dashboard = () => {
                   <p className="text-xs text-text-muted leading-relaxed">
                     Calls the Unsplash Search API the way the site does: <span className="text-text-primary font-medium">country name first</span> ("France", "France travel", ...), then famous-place phrases for that slug, then a few landmark fallbacks. No forced orientation unless you set <code className="text-text-secondary">UNSPLASH_ORIENTATION</code> in <code className="text-text-secondary">server/.env</code>. Results save to <span className="text-text-primary font-medium">Country.imageUrl</span>.
                     Work runs in batches (10 countries per request, repeated until done) with delays to respect rate limits - keep this tab open until the success toast.
-                    Watch the status line below while it runs. In DevTools → Network, each <code className="text-text-secondary">refresh-unsplash-images</code> request completes one batch.
+                    Watch the status line below while it runs. In DevTools Ã¢â€ â€™ Network, each <code className="text-text-secondary">refresh-unsplash-images</code> request completes one batch.
                     <span className="text-text-primary font-medium">Featured / trending</span> countries (the ones marked "Show as trending" in Country Manager - same list as the landing page) can be refreshed alone with landmark searches. "Fetch all" processes those first, then every other country.
                     You can use the Access Key above without saving first; saving stores it for CLI scripts.
                   </p>
@@ -8460,7 +9057,7 @@ const Dashboard = () => {
                 description="Used when customers pay on the site. Paste both keys from the same Razorpay account."
                 whereToFind={
                   <>
-                    Razorpay Dashboard → <span className="text-text-secondary">Account &amp; Settings</span> →{" "}
+                    Razorpay Dashboard Ã¢â€ â€™ <span className="text-text-secondary">Account &amp; Settings</span> Ã¢â€ â€™{" "}
                     <span className="text-text-secondary">API Keys</span>: copy <strong className="text-text-primary">Key ID</strong> and{" "}
                     <strong className="text-text-primary">Key Secret</strong> into the fields below.
                   </>
@@ -8529,23 +9126,281 @@ const Dashboard = () => {
               </SettingsSectionCard>
               </div>
 
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start min-w-0">
               <div
                 className={
                   isControlSectionVisible("searchbar")
-                    ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch flex flex-col gap-6"
+                    ? "w-full min-w-0 max-w-none flex-1 xl:col-span-2 self-stretch flex flex-col gap-5"
                     : "hidden"
                 }
               >
-                <Card>
-                  <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <h2 className="font-semibold text-text-primary">Searchbar Settings</h2>
-                      <p className="text-xs text-text-muted">Manage searchbar configuration.</p>
+                <Card className="w-full min-w-0 max-w-none">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-border">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl border border-border bg-surface-2 text-cyan grid place-items-center shrink-0">
+                        <Search size={18} />
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="text-base font-bold text-text-primary">Searchbar Settings</h2>
+                        <p className="text-xs text-text-muted mt-0.5">
+                          Edit the Landing Page Hero searchbar text and configure the Navbar searchbar separately right here.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        leftIcon={<RotateCcw size={14} />}
+                        onClick={() =>
+                          setSettingsForm((p) => ({
+                            ...p,
+                            heroSearchPlaceholder: "Search country",
+                            navbarSearchPlaceholder: "Search country",
+                          }))
+                        }
+                      >
+                        Reset Defaults
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        leftIcon={<Save size={15} />}
+                        loading={savingSettingsKey === "searchbar"}
+                        onClick={() => {
+                          const heroSearchPlaceholder =
+                            String(settingsForm.heroSearchPlaceholder || "").trim() || "Search country";
+                          const navbarSearchPlaceholder =
+                            String(settingsForm.navbarSearchPlaceholder || "").trim() || "Search country";
+                          saveSettingsPartial(
+                            "searchbar",
+                            { heroSearchPlaceholder, navbarSearchPlaceholder },
+                            "Searchbar settings updated successfully"
+                          );
+                        }}
+                      >
+                        Save Searchbar Settings
+                      </Button>
                     </div>
                   </div>
-                  <div className="bg-surface-2 border border-border rounded-xl p-8 text-center text-text-muted">
-                    Searchbar settings coming soon!
+
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                    {/* Left Side: Separate Hero & Navbar Searchbar Settings */}
+                    <div className="xl:col-span-6 space-y-5 min-w-0">
+                      <div className="rounded-2xl border border-border bg-surface-2/60 p-5 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-cyan/15 text-cyan text-xs font-bold">
+                              1
+                            </span>
+                            <h3 className="text-sm font-semibold text-text-primary truncate">
+                              Landing Page Hero Searchbar
+                            </h3>
+                          </div>
+                          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full border border-border bg-surface text-text-muted shrink-0">
+                            Home Hero
+                          </span>
+                        </div>
+                        <Input
+                          id="setting-hero-search-placeholder"
+                          label="Search Input Placeholder Text"
+                          value={settingsForm.heroSearchPlaceholder ?? ""}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({
+                              ...p,
+                              heroSearchPlaceholder: e.target.value,
+                            }))
+                          }
+                          placeholder="Search country"
+                          helper='Default: "Search country". Shown inside the main hero search bar on the homepage.'
+                        />
+                      </div>
+
+                      <div className="rounded-2xl border border-border bg-surface-2/60 p-5 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-cyan/15 text-cyan text-xs font-bold">
+                              2
+                            </span>
+                            <h3 className="text-sm font-semibold text-text-primary truncate">
+                              Navbar Searchbar Setting
+                            </h3>
+                          </div>
+                          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full border border-border bg-surface text-text-muted shrink-0">
+                            Top Header Bar
+                          </span>
+                        </div>
+                        <Input
+                          id="setting-navbar-search-placeholder"
+                          label="Navbar Search Placeholder Text"
+                          value={settingsForm.navbarSearchPlaceholder ?? ""}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({
+                              ...p,
+                              navbarSearchPlaceholder: e.target.value,
+                            }))
+                          }
+                          placeholder="Search country"
+                          helper='Default: "Search country". Shown in the top navigation bar (scrolled Home header, inner pages, and mobile menu).'
+                        />
+                      </div>
+                    </div>
+
+                    {/* Right Side: Interactive Live Preview */}
+                    <div className="xl:col-span-6 min-w-0 rounded-2xl border border-border bg-surface-2/40 p-5 space-y-4">
+                      <div className="flex items-center justify-between border-b border-border pb-3 gap-2">
+                        <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
+                          <Eye size={16} className="text-cyan" />
+                          Live Preview
+                        </h3>
+                        <span className="text-[11px] text-text-muted">
+                          Click either searchbar to edit
+                        </span>
+                      </div>
+
+                      <div
+                        data-tone-preserve="true"
+                        className="rounded-2xl border border-[#2D2B22]/10 p-4 space-y-5 overflow-hidden"
+                        style={{ backgroundColor: "#EEDFC7", color: "#2D2B22" }}
+                      >
+                        {/* 1. Navbar Searchbar Preview */}
+                        <div className="space-y-1.5">
+                          <p
+                            className="text-[11px] font-bold uppercase tracking-wider"
+                            style={{ color: "#6E6A59" }}
+                          >
+                            Navbar Searchbar
+                          </p>
+                          <div
+                            className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 border border-[#2D2B22]/10 min-w-0"
+                            style={{
+                              backgroundColor: "#E4D3B7",
+                              boxShadow: "0 4px 12px rgba(45,43,34,0.08)",
+                            }}
+                          >
+                            <div className="flex items-center shrink-0">
+                              <img
+                                src={settingsForm.siteLogo || settingsForm.footerLogo || "/images/visa-voyage-logo.webp"}
+                                alt="Visa & Voyage"
+                                className="h-5 sm:h-6 w-auto object-contain"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-1.5 min-w-0 justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const el = document.getElementById("setting-navbar-search-placeholder");
+                                  el?.focus();
+                                  el?.select?.();
+                                }}
+                                title="Click to edit Navbar searchbar text"
+                                className="w-[140px] sm:w-[175px] max-w-full flex items-center justify-between gap-1.5 rounded-[12px] pl-3 pr-1 py-1 text-left transition hover:ring-2 hover:ring-[#607938]/40 cursor-pointer"
+                                style={{
+                                  backgroundColor: "#EEDFC7",
+                                  boxShadow:
+                                    "inset 2px 2px 5px rgba(45,43,34,0.14), inset -2px -2px 5px rgba(255,255,255,0.48)",
+                                }}
+                              >
+                                <span
+                                  className="text-[11px] truncate"
+                                  style={{ color: "#6E6A59" }}
+                                >
+                                  {String(settingsForm.navbarSearchPlaceholder || "").trim() ||
+                                    "Search country"}
+                                </span>
+                                <span
+                                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[9px] text-white"
+                                  style={{ backgroundColor: "#607938" }}
+                                >
+                                  <Search size={12} />
+                                </span>
+                              </button>
+
+                              <span
+                                className="hidden sm:inline-flex items-center gap-1 rounded-[10px] px-2.5 h-8 text-[11px] font-semibold shrink-0"
+                                style={{
+                                  backgroundColor: "#EEDFC7",
+                                  color: "#2D2B22",
+                                  boxShadow:
+                                    "3px 3px 6px rgba(45,43,34,0.12), -2px -2px 5px rgba(255,255,255,0.45)",
+                                }}
+                              >
+                                <BookOpen size={12} />
+                                Blog
+                              </span>
+
+                              <span
+                                className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-[10px] shrink-0"
+                                style={{
+                                  backgroundColor: "#EEDFC7",
+                                  color: "#607938",
+                                  boxShadow:
+                                    "3px 3px 6px rgba(45,43,34,0.12), -2px -2px 5px rgba(255,255,255,0.45)",
+                                }}
+                              >
+                                <Bell size={13} />
+                              </span>
+
+                              <span
+                                className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-[10px] shrink-0"
+                                style={{
+                                  backgroundColor: "#EEDFC7",
+                                  color: "#607938",
+                                  boxShadow:
+                                    "3px 3px 6px rgba(45,43,34,0.12), -2px -2px 5px rgba(255,255,255,0.45)",
+                                }}
+                              >
+                                <User size={13} />
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 2. Hero Searchbar Preview */}
+                        <div className="space-y-1.5">
+                          <p
+                            className="text-[11px] font-bold uppercase tracking-wider"
+                            style={{ color: "#6E6A59" }}
+                          >
+                            Landing Page Hero Searchbar
+                          </p>
+                          <div className="py-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const el = document.getElementById("setting-hero-search-placeholder");
+                                el?.focus();
+                                el?.select?.();
+                              }}
+                              title="Click to edit Hero searchbar text"
+                              className="w-full flex items-center justify-between gap-3 rounded-[14px] pl-4 pr-1.5 py-1.5 text-left transition hover:ring-2 hover:ring-[#607938]/40 cursor-pointer"
+                              style={{
+                                backgroundColor: "#EEDFC7",
+                                boxShadow:
+                                  "inset 2px 2px 6px rgba(45,43,34,0.14), inset -2px -2px 6px rgba(255,255,255,0.5)",
+                              }}
+                            >
+                              <span
+                                className="text-sm truncate"
+                                style={{ color: "#6E6A59" }}
+                              >
+                                {String(settingsForm.heroSearchPlaceholder || "").trim() ||
+                                  "Search country"}
+                              </span>
+                              <span
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-white"
+                                style={{ backgroundColor: "#607938" }}
+                              >
+                                <Search size={15} />
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </Card>
               </div>
@@ -8553,45 +9408,250 @@ const Dashboard = () => {
               <div
                 className={
                   isControlSectionVisible("filter")
-                    ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch flex flex-col gap-6"
+                    ? "w-full min-w-0 max-w-none flex-1 xl:col-span-2 self-stretch flex flex-col gap-5"
                     : "hidden"
                 }
               >
-                <Card>
-                  <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <h2 className="font-semibold text-text-primary">Filter Settings</h2>
-                      <p className="text-xs text-text-muted">Manage search filter options.</p>
+                <Card className="w-full min-w-0 max-w-none">
+                  <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+                    <div className="w-12 h-12 rounded-2xl border border-border bg-surface-2 text-cyan grid place-items-center mb-4">
+                      <Clock size={22} />
                     </div>
+                    <span className="inline-flex items-center rounded-full border border-border bg-surface-2 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-text-secondary mb-3">
+                      Coming Soon in Future
+                    </span>
+                    <h2 className="text-base font-bold text-text-primary">
+                      No Settings Needed
+                    </h2>
+                    <p className="text-xs text-text-muted mt-1.5 max-w-md leading-relaxed">
+                      Filter settings will be available here in a future update.
+                    </p>
                   </div>
-                  <div className="bg-surface-2 border border-border rounded-xl p-6">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-medium text-text-primary">Show Filter Bar</p>
-                        <p className="text-xs text-text-muted mt-1">Display the visa filter options on the landing page</p>
+                </Card>
+              </div>
+
+              <div
+                className={
+                  isControlSectionVisible("landing-highlights")
+                    ? "w-full min-w-0 max-w-none flex-1 xl:col-span-2 self-stretch flex flex-col gap-5"
+                    : "hidden"
+                }
+              >
+                <Card className="w-full min-w-0 max-w-none flex-1 self-stretch">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 mb-6 border-b border-border">
+                    <div className="flex items-start gap-3 flex-1 min-w-0">
+                      <div className="w-10 h-10 rounded-xl border border-border bg-surface-2 text-cyan grid place-items-center shrink-0">
+                        <FileText size={18} />
                       </div>
-                      <DisplayToggle
-                        active={!settingsForm?.landingPage?.hideFilter}
-                        onClick={() => {
-                          const v = !settingsForm?.landingPage?.hideFilter;
-                          setSettingsForm(p => ({
-                            ...p,
-                            landingPage: { ...(p.landingPage || {}), hideFilter: v }
-                          }));
-                        }}
-                        labelOn="Visible"
-                        labelOff="Hidden"
-                      />
+                      <div className="min-w-0">
+                        <h2 className="text-base font-bold text-text-primary">
+                          Landing Page Highlights
+                        </h2>
+                        <p className="text-xs text-text-muted mt-0.5 max-w-2xl leading-relaxed">
+                          Customize the 4 highlight cards shown below the Hero search bar on the landing page. Click any card item in the Live Preview to jump directly to its field.
+                        </p>
+                      </div>
                     </div>
-                    
-                    <div className="mt-6 flex justify-end">
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        leftIcon={<RotateCcw size={14} />}
+                        onClick={() =>
+                          setSettingsForm((p) => ({
+                            ...p,
+                            landingHeroHighlights: LANDING_HERO_HIGHLIGHTS_DEFAULT.map((item, idx) => ({
+                              icon: LANDING_HIGHLIGHT_ICONS[idx] || "Zap",
+                              title: item.title,
+                              body: item.body,
+                            })),
+                          }))
+                        }
+                      >
+                        Reset Defaults
+                      </Button>
                       <Button
                         variant="primary"
-                        onClick={() => saveSettingsPartial("landingPage", { hideFilter: settingsForm?.landingPage?.hideFilter })}
-                        leftIcon={<Save size={16} />}
+                        size="sm"
+                        className="shrink-0"
+                        leftIcon={<Save size={15} />}
+                        loading={savingSettingsKey === "landing-highlights"}
+                        onClick={() => {
+                          const landingHeroHighlights = (settingsForm.landingHeroHighlights || []).map((item, index) => ({
+                            icon: String(item?.icon ?? "").trim() || LANDING_HIGHLIGHT_ICONS[index],
+                            title: String(item?.title ?? LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.title ?? "").trim(),
+                            body: String(item?.body ?? LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.body ?? "").trim(),
+                          }));
+                          saveSettingsPartial("landing-highlights", { landingHeroHighlights }, "Landing page highlights updated successfully", "Failed to update landing page highlights");
+                        }}
                       >
-                        Save Settings
+                        Save Landing Highlights
                       </Button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                    {/* Left Side: Independent Scrollable Form */}
+                    <div className="xl:col-span-6 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-4 xl:max-h-[calc(100vh-140px)] xl:overflow-y-auto xl:pr-1.5">
+                      {(settingsForm.landingHeroHighlights || []).map((item, index) => {
+                        const iconName = item?.icon || LANDING_HIGHLIGHT_ICONS[index] || "Zap";
+                        const CardIcon = AVAILABLE_ICONS[iconName] || AVAILABLE_ICONS["Zap"];
+                        return (
+                          <div key={`landing-highlight-${index}`} className="rounded-2xl border border-border bg-surface-2/60 p-4 space-y-3 min-w-0">
+                            <div className="flex items-center justify-between gap-2 pb-1 border-b border-border/60">
+                              <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-text-secondary">
+                                <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-cyan/15 text-cyan text-[11px] font-bold">
+                                  {index + 1}
+                                </span>
+                                Card {index + 1}
+                              </span>
+                              <CardIcon size={15} className="text-cyan" />
+                            </div>
+                            <HighlightIconSelect
+                              id={`landing-highlight-icon-${index}`}
+                              label="Icon"
+                              value={iconName}
+                              dropUp={index >= 2}
+                              onChange={(nextIcon) =>
+                                setSettingsForm((p) => {
+                                  const next = [...(p.landingHeroHighlights || [])];
+                                  next[index] = { ...(next[index] || {}), icon: nextIcon };
+                                  return { ...p, landingHeroHighlights: next };
+                                })
+                              }
+                            />
+                            <Input
+                              id={`landing-highlight-title-${index}`}
+                              label="Title"
+                              value={item?.title ?? ""}
+                              onChange={(e) =>
+                                setSettingsForm((p) => {
+                                  const next = [...(p.landingHeroHighlights || [])];
+                                  next[index] = { ...(next[index] || {}), title: e.target.value };
+                                  return { ...p, landingHeroHighlights: next };
+                                })
+                              }
+                              placeholder={LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.title || "Enter card title"}
+                            />
+                            <Textarea
+                              id={`landing-highlight-body-${index}`}
+                              label="Description"
+                              rows={2}
+                              value={item?.body ?? ""}
+                              onChange={(e) =>
+                                setSettingsForm((p) => {
+                                  const next = [...(p.landingHeroHighlights || [])];
+                                  next[index] = { ...(next[index] || {}), body: e.target.value };
+                                  return { ...p, landingHeroHighlights: next };
+                                })
+                              }
+                              placeholder={LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.body || "Enter card description"}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Right Side: Live Website Preview */}
+                    <div className="xl:col-span-6 min-w-0 xl:sticky xl:top-4 xl:max-h-[calc(100vh-140px)] xl:overflow-y-auto rounded-2xl border border-border bg-surface-2/40 p-5 space-y-4">
+                      <div className="flex items-center justify-between border-b border-border pb-3 gap-2">
+                        <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
+                          <Eye size={16} className="text-cyan" />
+                          Live Website Preview
+                        </h3>
+                        <span className="text-[11px] text-text-muted">
+                          Click any icon, title, or text to edit
+                        </span>
+                      </div>
+
+                      <div
+                        data-tone-preserve="true"
+                        className="rounded-2xl border border-[#2D2B22]/10 p-4 space-y-4"
+                        style={{ backgroundColor: "#EEDFC7", color: "#2D2B22" }}
+                      >
+                        <div className="max-w-sm mx-auto opacity-85">
+                          <div
+                            className="flex items-center justify-between gap-2 rounded-2xl pl-3.5 pr-1.5 py-1.5"
+                            style={{
+                              backgroundColor: "#EEDFC7",
+                              boxShadow:
+                                "inset 2px 2px 5px rgba(45,43,34,0.12), inset -2px -2px 5px rgba(255,255,255,0.45)",
+                            }}
+                          >
+                            <span className="text-xs truncate" style={{ color: "#6E6A59" }}>
+                              {String(settingsForm.heroSearchPlaceholder || "").trim() || "Search country"}
+                            </span>
+                            <span
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-white"
+                              style={{ backgroundColor: "#607938" }}
+                            >
+                              <Search size={12} />
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          className="rounded-2xl p-4 border border-[#2D2B22]/10"
+                          style={{
+                            backgroundColor: "#EADAC0",
+                            boxShadow:
+                              "4px 4px 12px rgba(45,43,34,0.10), -3px -3px 10px rgba(255,255,255,0.42)",
+                          }}
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            {(settingsForm.landingHeroHighlights || []).map((item, index) => {
+                              const iconName = item?.icon || LANDING_HIGHLIGHT_ICONS[index] || "Zap";
+                              const Icon = AVAILABLE_ICONS[iconName] || AVAILABLE_ICONS["Zap"];
+                              const title = String(item?.title ?? "").trim() || LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.title;
+                              const body = String(item?.body ?? "").trim() || LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.body;
+                              const focusHighlightField = (targetId) => {
+                                const el = document.getElementById(targetId);
+                                if (!el) return;
+                                el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                el.focus();
+                                if (typeof el.select === "function") el.select();
+                              };
+                              return (
+                                <div
+                                  key={`preview-${index}`}
+                                  className="flex items-start gap-2.5 rounded-xl p-2 transition hover:bg-[#607938]/10"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => focusHighlightField(`landing-highlight-icon-${index}`)}
+                                    title={`Edit Card ${index + 1} Icon`}
+                                    className="mt-0.5 shrink-0 rounded-lg p-1 transition hover:ring-2 hover:ring-[#607938]/40 cursor-pointer"
+                                    style={{ color: "#607938" }}
+                                  >
+                                    <Icon size={20} strokeWidth={1.9} />
+                                  </button>
+                                  <div className="min-w-0 flex-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => focusHighlightField(`landing-highlight-title-${index}`)}
+                                      title={`Edit Card ${index + 1} Title`}
+                                      className="block w-full text-left text-xs font-extrabold leading-snug rounded px-1 -mx-1 transition hover:bg-[#607938]/15 cursor-text"
+                                      style={{ color: "#2D2B22" }}
+                                    >
+                                      {title}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => focusHighlightField(`landing-highlight-body-${index}`)}
+                                      title={`Edit Card ${index + 1} Description`}
+                                      className="mt-0.5 block w-full text-left text-[11px] leading-relaxed rounded px-1 -mx-1 transition hover:bg-[#607938]/15 cursor-text"
+                                      style={{ color: "#6E6A59" }}
+                                    >
+                                      {body}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </Card>
@@ -8929,7 +9989,7 @@ const Dashboard = () => {
 
                               <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                                 <span className="font-semibold text-cyan">11 days selected</span>
-                                <span className="text-[10px] text-slate-400">15 Nov – 25 Nov 2026</span>
+                                <span className="text-[10px] text-slate-400">15 Nov Ã¢â‚¬â€œ 25 Nov 2026</span>
                               </div>
                             </div>
                           )}
@@ -9382,12 +10442,12 @@ const Dashboard = () => {
                         </div>
                       </div>
 
-                      {/* Part C: Payment Summary — Upload Documents Later Notice */}
+                      {/* Part C: Payment Summary Ã¢â‚¬â€ Upload Documents Later Notice */}
                       <div className="bg-surface-2 border border-border rounded-xl p-4 space-y-4">
                         <div className="flex items-center gap-2 pb-2 border-b border-border">
                           <div className="h-3.5 w-1 rounded-full bg-cyan" />
                           <h3 className="text-sm font-semibold text-text-primary">
-                            Payment Summary — "Upload Documents Later" Notice
+                            Payment Summary Ã¢â‚¬â€ "Upload Documents Later" Notice
                           </h3>
                         </div>
                         <p className="text-xs text-text-muted">
@@ -9395,7 +10455,7 @@ const Dashboard = () => {
                         </p>
                         <Input
                           label="Notice Title"
-                          placeholder="No worries — you can upload your documents anytime later."
+                          placeholder="No worries Ã¢â‚¬â€ you can upload your documents anytime later."
                           value={settingsForm.startApplicationPageCopy?.summaryDocNoticeTitle ?? ""}
                           onChange={(e) =>
                             setSettingsForm((p) => ({
@@ -9410,7 +10470,7 @@ const Dashboard = () => {
                         <Textarea
                           label="Notice Description"
                           rows={3}
-                          placeholder="After payment, your application will remain available in My Dashboard → Open Your Application → Upload Documents, where you can upload documents for each traveler whenever it’s convenient for you."
+                          placeholder="After payment, your application will remain available in My Dashboard Ã¢â€ â€™ Open Your Application Ã¢â€ â€™ Upload Documents, where you can upload documents for each traveler whenever itÃ¢â‚¬â„¢s convenient for you."
                           value={settingsForm.startApplicationPageCopy?.summaryDocNoticeDescription ?? ""}
                           onChange={(e) =>
                             setSettingsForm((p) => ({
@@ -10670,125 +11730,27 @@ const Dashboard = () => {
 
               <div
                 className={
-                  isControlSectionVisible("landing-highlights")
+                  isControlSectionVisible("user-notification-setting")
                     ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch"
                     : "hidden"
                 }
               >
-              <Card className="w-full max-w-none flex-1 self-stretch">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-5">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <h2 className="font-semibold text-text-primary flex items-center gap-2">
-                        <FileText size={18} className="text-cyan" />
-                        Landing Page Highlights
-                      </h2>
+                <Card>
+                  <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+                    <div className="w-12 h-12 rounded-2xl border border-border bg-surface-2 text-cyan grid place-items-center mb-4">
+                      <Clock size={22} />
                     </div>
-                    <p className="text-xs text-text-muted mt-1.5 max-w-2xl leading-relaxed">
-                      Manage the highlight cards displayed below the search bar on the landing page.
-                      The icon order stays the same on the client, while these
-                      <span className="text-text-primary font-medium"> titles</span> and
-                      <span className="text-text-primary font-medium"> descriptions</span> can be changed anytime from here.
+                    <span className="inline-flex items-center rounded-full border border-border bg-surface-2 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-text-secondary mb-3">
+                      Coming Soon in Future
+                    </span>
+                    <h2 className="text-base font-bold text-text-primary">
+                      No Settings Needed
+                    </h2>
+                    <p className="text-xs text-text-muted mt-1.5 max-w-md leading-relaxed">
+                      User notification controls will be available here in a future update.
                     </p>
                   </div>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="shrink-0"
-                    leftIcon={<Save size={15} />}
-                    loading={savingSettingsKey === "landing-highlights"}
-                    onClick={() => {
-                      const landingHeroHighlights = (settingsForm.landingHeroHighlights || []).map((item, index) => ({
-                        icon: String(item?.icon ?? "").trim() || LANDING_HIGHLIGHT_ICONS[index],
-                        title: String(item?.title ?? LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.title ?? "").trim(),
-                        body: String(item?.body ?? LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.body ?? "").trim(),
-                      }));
-                      saveSettingsPartial("landing-highlights", { landingHeroHighlights }, "Landing page highlights updated successfully", "Failed to update landing page highlights");
-                    }}
-                  >
-                    Save Landing Highlights
-                  </Button>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-[60%_40%] gap-8">
-                  {/* Left Side: Form */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 h-fit">
-                    {(settingsForm.landingHeroHighlights || []).map((item, index) => (
-                      <div key={`landing-highlight-${index}`} className="rounded-2xl border border-border bg-surface-2/60 p-4 space-y-3">
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-text-muted">
-                          Card {index + 1}
-                        </p>
-                        <Select
-                          label="Icon"
-                          value={item?.icon || LANDING_HIGHLIGHT_ICONS[index]}
-                          onChange={(e) =>
-                            setSettingsForm((p) => {
-                              const next = [...(p.landingHeroHighlights || [])];
-                              next[index] = { ...(next[index] || {}), icon: e.target.value };
-                              return { ...p, landingHeroHighlights: next };
-                            })
-                          }
-                          options={Object.keys(AVAILABLE_ICONS).map(k => ({ value: k, label: k }))}
-                        />
-                        <Input
-                          label="Title"
-                          value={item?.title ?? ""}
-                          onChange={(e) =>
-                            setSettingsForm((p) => {
-                              const next = [...(p.landingHeroHighlights || [])];
-                              next[index] = { ...(next[index] || {}), title: e.target.value };
-                              return { ...p, landingHeroHighlights: next };
-                            })
-                          }
-                          placeholder={LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.title || "Enter card title"}
-                        />
-                        <Textarea
-                          label="Description"
-                          rows={3}
-                          value={item?.body ?? ""}
-                          onChange={(e) =>
-                            setSettingsForm((p) => {
-                              const next = [...(p.landingHeroHighlights || [])];
-                              next[index] = { ...(next[index] || {}), body: e.target.value };
-                              return { ...p, landingHeroHighlights: next };
-                            })
-                          }
-                          placeholder={LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.body || "Enter card description"}
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Right Side: Live Preview */}
-                  <div className="rounded-2xl border border-border bg-surface-2/30 p-5 space-y-4">
-                    <h3 className="text-sm font-semibold text-text-primary border-b border-border pb-3 flex items-center gap-2">
-                      <ImageIcon size={16} className="text-cyan" />
-                      Live Preview
-                    </h3>
-                    <div className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
-                      <div className="grid gap-5 sm:grid-cols-2">
-                        {(settingsForm.landingHeroHighlights || []).map((item, index) => {
-                          const iconName = item?.icon || LANDING_HIGHLIGHT_ICONS[index] || "Zap";
-                          const Icon = AVAILABLE_ICONS[iconName] || AVAILABLE_ICONS["Zap"];
-                          const title = String(item?.title ?? "").trim() || LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.title;
-                          const body = String(item?.body ?? "").trim() || LANDING_HERO_HIGHLIGHTS_DEFAULT[index]?.body;
-                          return (
-                            <div key={`preview-${index}`} className="flex items-start gap-3 px-1">
-                              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-sky-50 text-cyan">
-                                <Icon size={18} />
-                              </div>
-                              <div>
-                                <p className="text-sm font-semibold text-[#16325f]">{title}</p>
-                                <p className="mt-1 text-xs leading-5 text-[#7388a8]">{body}</p>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </Card>
+                </Card>
               </div>
 
               <div
@@ -12244,6 +13206,12 @@ const Dashboard = () => {
                     savingSettingsKey={savingSettingsKey}
                     showToast={showToast}
                   />
+                </Card>
+              </div>
+
+              <div className={isControlSectionVisible("database-backup") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                <Card>
+                  <DatabaseBackupManager showToast={showToast} />
                 </Card>
               </div>
 

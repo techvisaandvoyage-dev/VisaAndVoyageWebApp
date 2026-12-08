@@ -138,12 +138,36 @@ const loadCachedFooter = () => {
 const Footer = () => {
   const currentYear = new Date().getFullYear();
   const siteLogo = useSiteLogo();
-  const [pages, setPages] = useState([]);
-  const [socialIcons, setSocialIcons] = useState([]);
+  const [pages, setPages] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem("vv_footer_extras_v1");
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed?.pages) ? parsed.pages : [];
+    } catch {
+      return [];
+    }
+  });
+  const [socialIcons, setSocialIcons] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem("vv_footer_extras_v1");
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed?.socialIcons) ? parsed.socialIcons : [];
+    } catch {
+      return [];
+    }
+  });
   const [cachedFooter] = useState(() => loadCachedFooter());
   const [footerContent, setFooterContent] = useState(cachedFooter.content);
   const [footerSections, setFooterSections] = useState(cachedFooter.sections);
-  const [activeCountryCount, setActiveCountryCount] = useState(0);
+  const [activeCountryCount, setActiveCountryCount] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem("vv_footer_extras_v1");
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Number(parsed?.activeCountryCount || 0);
+    } catch {
+      return 0;
+    }
+  });
   const [openSections, setOpenSections] = useState({});
 
   const toggleSection = (key) => {
@@ -164,17 +188,15 @@ const Footer = () => {
 
         if (!active) return;
 
-        if (pagesRes?.data?.success) {
-          setPages(Array.isArray(pagesRes.data.items) ? pagesRes.data.items : []);
-        } else {
-          setPages([]);
-        }
+        const nextPages = pagesRes?.data?.success && Array.isArray(pagesRes.data.items)
+          ? pagesRes.data.items
+          : null;
+        if (nextPages) setPages(nextPages);
 
-        if (iconsRes?.data?.success) {
-          setSocialIcons(Array.isArray(iconsRes.data.icons) ? iconsRes.data.icons : []);
-        } else {
-          setSocialIcons([]);
-        }
+        const nextIcons = iconsRes?.data?.success && Array.isArray(iconsRes.data.icons)
+          ? iconsRes.data.icons
+          : null;
+        if (nextIcons) setSocialIcons(nextIcons);
 
         if (footerConfigRes?.data?.success && footerConfigRes?.data?.config) {
           const config = footerConfigRes.data.config;
@@ -198,24 +220,26 @@ const Footer = () => {
           try {
             window.localStorage.setItem(FOOTER_CACHE_KEY, JSON.stringify({ content: nextContent, sections: nextSections }));
           } catch {}
-        } else {
-          setFooterContent(FOOTER_CONTENT_FALLBACK);
-          setFooterSections(FOOTER_CONTENT_FALLBACK.sections);
         }
 
-        if (countriesRes?.data?.success && Array.isArray(countriesRes.data.countries)) {
-          setActiveCountryCount(countriesRes.data.countries.length);
-        } else {
-          setActiveCountryCount(0);
-        }
+        const nextCount =
+          countriesRes?.data?.success && Array.isArray(countriesRes.data.countries)
+            ? countriesRes.data.countries.length
+            : null;
+        if (nextCount !== null) setActiveCountryCount(nextCount);
+
+        try {
+          window.localStorage.setItem(
+            "vv_footer_extras_v1",
+            JSON.stringify({
+              pages: nextPages ?? pages,
+              socialIcons: nextIcons ?? socialIcons,
+              activeCountryCount: nextCount ?? activeCountryCount,
+            })
+          );
+        } catch {}
       } catch {
-        if (active) {
-          setPages([]);
-          setSocialIcons([]);
-          setFooterContent(FOOTER_CONTENT_FALLBACK);
-          setFooterSections(FOOTER_CONTENT_FALLBACK.sections);
-          setActiveCountryCount(0);
-        }
+        /* keep cached footer on slow/failed network so UI never reverts to fallbacks */
       }
     };
 
@@ -251,11 +275,14 @@ const Footer = () => {
       <div className="w">
         <div className="fg">
           <div>
-            <Link to="/" replace className="inline-block" style={{ marginBottom: 16 }}>
+            <Link to="/" replace className="inline-flex items-center shrink-0" style={{ marginBottom: 16 }}>
               <img
-                src={brandLogo}
+                src={siteLogo}
+                onError={(e) => {
+                  if (e.currentTarget.src !== brandLogo) e.currentTarget.src = brandLogo;
+                }}
                 alt={`${footerContent.brandPrimaryText} ${footerContent.brandAccentText}`}
-                className="h-12 sm:h-14 w-auto object-contain"
+                className="h-12 sm:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain object-left"
                 loading="lazy"
               />
             </Link>

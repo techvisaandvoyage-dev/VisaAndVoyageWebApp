@@ -1,7 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Edit3, RefreshCw, Check, X, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import {
+  ChevronDown,
+  Edit3,
+  RefreshCw,
+  Check,
+  X,
+  Search,
+  IndianRupee,
+  Loader2,
+} from "lucide-react";
 import Button from "../ui/Button";
-import Input from "../ui/Input";
 import Card from "../ui/Card";
 import { api } from "../../store/authStore";
 
@@ -34,9 +42,9 @@ const formatFx = (value) => {
 
 const getCurrencyLabel = (code) => {
   try {
-    const name = new Intl.DisplayNames(['en'], { type: 'currency' }).of(code);
-    return `${code} - ${name}`;
-  } catch (e) {
+    const name = new Intl.DisplayNames(["en"], { type: "currency" }).of(code);
+    return `${code} — ${name}`;
+  } catch {
     return code;
   }
 };
@@ -53,6 +61,192 @@ const toDraft = (row) => ({
   totalFeeInINR: Number(row.totalFeeInINR || 0),
 });
 
+const useFloatingPopover = (open, setOpen, triggerRef, minWidth = 260, maxHeight = 280) => {
+  const [style, setStyle] = useState(null);
+
+  const compute = useCallback(() => {
+    if (!triggerRef.current) return null;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const width = Math.min(Math.max(rect.width, minWidth), window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const dropUp = spaceBelow < maxHeight && spaceAbove > spaceBelow;
+
+    return dropUp
+      ? {
+          position: "fixed",
+          left,
+          bottom: window.innerHeight - rect.top + 6,
+          width,
+          zIndex: 60,
+        }
+      : {
+          position: "fixed",
+          left,
+          top: rect.bottom + 6,
+          width,
+          zIndex: 60,
+        };
+  }, [triggerRef, minWidth, maxHeight]);
+
+  useEffect(() => {
+    if (!open) {
+      setStyle(null);
+      return;
+    }
+    setStyle(compute());
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onMove = () => setStyle(compute());
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+    };
+  }, [open, setOpen, compute]);
+
+  return style;
+};
+
+const CurrencyDropdown = ({
+  value = "",
+  currencies = [],
+  onChange,
+  placeholder = "Select currency",
+  allowEmpty = false,
+  emptyLabel = "Keep unchanged",
+  buttonClassName = "",
+}) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const triggerRef = useRef(null);
+  const menuStyle = useFloatingPopover(open, setOpen, triggerRef, 270, 290);
+
+  const filteredCurrencies = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return currencies;
+    return currencies.filter((c) => getCurrencyLabel(c).toLowerCase().includes(q));
+  }, [currencies, query]);
+
+  return (
+    <div ref={triggerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setQuery("");
+          setOpen((prev) => !prev);
+        }}
+        className={`w-full inline-flex items-center justify-between gap-2 rounded-xl border bg-surface px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+          open
+            ? "border-cyan ring-2 ring-cyan/20 text-text-primary"
+            : "border-border hover:border-cyan/60 text-text-primary"
+        } ${buttonClassName}`}
+      >
+        <span className={`truncate ${!value ? "text-text-muted font-medium" : ""}`}>
+          {value || placeholder}
+        </span>
+        <ChevronDown
+          size={13}
+          className={`shrink-0 text-text-muted transition-transform ${
+            open ? "rotate-180 text-cyan" : ""
+          }`}
+        />
+      </button>
+
+      {open && menuStyle && (
+        <>
+          <div className="fixed inset-0 z-50" onClick={() => setOpen(false)} />
+          <div
+            style={menuStyle}
+            role="listbox"
+            className="rounded-2xl border border-border bg-surface shadow-2xl p-2"
+          >
+            <div className="relative mb-2">
+              <Search
+                size={13}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted"
+              />
+              <input
+                type="text"
+                autoFocus
+                placeholder="Search currency (USD, EUR, INR...)"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="w-full rounded-lg border border-border bg-surface-2 pl-8 pr-7 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-cyan/60"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+
+            <div className="max-h-52 overflow-y-auto space-y-0.5 pr-0.5">
+              {allowEmpty && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange?.("");
+                    setOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition-colors cursor-pointer ${
+                    !value
+                      ? "bg-cyan/15 text-cyan font-semibold"
+                      : "text-text-muted hover:bg-surface-2 hover:text-text-primary"
+                  }`}
+                >
+                  <span className="truncate">{emptyLabel}</span>
+                  {!value && <Check size={13} className="shrink-0 text-cyan" />}
+                </button>
+              )}
+
+              {filteredCurrencies.length === 0 ? (
+                <div className="px-3 py-4 text-center text-xs text-text-muted">
+                  No currencies found
+                </div>
+              ) : (
+                filteredCurrencies.map((code) => {
+                  const selected = value === code;
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => {
+                        onChange?.(code);
+                        setOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition-colors cursor-pointer ${
+                        selected
+                          ? "bg-cyan/15 text-cyan font-semibold"
+                          : "text-text-primary hover:bg-surface-2"
+                      }`}
+                    >
+                      <span className="truncate">{getCurrencyLabel(code)}</span>
+                      {selected && <Check size={13} className="shrink-0 text-cyan" />}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+const numericInputClass =
+  "w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary text-right tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20";
+
 const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
   const [rows, setRows] = useState([]);
   const [currencies, setCurrencies] = useState(FALLBACK_CURRENCIES);
@@ -63,8 +257,6 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
   const [draft, setDraft] = useState(null);
   const [savingRowId, setSavingRowId] = useState("");
   const [convertingRowId, setConvertingRowId] = useState("");
-  const [currencyMenuRowId, setCurrencyMenuRowId] = useState("");
-  const [currencySearch, setCurrencySearch] = useState("");
   const convertSeqRef = useRef(0);
 
   const [selectedIds, setSelectedIds] = useState([]);
@@ -77,13 +269,17 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
       const { data } = await api.get("/admin/fee-manager");
       if (data?.success) {
         setRows(Array.isArray(data.rows) ? data.rows : []);
-        setCurrencies(Array.isArray(data.currencies) && data.currencies.length ? data.currencies : FALLBACK_CURRENCIES);
+        setCurrencies(
+          Array.isArray(data.currencies) && data.currencies.length
+            ? data.currencies
+            : FALLBACK_CURRENCIES
+        );
       } else {
-        showToast("Failed to update fee", "error");
+        showToast("Failed to load fee manager", "error");
       }
     } catch (error) {
       console.error("Failed to load fee manager rows:", error);
-      showToast("Failed to update fee", "error");
+      showToast("Failed to load fee manager", "error");
     } finally {
       setLoading(false);
     }
@@ -153,15 +349,38 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
       return;
     }
     const sampleId = selectedIds[0];
-    const sampleRow = rows.find(r => r.countryId === sampleId);
+    const sampleRow = rows.find((r) => r.countryId === sampleId);
     if (!sampleRow) return;
 
-    const amount = Number(bulkValues.amount !== undefined && bulkValues.amount !== "" ? bulkValues.amount : sampleRow.amount);
-    const forexFeePercent = Number(bulkValues.forexFeePercent !== undefined && bulkValues.forexFeePercent !== "" ? bulkValues.forexFeePercent : sampleRow.forexFeePercent);
-    const serviceFeeBeforeGST = Number(bulkValues.serviceFeeBeforeGST !== undefined && bulkValues.serviceFeeBeforeGST !== "" ? bulkValues.serviceFeeBeforeGST : sampleRow.serviceFeeBeforeGST);
-    const currency = bulkValues.currency !== undefined && bulkValues.currency !== "" ? bulkValues.currency : sampleRow.currency;
+    const amount = Number(
+      bulkValues.amount !== undefined && bulkValues.amount !== ""
+        ? bulkValues.amount
+        : sampleRow.amount
+    );
+    const forexFeePercent = Number(
+      bulkValues.forexFeePercent !== undefined && bulkValues.forexFeePercent !== ""
+        ? bulkValues.forexFeePercent
+        : sampleRow.forexFeePercent
+    );
+    const serviceFeeBeforeGST = Number(
+      bulkValues.serviceFeeBeforeGST !== undefined && bulkValues.serviceFeeBeforeGST !== ""
+        ? bulkValues.serviceFeeBeforeGST
+        : sampleRow.serviceFeeBeforeGST
+    );
+    const currency =
+      bulkValues.currency !== undefined && bulkValues.currency !== ""
+        ? bulkValues.currency
+        : sampleRow.currency;
 
-    if (!currency || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(forexFeePercent) || forexFeePercent < 0 || !Number.isFinite(serviceFeeBeforeGST) || serviceFeeBeforeGST < 0) {
+    if (
+      !currency ||
+      !Number.isFinite(amount) ||
+      amount < 0 ||
+      !Number.isFinite(forexFeePercent) ||
+      forexFeePercent < 0 ||
+      !Number.isFinite(serviceFeeBeforeGST) ||
+      serviceFeeBeforeGST < 0
+    ) {
       return;
     }
 
@@ -178,15 +397,22 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
           setBulkEst({
             countryName: sampleRow.countryName,
             serviceFeeAfterGST: data.serviceFeeAfterGST,
-            totalFeeInINR: data.totalFeeInINR
+            totalFeeInINR: data.totalFeeInINR,
           });
         }
-      } catch (e) {
-        // ignore
+      } catch {
+        // non-blocking preview calculation
       }
-    }, 300);
+    }, 280);
     return () => window.clearTimeout(timer);
-  }, [bulkValues.currency, bulkValues.amount, bulkValues.forexFeePercent, bulkValues.serviceFeeBeforeGST, selectedIds, rows]);
+  }, [
+    bulkValues.currency,
+    bulkValues.amount,
+    bulkValues.forexFeePercent,
+    bulkValues.serviceFeeBeforeGST,
+    selectedIds,
+    rows,
+  ]);
 
   useEffect(() => {
     if (!editingRowId || !draft) return undefined;
@@ -195,7 +421,15 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
     const forexFeePercent = Number(draft.forexFeePercent);
     const serviceFeeBeforeGST = Number(draft.serviceFeeBeforeGST);
 
-    if (!draft.currency || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(forexFeePercent) || forexFeePercent < 0 || !Number.isFinite(serviceFeeBeforeGST) || serviceFeeBeforeGST < 0) {
+    if (
+      !draft.currency ||
+      !Number.isFinite(amount) ||
+      amount < 0 ||
+      !Number.isFinite(forexFeePercent) ||
+      forexFeePercent < 0 ||
+      !Number.isFinite(serviceFeeBeforeGST) ||
+      serviceFeeBeforeGST < 0
+    ) {
       return undefined;
     }
 
@@ -217,8 +451,6 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
             ...prev,
             exchangeRate: Number(data.exchangeRate || 1),
             finalGovernmentFeeInINR: Number(data.finalGovernmentFeeInINR || 0),
-            // We do not overwrite prev.serviceFeeBeforeGST here to avoid disrupting user input,
-            // but we update the other calculated values based on it.
             serviceFeeAfterGST: Number(data.serviceFeeAfterGST || 0),
             totalFeeInINR: Number(data.totalFeeInINR || 0),
           };
@@ -230,37 +462,28 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
       } finally {
         if (seq === convertSeqRef.current) setConvertingRowId("");
       }
-    }, 260);
+    }, 240);
 
     return () => window.clearTimeout(timer);
-  }, [draft?.countryId, draft?.currency, draft?.amount, draft?.forexFeePercent, editingRowId, showToast]);
-
-  useEffect(() => {
-    if (!currencyMenuRowId) return undefined;
-
-    const handleClickOutside = (event) => {
-      if (!event.target.closest(".currency-dropdown-root")) {
-        setCurrencyMenuRowId("");
-        setCurrencySearch("");
-      }
-    };
-
-    document.addEventListener("click", handleClickOutside);
-    return () => document.removeEventListener("click", handleClickOutside);
-  }, [currencyMenuRowId]);
+  }, [
+    draft?.countryId,
+    draft?.currency,
+    draft?.amount,
+    draft?.forexFeePercent,
+    draft?.serviceFeeBeforeGST,
+    editingRowId,
+    showToast,
+  ]);
 
   const handleEdit = (row) => {
     setEditingRowId(row.countryId);
     setDraft(toDraft(row));
-    setCurrencyMenuRowId("");
   };
 
   const handleCancel = () => {
     setEditingRowId("");
     setDraft(null);
     setConvertingRowId("");
-    setCurrencyMenuRowId("");
-    setCurrencySearch("");
     convertSeqRef.current += 1;
   };
 
@@ -270,8 +493,15 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
     const forexFeePercent = Number(draft.forexFeePercent);
     const serviceFeeBeforeGST = Number(draft.serviceFeeBeforeGST);
 
-    if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(forexFeePercent) || forexFeePercent < 0 || !Number.isFinite(serviceFeeBeforeGST) || serviceFeeBeforeGST < 0) {
-      showToast("Failed to update fee", "error");
+    if (
+      !Number.isFinite(amount) ||
+      amount < 0 ||
+      !Number.isFinite(forexFeePercent) ||
+      forexFeePercent < 0 ||
+      !Number.isFinite(serviceFeeBeforeGST) ||
+      serviceFeeBeforeGST < 0
+    ) {
+      showToast("Please enter valid non-negative fee values.", "error");
       return;
     }
 
@@ -288,7 +518,7 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
         return;
       }
       setRows((prev) => prev.map((row) => (row.countryId === editingRowId ? data.row : row)));
-      showToast("Fee updated successfully", "success");
+      showToast(`${data.row.countryName || "Fee"} updated successfully`, "success");
       handleCancel();
       await onFeesUpdated?.();
     } catch (error) {
@@ -300,195 +530,311 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
   };
 
   return (
-    <div className="w-full max-w-none flex-1 space-y-5">
-      <div className="flex w-full flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div className="flex-1 min-w-0">
-          <h2 className="font-semibold text-text-primary flex items-center gap-2">
-            <RefreshCw size={18} className="text-cyan" />
-            Fee Update Manager
-          </h2>
-          <p className="text-xs text-text-muted mt-1.5 leading-relaxed">
-            Manage country-wise government fee conversion, forex markup, and the live INR total without affecting the existing universal fee tabs.
-          </p>
-        </div>
-        <div className="w-full xl:max-w-sm">
-          <Input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search country name"
-            leftIcon={<Search size={16} />}
-          />
-        </div>
-      </div>
+    <div className="w-full min-w-0 max-w-none flex-1 space-y-4">
+      {/* Header Card */}
+      <Card className="w-full min-w-0">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4 border-b border-border">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl border border-border bg-surface-2 text-cyan grid place-items-center shrink-0">
+                <IndianRupee size={18} />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="text-base font-bold text-text-primary">
+                    Fee Update Manager
+                  </h2>
+                  <span className="inline-flex items-center rounded-full border border-border bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">
+                    {filteredRows.length} {filteredRows.length === 1 ? "country" : "countries"}
+                  </span>
+                  {selectedIds.length > 0 && (
+                    <span className="inline-flex items-center rounded-full bg-cyan/15 border border-cyan/30 px-2.5 py-0.5 text-[11px] font-semibold text-cyan">
+                      {selectedIds.length} selected for bulk update
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-text-muted leading-relaxed">
+                  Click <span className="text-text-primary font-medium">Edit</span> on any country to update currency, government fee, forex markup, and service fee — live INR &amp; GST totals recalculate automatically.
+                </p>
+              </div>
+            </div>
 
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setSelectedIds(allSelected ? [] : [...allIds])}
+              >
+                {allSelected ? "Deselect All" : "Select All Filtered"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                leftIcon={<RefreshCw size={14} className={loading ? "animate-spin" : ""} />}
+                onClick={loadRows}
+                disabled={loading}
+              >
+                Refresh Rates
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search country by name..."
+                className="w-full rounded-xl border border-border bg-surface-2/60 pl-9 pr-8 py-2 text-xs sm:text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-cyan/20 focus:border-cyan/50"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setPage(1);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface-2/60 px-3 py-1.5 text-[11px] text-text-secondary">
+              <span className="font-semibold text-text-primary">Formula:</span>
+              <span>Govt Fee (INR)</span>
+              <span className="text-text-muted">+</span>
+              <span>Service Fee After GST</span>
+              <span className="text-text-muted">=</span>
+              <span className="font-bold text-cyan">Total Fee</span>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Bulk Update Card */}
       {selectedIds.length > 0 && (
-        <Card>
+        <Card className="border-cyan/40 bg-surface">
           <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-semibold text-text-primary">
-                Selected Countries: <span className="text-cyan">{selectedIds.length}</span>
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-border/70">
+              <div>
+                <p className="text-sm font-bold text-text-primary">
+                  Bulk Fee Update: <span className="text-cyan">{selectedIds.length}</span> Selected{" "}
+                  {selectedIds.length === 1 ? "Country" : "Countries"}
+                </p>
+                <p className="text-xs text-text-muted">
+                  Only fill the fields you want to overwrite across all checked countries.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setSelectedIds([])}
-                className="text-xs text-text-muted hover:text-red-400 transition-colors"
+                onClick={() => {
+                  setSelectedIds([]);
+                  setBulkValues({});
+                  setBulkEst(null);
+                }}
+                className="text-xs font-medium text-text-muted hover:text-red-400 transition-colors cursor-pointer self-start sm:self-auto"
               >
                 Clear selection
               </button>
             </div>
-            <div className="flex flex-wrap items-end gap-3">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
               <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-medium text-text-muted uppercase tracking-wider">Currency</span>
-                <select
+                <span className="text-[11px] font-semibold text-text-secondary">Currency</span>
+                <CurrencyDropdown
                   value={bulkValues.currency || ""}
-                  onChange={(e) => setBulkValues((prev) => ({ ...prev, currency: e.target.value }))}
-                  className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-cyan/20"
-                >
-                  <option value="">No change</option>
-                  {currencies.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
+                  currencies={currencies}
+                  onChange={(currency) => setBulkValues((prev) => ({ ...prev, currency }))}
+                  placeholder="Keep unchanged"
+                  allowEmpty
+                  emptyLabel="Keep unchanged"
+                  buttonClassName="bg-surface-2"
+                />
               </div>
+
               <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-medium text-text-muted uppercase tracking-wider">Amount</span>
+                <span className="text-[11px] font-semibold text-text-secondary">Govt Fee Amount</span>
                 <input
                   type="number"
                   min="0"
                   step="0.01"
-                  placeholder="No change"
+                  placeholder="Keep unchanged"
                   value={bulkValues.amount || ""}
                   onChange={(e) => setBulkValues((prev) => ({ ...prev, amount: e.target.value }))}
-                  className="w-24 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-cyan/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs text-text-primary placeholder:text-text-muted tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none focus:border-cyan focus:ring-2 focus:ring-cyan/20"
                 />
               </div>
+
               <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-medium text-text-muted uppercase tracking-wider">Forex Fee %</span>
+                <span className="text-[11px] font-semibold text-text-secondary">Forex Fee %</span>
                 <input
                   type="number"
                   min="0"
                   step="0.01"
-                  placeholder="No change"
+                  placeholder="Keep unchanged"
                   value={bulkValues.forexFeePercent || ""}
-                  onChange={(e) => setBulkValues((prev) => ({ ...prev, forexFeePercent: e.target.value }))}
-                  className="w-24 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-cyan/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  onChange={(e) =>
+                    setBulkValues((prev) => ({ ...prev, forexFeePercent: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs text-text-primary placeholder:text-text-muted tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none focus:border-cyan focus:ring-2 focus:ring-cyan/20"
                 />
               </div>
+
               <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-medium text-text-muted uppercase tracking-wider">Service Fee Before GST</span>
+                <span className="text-[11px] font-semibold text-text-secondary">
+                  Service Fee (Before GST)
+                </span>
                 <input
                   type="number"
                   min="0"
                   step="0.01"
-                  placeholder="No change"
+                  placeholder="Keep unchanged"
                   value={bulkValues.serviceFeeBeforeGST || ""}
-                  onChange={(e) => setBulkValues((prev) => ({ ...prev, serviceFeeBeforeGST: e.target.value }))}
-                  className="w-24 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-cyan/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  onChange={(e) =>
+                    setBulkValues((prev) => ({ ...prev, serviceFeeBeforeGST: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs text-text-primary placeholder:text-text-muted tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none focus:border-cyan focus:ring-2 focus:ring-cyan/20"
                 />
               </div>
-              {bulkEst && (
-                <>
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-medium text-text-muted uppercase tracking-wider">Svc Fee After GST</span>
-                    <div className="w-28 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-cyan bg-cyan/5 truncate">
-                      {formatInr(bulkEst.serviceFeeAfterGST)}
-                    </div>
+
+              {bulkEst ? (
+                <div className="sm:col-span-2 rounded-xl border border-cyan/25 bg-cyan/8 px-3 py-2 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted truncate">
+                      Preview ({bulkEst.countryName})
+                    </p>
+                    <p className="text-xs text-text-secondary tabular-nums">
+                      Svc After GST:{" "}
+                      <span className="font-semibold text-text-primary">
+                        {formatInr(bulkEst.serviceFeeAfterGST)}
+                      </span>
+                    </p>
                   </div>
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-medium text-text-muted uppercase tracking-wider">Est. Total ({bulkEst.countryName})</span>
-                    <div className="w-32 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-semibold text-text-primary bg-surface-2 truncate">
+                  <div className="text-right shrink-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan">
+                      Est. Total
+                    </p>
+                    <p className="text-sm font-bold text-cyan tabular-nums">
                       {formatInr(bulkEst.totalFeeInINR)}
-                    </div>
+                    </p>
                   </div>
-                </>
+                </div>
+              ) : (
+                <div className="hidden lg:block lg:col-span-2" />
               )}
+            </div>
+
+            <div className="flex justify-end pt-1">
               <Button variant="primary" size="sm" onClick={handleBulkApply} loading={loading}>
-                Apply to Selected
+                Apply Fee Update to {selectedIds.length} Selected
               </Button>
             </div>
           </div>
         </Card>
       )}
 
-      <div className="w-full overflow-hidden rounded-2xl border border-border bg-surface">
+      {/* Table Card */}
+      <div className="w-full overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
         <div className="hidden md:block w-full overflow-x-auto">
-          <div className="min-w-full">
-            <table className="w-full min-w-[1100px] table-fixed text-sm">
-              <colgroup>
-                <col className="w-[5%]" />
-                <col className="w-[8%]" />
-                <col className="w-[15%]" />
-                <col className="w-[8%]" />
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-                <col className="w-[12%]" />
-                <col className="w-[12%]" />
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-              </colgroup>
-            <thead className="sticky top-0 z-10 bg-surface-2/95 backdrop-blur">
-              <tr className="border-b border-border text-left text-xs uppercase tracking-[0.16em] text-text-muted">
-                <th className="px-4 py-3 font-semibold text-center">
+          <table className="w-full min-w-[1060px] text-sm border-collapse">
+            <thead className="sticky top-0 z-10 bg-surface-2 border-b border-border">
+              <tr className="text-left text-[11px] font-bold uppercase tracking-wider text-text-secondary">
+                <th className="py-3 px-3 w-10 text-center">
                   <input
                     type="checkbox"
                     checked={allSelected}
                     onChange={() => setSelectedIds(allSelected ? [] : [...allIds])}
-                    className="h-4 w-4 rounded border-border bg-background text-cyan focus:ring-cyan"
+                    className="h-4 w-4 rounded border-border accent-cyan cursor-pointer"
                     title={allSelected ? "Deselect All" : "Select All"}
                   />
                 </th>
-                <th className="px-4 py-3 font-semibold">Action</th>
-                <th className="px-4 py-3 font-semibold">Country Name</th>
-                <th className="px-4 py-3 font-semibold">Currency</th>
-                <th className="px-4 py-3 font-semibold">Amount</th>
-                <th className="px-4 py-3 font-semibold">Forex Fee %</th>
-                <th className="px-4 py-3 font-semibold">Final Government Fee</th>
-                <th className="px-4 py-3 font-semibold">Service Fee Before GST</th>
-                <th className="px-4 py-3 font-semibold">Service Fee After GST</th>
-                <th className="px-4 py-3 font-semibold">Total Fee</th>
+                <th className="py-3 px-3 w-28">Action</th>
+                <th className="py-3 px-3 min-w-[170px]">Country</th>
+                <th className="py-3 px-3 w-28">Currency</th>
+                <th className="py-3 px-3 w-28 text-right">Govt Amount</th>
+                <th className="py-3 px-3 w-24 text-right">Forex %</th>
+                <th className="py-3 px-3 w-32 text-right">Govt Fee (INR)</th>
+                <th className="py-3 px-3 w-32 text-right">Service Fee</th>
+                <th className="py-3 px-3 w-28 text-right">After GST</th>
+                <th className="py-3 px-3 w-32 text-right">Total Fee</th>
               </tr>
             </thead>
-            <tbody style={{ paddingBottom: currencyMenuRowId ? "12rem" : "0" }}>
-              {loading ? (
+            <tbody className="divide-y divide-border">
+              {loading && rows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-text-muted">Loading fee manager...</td>
+                  <td colSpan={10} className="px-4 py-12 text-center">
+                    <div className="inline-flex flex-col items-center gap-2 text-text-muted">
+                      <Loader2 className="w-6 h-6 text-cyan animate-spin" />
+                      <span className="text-xs">Loading fee manager...</span>
+                    </div>
+                  </td>
                 </tr>
               ) : pagedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-text-muted">No countries found.</td>
+                  <td colSpan={10} className="px-4 py-12 text-center text-xs text-text-muted">
+                    No countries found matching "{search}".
+                  </td>
                 </tr>
               ) : (
                 pagedRows.map((row) => {
                   const isEditing = editingRowId === row.countryId && draft;
                   const current = isEditing ? draft : row;
-                  const isBusy = savingRowId === row.countryId || convertingRowId === row.countryId;
+                  const isBusy =
+                    savingRowId === row.countryId || convertingRowId === row.countryId;
+                  const isSelected = selectedIds.includes(row.countryId);
 
                   return (
-                    <tr key={row.countryId} className={`border-b border-border/70 align-top ${selectedIds.includes(row.countryId) ? "bg-cyan/5" : "hover:bg-surface-2/50"}`}>
-                      <td className="px-4 py-3 align-top text-center">
+                    <tr
+                      key={row.countryId}
+                      className={`transition-colors ${
+                        isEditing
+                          ? "bg-cyan/[0.06]"
+                          : isSelected
+                          ? "bg-cyan/[0.03]"
+                          : "hover:bg-surface-2/50"
+                      }`}
+                    >
+                      <td className="py-3 px-3 align-middle text-center">
                         <input
                           type="checkbox"
-                          checked={selectedIds.includes(row.countryId)}
-                          onChange={() => setSelectedIds((prev) => prev.includes(row.countryId) ? prev.filter((i) => i !== row.countryId) : [...prev, row.countryId])}
-                          className="h-4 w-4 rounded border-border bg-background text-cyan focus:ring-cyan mt-1"
+                          checked={isSelected}
+                          onChange={() =>
+                            setSelectedIds((prev) =>
+                              prev.includes(row.countryId)
+                                ? prev.filter((i) => i !== row.countryId)
+                                : [...prev, row.countryId]
+                            )
+                          }
+                          className="h-4 w-4 rounded border-border accent-cyan cursor-pointer"
                         />
                       </td>
-                      <td className="px-4 py-3 align-top">
+
+                      <td className="py-3 px-3 align-middle">
                         {isEditing ? (
-                          <div className="flex gap-2">
+                          <div className="flex items-center gap-1.5">
                             <Button
                               variant="primary"
                               size="sm"
                               onClick={handleSave}
                               loading={savingRowId === row.countryId}
                               disabled={Boolean(convertingRowId === row.countryId)}
-                              className="!px-2"
-                              title="Save"
+                              className="!px-2.5"
+                              title="Save changes"
                             >
-                              {!savingRowId && <Check size={16} />}
+                              {!savingRowId && <Check size={14} />}
                             </Button>
                             <Button
                               variant="ghost"
@@ -496,135 +842,127 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                               onClick={handleCancel}
                               disabled={isBusy}
                               className="!px-2"
-                              title="Cancel"
+                              title="Cancel editing"
                             >
-                              <X size={16} />
+                              <X size={14} />
                             </Button>
                           </div>
                         ) : (
-                          <Button
-                            variant="ghost"
-                            size="sm"
+                          <button
+                            type="button"
                             onClick={() => handleEdit(row)}
                             disabled={Boolean(editingRowId && editingRowId !== row.countryId)}
-                            leftIcon={<Edit3 size={14} />}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-2/70 px-2.5 py-1.5 text-xs font-semibold text-text-secondary hover:border-cyan/60 hover:text-cyan disabled:opacity-40 transition-colors cursor-pointer"
                           >
-                            Edit
-                          </Button>
+                            <Edit3 size={12} />
+                            <span>Edit</span>
+                          </button>
                         )}
                       </td>
-                      <td className="px-4 py-3 align-top">
-                        <div className="font-medium text-text-primary break-words">{row.countryName}</div>
+
+                      <td className="py-3 px-3 align-middle">
+                        <p className="text-sm font-semibold text-text-primary truncate max-w-[200px]">
+                          {row.countryName}
+                        </p>
+                        {isEditing && (
+                          <p className="text-[10px] text-cyan font-medium mt-0.5 tabular-nums">
+                            {isBusy
+                              ? "Recalculating live rate..."
+                              : `1 ${current.currency} ≈ ₹${formatFx(current.exchangeRate)}`}
+                          </p>
+                        )}
                       </td>
-                      <td className="px-4 py-3 align-top">
+
+                      <td className="py-3 px-3 align-middle">
                         {isEditing ? (
-                          <div className="relative inline-block w-full currency-dropdown-root">
-                            <button
-                              type="button"
-                              className="w-full inline-flex items-center justify-between rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-text-primary transition hover:border-cyan focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20"
-                              onClick={() => {
-                                setCurrencyMenuRowId((prev) => {
-                                  if (prev === row.countryId) return "";
-                                  setCurrencySearch("");
-                                  return row.countryId;
-                                });
-                              }}
-                            >
-                              <span>{current.currency}</span>
-                              <ChevronDown size={14} className="ml-2 text-text-muted" />
-                            </button>
-                            {currencyMenuRowId === row.countryId && (
-                              <div className="absolute left-0 top-full mt-2 z-[60] w-[280px] max-w-[90vw] flex flex-col rounded-2xl border border-border bg-surface-2 shadow-xl overflow-hidden">
-                                <div className="p-2 border-b border-border bg-surface-2">
-                                  <input
-                                    type="text"
-                                    autoFocus
-                                    placeholder="Search..."
-                                    value={currencySearch}
-                                    onChange={(e) => setCurrencySearch(e.target.value)}
-                                    className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-text-primary focus:border-cyan focus:outline-none focus:ring-1 focus:ring-cyan/20"
-                                  />
-                                </div>
-                                <div className="max-h-40 overflow-y-auto">
-                                  {currencies.filter((c) => getCurrencyLabel(c).toLowerCase().includes(currencySearch.toLowerCase())).map((currency) => (
-                                    <button
-                                      key={currency}
-                                      type="button"
-                                      onClick={() => {
-                                        setDraft((prev) => ({ ...prev, currency }));
-                                        setCurrencyMenuRowId("");
-                                        setCurrencySearch("");
-                                      }}
-                                      className={`w-full px-3 py-2 text-left text-sm whitespace-nowrap overflow-hidden text-ellipsis hover:bg-surface-3 ${current.currency === currency ? "text-cyan font-medium bg-cyan/5" : "text-text-primary"}`}
-                                    >
-                                      {getCurrencyLabel(currency)}
-                                    </button>
-                                  ))}
-                                  {currencies.filter((c) => getCurrencyLabel(c).toLowerCase().includes(currencySearch.toLowerCase())).length === 0 && (
-                                    <div className="px-3 py-4 text-center text-xs text-text-muted">No results found</div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                          </div>
+                          <CurrencyDropdown
+                            value={current.currency}
+                            currencies={currencies}
+                            onChange={(currency) =>
+                              setDraft((prev) => ({ ...prev, currency }))
+                            }
+                          />
                         ) : (
-                          <span className="text-text-primary">{row.currency}</span>
+                          <span className="inline-flex items-center rounded-lg border border-border bg-surface-2 px-2 py-0.5 text-xs font-semibold text-text-secondary">
+                            {row.currency}
+                          </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 align-top">
+
+                      <td className="py-3 px-3 align-middle text-right">
                         {isEditing ? (
                           <input
                             type="number"
                             min="0"
                             step="0.01"
                             value={current.amount}
-                            onChange={(e) => setDraft((prev) => ({ ...prev, amount: e.target.value }))}
-                            className="w-full rounded-xl border border-border bg-surface-2 px-2 py-2 text-sm text-text-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20"
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, amount: e.target.value }))
+                            }
+                            className={numericInputClass}
                           />
                         ) : (
-                          <span className="text-text-primary">{Number(row.amount || 0).toLocaleString("en-IN")}</span>
-                        )}
-                        {isEditing && (
-                          <p className="mt-1 text-[11px] text-text-muted">
-                            Rate: {formatFx(current.exchangeRate)} INR
-                          </p>
+                          <span className="font-medium text-text-primary tabular-nums">
+                            {Number(row.amount || 0).toLocaleString("en-IN")}
+                          </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 align-top">
+
+                      <td className="py-3 px-3 align-middle text-right">
                         {isEditing ? (
                           <input
                             type="number"
                             min="0"
                             step="0.01"
                             value={current.forexFeePercent}
-                            onChange={(e) => setDraft((prev) => ({ ...prev, forexFeePercent: e.target.value }))}
-                            className="w-full rounded-xl border border-border bg-surface-2 px-2 py-2 text-sm text-text-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20"
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, forexFeePercent: e.target.value }))
+                            }
+                            className={numericInputClass}
                           />
                         ) : (
-                          <span className="text-text-primary">{Number(row.forexFeePercent || 0).toLocaleString("en-IN")}%</span>
+                          <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-text-secondary tabular-nums">
+                            {Number(row.forexFeePercent || 0).toLocaleString("en-IN")}%
+                          </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 align-top">
-                        <div className="font-semibold text-text-primary">{formatInr(current.finalGovernmentFeeInINR)}</div>
-                        {isBusy && <p className="mt-1 text-[11px] text-cyan">Recalculating...</p>}
+
+                      <td className="py-3 px-3 align-middle text-right">
+                        <span className="font-semibold text-text-primary tabular-nums">
+                          {formatInr(current.finalGovernmentFeeInINR)}
+                        </span>
                       </td>
-                      <td className="px-4 py-3 align-top">
+
+                      <td className="py-3 px-3 align-middle text-right">
                         {isEditing ? (
                           <input
                             type="number"
                             min="0"
                             step="0.01"
                             value={current.serviceFeeBeforeGST}
-                            onChange={(e) => setDraft((prev) => ({ ...prev, serviceFeeBeforeGST: e.target.value }))}
-                            className="w-full rounded-xl border border-border bg-surface-2 px-2 py-2 text-sm text-text-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20"
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                serviceFeeBeforeGST: e.target.value,
+                              }))
+                            }
+                            className={numericInputClass}
                           />
                         ) : (
-                          <span className="text-text-primary">{formatInr(current.serviceFeeBeforeGST)}</span>
+                          <span className="font-medium text-text-primary tabular-nums">
+                            {formatInr(current.serviceFeeBeforeGST)}
+                          </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 align-top text-text-primary">{formatInr(current.serviceFeeAfterGST)}</td>
-                      <td className="px-4 py-3 align-top">
-                        <span className="font-semibold text-cyan">{formatInr(current.totalFeeInINR)}</span>
+
+                      <td className="py-3 px-3 align-middle text-right text-text-secondary tabular-nums">
+                        {formatInr(current.serviceFeeAfterGST)}
+                      </td>
+
+                      <td className="py-3 px-3 align-middle text-right">
+                        <span className="inline-flex items-center rounded-lg bg-cyan/12 border border-cyan/25 px-2.5 py-1 text-xs font-bold text-cyan tabular-nums">
+                          {formatInr(current.totalFeeInINR)}
+                        </span>
                       </td>
                     </tr>
                   );
@@ -632,51 +970,68 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
               )}
             </tbody>
           </table>
-          </div>
         </div>
 
+        {/* Mobile Cards */}
         <div className="space-y-3 p-3 md:hidden">
-          {loading ? (
-            <div className="rounded-2xl border border-border bg-surface-2 px-4 py-6 text-center text-text-muted">
+          {loading && rows.length === 0 ? (
+            <div className="rounded-2xl border border-border bg-surface-2 px-4 py-6 text-center text-text-muted text-xs">
               Loading fee manager...
             </div>
           ) : pagedRows.length === 0 ? (
-            <div className="rounded-2xl border border-border bg-surface-2 px-4 py-6 text-center text-text-muted">
+            <div className="rounded-2xl border border-border bg-surface-2 px-4 py-6 text-center text-text-muted text-xs">
               No countries found.
             </div>
           ) : (
             pagedRows.map((row) => {
               const isEditing = editingRowId === row.countryId && draft;
               const current = isEditing ? draft : row;
-              const isBusy = savingRowId === row.countryId || convertingRowId === row.countryId;
+              const isBusy =
+                savingRowId === row.countryId || convertingRowId === row.countryId;
 
               return (
-                <div key={row.countryId} className={`rounded-2xl border ${selectedIds.includes(row.countryId) ? "border-cyan bg-cyan/5" : "border-border bg-surface-2"} p-4`}>
+                <div
+                  key={row.countryId}
+                  className={`rounded-2xl border p-4 space-y-3 ${
+                    isEditing
+                      ? "border-cyan bg-cyan/[0.04]"
+                      : selectedIds.includes(row.countryId)
+                      ? "border-cyan/50 bg-cyan/[0.02]"
+                      : "border-border bg-surface-2/60"
+                  }`}
+                >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-2.5">
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(row.countryId)}
-                        onChange={() => setSelectedIds((prev) => prev.includes(row.countryId) ? prev.filter((i) => i !== row.countryId) : [...prev, row.countryId])}
-                        className="h-4 w-4 rounded border-border bg-background text-cyan focus:ring-cyan mt-1 shrink-0"
+                        onChange={() =>
+                          setSelectedIds((prev) =>
+                            prev.includes(row.countryId)
+                              ? prev.filter((i) => i !== row.countryId)
+                              : [...prev, row.countryId]
+                          )
+                        }
+                        className="h-4 w-4 rounded border-border accent-cyan mt-1 shrink-0"
                       />
                       <div>
-                        <p className="font-semibold text-text-primary">{row.countryName}</p>
-                        <p className="mt-1 text-xs text-text-muted">Currency: {current.currency}</p>
+                        <p className="font-bold text-text-primary">{row.countryName}</p>
+                        <p className="text-xs text-text-muted mt-0.5">
+                          {current.currency} · {Number(current.forexFeePercent || 0)}% forex
+                        </p>
                       </div>
                     </div>
                     {isEditing ? (
-                      <div className="flex gap-2">
+                      <div className="flex gap-1.5">
                         <Button
                           variant="primary"
                           size="sm"
                           onClick={handleSave}
                           loading={savingRowId === row.countryId}
                           disabled={Boolean(convertingRowId === row.countryId)}
-                          className="!px-2"
-                          title="Save"
+                          className="!px-2.5"
                         >
-                          {!savingRowId && <Check size={16} />}
+                          {!savingRowId && <Check size={14} />}
                         </Button>
                         <Button
                           variant="ghost"
@@ -684,144 +1039,117 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                           onClick={handleCancel}
                           disabled={isBusy}
                           className="!px-2"
-                          title="Cancel"
                         >
-                          <X size={16} />
+                          <X size={14} />
                         </Button>
                       </div>
                     ) : (
                       <Button
-                        variant="ghost"
+                        variant="secondary"
                         size="sm"
                         onClick={() => handleEdit(row)}
                         disabled={Boolean(editingRowId && editingRowId !== row.countryId)}
-                        leftIcon={<Edit3 size={14} />}
+                        leftIcon={<Edit3 size={12} />}
                       >
                         Edit
                       </Button>
                     )}
                   </div>
 
-                  <div className="mt-4 grid grid-cols-1 gap-3">
-                    {isEditing ? (
-                      <>
-                        <label className="flex flex-col gap-1.5">
-                          <span className="text-xs font-medium text-text-secondary">Currency</span>
-                          <div className="relative w-full currency-dropdown-root">
-                            <button
-                              type="button"
-                              className="w-full inline-flex items-center justify-between rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-text-primary transition hover:border-cyan focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20"
-                              onClick={() => {
-                                setCurrencyMenuRowId((prev) => {
-                                  if (prev === row.countryId) return "";
-                                  setCurrencySearch("");
-                                  return row.countryId;
-                                });
-                              }}
-                            >
-                              <span>{current.currency}</span>
-                              <ChevronDown size={14} className="ml-2 text-text-muted" />
-                            </button>
-                            {currencyMenuRowId === row.countryId && (
-                              <div className="absolute left-0 top-full mt-2 z-[60] w-[280px] max-w-[90vw] flex flex-col rounded-2xl border border-border bg-surface-2 shadow-xl overflow-hidden">
-                                <div className="p-2 border-b border-border bg-surface-2">
-                                  <input
-                                    type="text"
-                                    autoFocus
-                                    placeholder="Search..."
-                                    value={currencySearch}
-                                    onChange={(e) => setCurrencySearch(e.target.value)}
-                                    className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-text-primary focus:border-cyan focus:outline-none focus:ring-1 focus:ring-cyan/20"
-                                  />
-                                </div>
-                                <div className="max-h-40 overflow-y-auto">
-                                  {currencies.filter((c) => getCurrencyLabel(c).toLowerCase().includes(currencySearch.toLowerCase())).map((currency) => (
-                                    <button
-                                      key={currency}
-                                      type="button"
-                                      onClick={() => {
-                                        setDraft((prev) => ({ ...prev, currency }));
-                                        setCurrencyMenuRowId("");
-                                        setCurrencySearch("");
-                                      }}
-                                      className={`w-full px-3 py-2 text-left text-sm whitespace-nowrap overflow-hidden text-ellipsis hover:bg-surface-3 ${current.currency === currency ? "text-cyan font-medium bg-cyan/5" : "text-text-primary"}`}
-                                    >
-                                      {getCurrencyLabel(currency)}
-                                    </button>
-                                  ))}
-                                  {currencies.filter((c) => getCurrencyLabel(c).toLowerCase().includes(currencySearch.toLowerCase())).length === 0 && (
-                                    <div className="px-3 py-4 text-center text-xs text-text-muted">No results found</div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </label>
-                        <label className="flex flex-col gap-1.5">
-                          <span className="text-xs font-medium text-text-secondary">Amount</span>
+                  {isEditing ? (
+                    <div className="grid grid-cols-1 gap-2.5 pt-2 border-t border-border/60">
+                      <div>
+                        <span className="block text-[11px] font-semibold text-text-secondary mb-1">
+                          Currency
+                        </span>
+                        <CurrencyDropdown
+                          value={current.currency}
+                          currencies={currencies}
+                          onChange={(currency) =>
+                            setDraft((prev) => ({ ...prev, currency }))
+                          }
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <span className="block text-[11px] font-semibold text-text-secondary mb-1">
+                            Govt Amount
+                          </span>
                           <input
                             type="number"
                             min="0"
                             step="0.01"
                             value={current.amount}
-                            onChange={(e) => setDraft((prev) => ({ ...prev, amount: e.target.value }))}
-                            className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-text-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20"
+                            onChange={(e) =>
+                              setDraft((prev) => ({ ...prev, amount: e.target.value }))
+                            }
+                            className={numericInputClass}
                           />
-                        </label>
-                        <label className="flex flex-col gap-1.5">
-                          <span className="text-xs font-medium text-text-secondary">Forex Fee %</span>
+                        </div>
+                        <div>
+                          <span className="block text-[11px] font-semibold text-text-secondary mb-1">
+                            Forex Fee %
+                          </span>
                           <input
                             type="number"
                             min="0"
                             step="0.01"
                             value={current.forexFeePercent}
-                            onChange={(e) => setDraft((prev) => ({ ...prev, forexFeePercent: e.target.value }))}
-                            className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-text-primary focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20"
+                            onChange={(e) =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                forexFeePercent: e.target.value,
+                              }))
+                            }
+                            className={numericInputClass}
                           />
-                        </label>
-                        <p className="text-[11px] text-text-muted">Rate: {formatFx(current.exchangeRate)} INR</p>
-                      </>
-                    ) : (
-                      <>
-                        <div className="flex items-center justify-between gap-3 text-sm">
-                          <span className="text-text-muted">Amount</span>
-                          <span className="text-text-primary">{Number(row.amount || 0).toLocaleString("en-IN")}</span>
                         </div>
-                        <div className="flex items-center justify-between gap-3 text-sm">
-                          <span className="text-text-muted">Forex Fee %</span>
-                          <span className="text-text-primary">{Number(row.forexFeePercent || 0).toLocaleString("en-IN")}%</span>
-                        </div>
-                      </>
-                    )}
-
-                    <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className="text-text-muted">Final Government Fee</span>
-                      <span className="font-semibold text-text-primary">{formatInr(current.finalGovernmentFeeInINR)}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className="text-text-muted">Service Fee Before GST</span>
-                      {isEditing ? (
+                      </div>
+                      <div>
+                        <span className="block text-[11px] font-semibold text-text-secondary mb-1">
+                          Service Fee (Before GST)
+                        </span>
                         <input
                           type="number"
                           min="0"
                           step="0.01"
                           value={current.serviceFeeBeforeGST}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, serviceFeeBeforeGST: e.target.value }))}
-                          className="w-[120px] rounded-xl border border-border bg-background px-3 py-1.5 text-sm text-right text-text-primary focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              serviceFeeBeforeGST: e.target.value,
+                            }))
+                          }
+                          className={numericInputClass}
                         />
-                      ) : (
-                        <span className="text-text-primary">{formatInr(current.serviceFeeBeforeGST)}</span>
-                      )}
+                      </div>
+                      <p className="text-[11px] text-cyan font-medium">
+                        {isBusy
+                          ? "Recalculating..."
+                          : `1 ${current.currency} ≈ ₹${formatFx(current.exchangeRate)}`}
+                      </p>
                     </div>
-                    <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className="text-text-muted">Service Fee After GST</span>
-                      <span className="text-text-primary">{formatInr(current.serviceFeeAfterGST)}</span>
+                  ) : null}
+
+                  <div className="grid grid-cols-3 gap-2 rounded-xl border border-border/70 bg-surface px-3 py-2 text-xs">
+                    <div>
+                      <p className="text-[10px] text-text-muted">Govt (INR)</p>
+                      <p className="font-semibold text-text-primary tabular-nums">
+                        {formatInr(current.finalGovernmentFeeInINR)}
+                      </p>
                     </div>
-                    <div className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm">
-                      <span className="text-text-muted">Total Fee</span>
-                      <span className="font-semibold text-cyan">{formatInr(current.totalFeeInINR)}</span>
+                    <div>
+                      <p className="text-[10px] text-text-muted">Svc After GST</p>
+                      <p className="font-semibold text-text-primary tabular-nums">
+                        {formatInr(current.serviceFeeAfterGST)}
+                      </p>
                     </div>
-                    {isBusy && <p className="text-[11px] text-cyan">Recalculating...</p>}
+                    <div className="text-right">
+                      <p className="text-[10px] text-cyan font-semibold">Total Fee</p>
+                      <p className="font-bold text-cyan tabular-nums">
+                        {formatInr(current.totalFeeInINR)}
+                      </p>
+                    </div>
                   </div>
                 </div>
               );
@@ -829,19 +1157,34 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
           )}
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-border px-4 py-3 text-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between">
+        {/* Pagination Footer */}
+        <div className="flex flex-col gap-3 border-t border-border px-4 py-3 text-xs sm:text-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between bg-surface-2/40">
           <p>
-            Showing {filteredRows.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1}-
-            {Math.min(page * PAGE_SIZE, filteredRows.length)} of {filteredRows.length} countries
+            Showing{" "}
+            <span className="font-semibold text-text-primary">
+              {filteredRows.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1}–
+              {Math.min(page * PAGE_SIZE, filteredRows.length)}
+            </span>{" "}
+            of <span className="font-semibold text-text-primary">{filteredRows.length}</span> countries
           </p>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setPage((prev) => Math.max(1, prev - 1))} disabled={page <= 1}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+              disabled={page <= 1}
+            >
               Previous
             </Button>
-            <span className="min-w-[88px] text-center text-xs text-text-muted">
+            <span className="min-w-[88px] text-center text-xs font-semibold text-text-secondary">
               Page {page} / {totalPages}
             </span>
-            <Button variant="ghost" size="sm" onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))} disabled={page >= totalPages}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+              disabled={page >= totalPages}
+            >
               Next
             </Button>
           </div>

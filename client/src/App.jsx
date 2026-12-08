@@ -10,6 +10,7 @@ import ClientErrorBoundary from "./components/ClientErrorBoundary";
 import AppRoutes from "./routes/AppRoutes";
 import SiteSeoManager from "./components/common/SiteSeoManager";
 import SiteThemeManager from "./components/common/SiteThemeManager";
+import { preloadClientConfigs } from "./utils/configCache";
 
 // Lazy-loaded: these components render null and run side-effects only.
 // Lazy loading removes their parse cost from the critical startup path.
@@ -69,6 +70,21 @@ function App() {
     if (typeof window === "undefined") return false;
     return Boolean(sessionStorage.getItem("VG_GOOGLE_OAUTH_AFTER"));
   });
+
+  useEffect(() => {
+    preloadClientConfigs();
+    const handleRefresh = () => {
+      if (document.visibilityState !== "hidden") {
+        preloadClientConfigs();
+      }
+    };
+    window.addEventListener("focus", handleRefresh);
+    document.addEventListener("visibilitychange", handleRefresh);
+    return () => {
+      window.removeEventListener("focus", handleRefresh);
+      document.removeEventListener("visibilitychange", handleRefresh);
+    };
+  }, []);
 
   useEffect(() => {
     if (loadDeferredShell) return undefined;

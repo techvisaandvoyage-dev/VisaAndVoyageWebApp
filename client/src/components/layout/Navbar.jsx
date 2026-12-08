@@ -9,6 +9,7 @@ import { useCountries } from "../../hooks/useCountries";
 import { matchesCountrySearch, getCountryFlagEmoji } from "../../utils/countrySearch";
 import { getCountryRouteId } from "../../utils/countryRouting";
 import { getFileUrl } from "../../utils/fileUrl";
+import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../../utils/configCache";
 import NotificationBell from "./NotificationBell";
 import brandLogo from "../../assets/visa-voyage-logo.webp";
 
@@ -34,6 +35,10 @@ const Navbar = ({ centerContent = null }) => {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const [navbarSearchPlaceholder, setNavbarSearchPlaceholder] = useState(() => {
+    const cached = readConfigCache("destination-content", null);
+    return String(cached?.navbarSearchPlaceholder || "").trim() || "Search country";
+  });
   const dropdownRef = useRef(null);
   const searchContainerRef = useRef(null);
   const centerSearchContainerRef = useRef(null);
@@ -101,6 +106,21 @@ const Navbar = ({ centerContent = null }) => {
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    const applyNavbarSearchText = (cfg) => {
+      if (typeof cfg?.navbarSearchPlaceholder === "string" && cfg.navbarSearchPlaceholder.trim()) {
+        setNavbarSearchPlaceholder(cfg.navbarSearchPlaceholder.trim());
+      }
+    };
+    const unsubscribe = subscribeConfigCache("destination-content", applyNavbarSearchText);
+    fetchAndCacheConfig(
+      "destination-content",
+      "/config/destination-content",
+      (d) => (d?.success && d?.config ? d.config : null)
+    ).then(applyNavbarSearchText);
+    return unsubscribe;
   }, []);
 
   useEffect(() => {
@@ -241,9 +261,12 @@ const Navbar = ({ centerContent = null }) => {
             aria-label="VISAANDVOYAGE Home"
           >
             <img
-              src={brandLogo}
+              src={siteLogo}
+              onError={(e) => {
+                if (e.currentTarget.src !== brandLogo) e.currentTarget.src = brandLogo;
+              }}
               alt="Visa &amp; Voyage"
-              className="h-12 sm:h-14 w-auto object-contain"
+              className="h-12 sm:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain object-left"
               loading="eager"
             />
           </Link>
@@ -260,8 +283,8 @@ const Navbar = ({ centerContent = null }) => {
                 <input
                   name="countrySearch"
                   type="search"
-                  placeholder="Search country"
-                  aria-label="Search country"
+                  placeholder={navbarSearchPlaceholder}
+                  aria-label={navbarSearchPlaceholder}
                   value={searchQuery}
                   autoComplete="off"
                   autoCorrect="off"
@@ -319,8 +342,8 @@ const Navbar = ({ centerContent = null }) => {
                   <input
                     name="countrySearch"
                     type="search"
-                    placeholder="Search country"
-                    aria-label="Search country"
+                    placeholder={navbarSearchPlaceholder}
+                    aria-label={navbarSearchPlaceholder}
                     value={searchQuery}
                     autoComplete="off"
                     autoCorrect="off"
@@ -555,8 +578,8 @@ const Navbar = ({ centerContent = null }) => {
               >
                 <input
                   type="search"
-                  placeholder="Search country"
-                  aria-label="Search country"
+                  placeholder={navbarSearchPlaceholder}
+                  aria-label={navbarSearchPlaceholder}
                   value={searchQuery}
                   autoComplete="off"
                   autoCorrect="off"

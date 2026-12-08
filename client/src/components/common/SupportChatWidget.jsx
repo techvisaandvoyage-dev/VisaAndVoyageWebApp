@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { api, useAuthStore } from "../../store/authStore";
 import { useDataStore } from "../../store/dataStore";
+import { fetchAndCacheConfig, readConfigCache } from "../../utils/configCache";
 import { useLocation } from "react-router-dom";
 import { formatOrdinalDate } from "../../utils/dateUtils";
 import {
@@ -141,14 +142,9 @@ export default function SupportChatWidget() {
   const [isTyping, setIsTyping] = useState(false);
   const [adminIsTyping, setAdminIsTyping] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [chatConfig, setChatConfig] = useState(() => {
-    try {
-      const cached = sessionStorage.getItem("customer_chat_config");
-      return cached ? JSON.parse(cached) : DEFAULT_CHAT_CONFIG;
-    } catch {
-      return DEFAULT_CHAT_CONFIG;
-    }
-  });
+  const [chatConfig, setChatConfig] = useState(() =>
+    readConfigCache("customer-chat", DEFAULT_CHAT_CONFIG)
+  );
 
   // Live Chat sync states
   const [guestUser, setGuestUser] = useState(() => {
@@ -411,21 +407,18 @@ export default function SupportChatWidget() {
     let cancelled = false;
 
     const loadChatConfig = async () => {
-      try {
-        const { data } = await api.get("/config/customer-chat");
-        if (cancelled) return;
-        if (data?.success && data?.config) {
-          const newConfig = {
-            ...DEFAULT_CHAT_CONFIG,
-            ...data.config,
-          };
-          setChatConfig(newConfig);
-          sessionStorage.setItem("customer_chat_config", JSON.stringify(newConfig));
-        }
-      } catch (error) {
-        if (!cancelled) {
-          console.error("Failed to load customer chat config:", error);
-        }
+      const cfg = await fetchAndCacheConfig(
+        "customer-chat",
+        "/config/customer-chat",
+        (d) => (d?.success && d?.config ? d.config : null),
+        true
+      );
+      if (!cancelled && cfg) {
+        const newConfig = {
+          ...DEFAULT_CHAT_CONFIG,
+          ...cfg,
+        };
+        setChatConfig(newConfig);
       }
     };
 

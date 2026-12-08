@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import axios from "axios";
-import { trackEvent } from "../hooks/useVisitorTracking";
+import { trackEvent, identifyVisitor } from "../hooks/useVisitorTracking";
 
 // ── Axios Instance ───────────────────────────────────────────
 /** Backend origin only (no /api). Strips trailing /api so VITE_API_URL=http://host:5000/api does not become .../api/api. */
@@ -122,6 +122,9 @@ export const useAuthStore = create(
             isAuthenticated: true,
             ...(opts.sessionAuthMethod != null ? { sessionAuthMethod: opts.sessionAuthMethod } : {}),
           }));
+          if (userObj?.id) {
+            identifyVisitor(userObj.id);
+          }
           return userObj;
         } catch {
           return null;
@@ -530,7 +533,11 @@ export const useAuthStore = create(
       logout: () => {
         localStorage.removeItem("token");
         localStorage.removeItem("visitorId");
+        sessionStorage.removeItem("sessionId");
         set({ user: null, isAuthenticated: false, error: null, sessionAuthMethod: null, isLoading: false });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("vv-visitor-reset"));
+        }
       },
 
       /**

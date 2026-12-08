@@ -186,19 +186,67 @@ export const useDataStore = create(
         }
       },
 
+      patchCountryLocal: (id, patch) => {
+        const idStr = String(id);
+        set((state) => ({
+          countries: (state.countries || []).map((c) =>
+            String(c._id) === idStr || String(c.id) === idStr || String(c.slug) === idStr
+              ? { ...c, ...patch }
+              : c
+          ),
+        }));
+      },
+
+      patchAllCountriesLocal: (patch) =>
+        set((state) => ({
+          countries: (state.countries || []).map((c) => ({ ...c, ...patch })),
+        })),
+
       updateCountry: async (id, updatedData) => {
+        const idStr = String(id);
+        const previousCountry = (get().countries || []).find(
+          (c) => String(c._id) === idStr || String(c.id) === idStr || String(c.slug) === idStr
+        );
+        // Optimistic immediate UI update
+        if (previousCountry && updatedData && typeof updatedData === "object") {
+          set((state) => ({
+            countries: state.countries.map((c) =>
+              String(c._id) === idStr || String(c.id) === idStr || String(c.slug) === idStr
+                ? { ...c, ...updatedData }
+                : c
+            ),
+          }));
+        }
         try {
           const { data } = await api.put(`/admin/countries/${id}`, updatedData);
           if (data.success) {
-            const idStr = String(id);
             set((state) => ({
               countries: state.countries.map((c) =>
-                String(c._id) === idStr || c.id === idStr || c.slug === idStr ? data.country : c
+                String(c._id) === idStr || String(c.id) === idStr || String(c.slug) === idStr
+                  ? data.country
+                  : c
+              ),
+            }));
+          } else if (previousCountry) {
+            set((state) => ({
+              countries: state.countries.map((c) =>
+                String(c._id) === idStr || String(c.id) === idStr || String(c.slug) === idStr
+                  ? previousCountry
+                  : c
               ),
             }));
           }
           return data;
         } catch (err) {
+          if (previousCountry) {
+            set((state) => ({
+              countries: state.countries.map((c) =>
+                String(c._id) === idStr || String(c.id) === idStr || String(c.slug) === idStr
+                  ? previousCountry
+                  : c
+              ),
+            }));
+          }
           console.error("Error updating country:", err);
           return { success: false, message: err.response?.data?.message || "Failed to update country" };
         }

@@ -39,7 +39,7 @@ export const TONE_MAP = {
     page: "#202124",
     canvas: "#131314",
     bg: "#28292c",
-    line: "#3c4043",
+    line: "rgba(255, 255, 255, 0.08)",
     overlayRgb: "0, 0, 0",
   },
 };

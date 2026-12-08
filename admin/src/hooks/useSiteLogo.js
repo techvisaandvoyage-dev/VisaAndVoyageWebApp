@@ -43,9 +43,20 @@ export const useSiteLogo = () => {
       }
     };
 
+    const handleLogoUpdated = (ev) => {
+      const nextLogo = resolveLogoUrl(ev?.detail?.logo) || DEFAULT_SITE_LOGO;
+      cachedSiteLogo = nextLogo;
+      try {
+        localStorage.setItem("vv_cached_logo", nextLogo);
+      } catch {}
+      setSiteLogo(nextLogo);
+    };
+
     loadSiteLogo();
+    window.addEventListener("vv-site-logo-updated", handleLogoUpdated);
     return () => {
       active = false;
+      window.removeEventListener("vv-site-logo-updated", handleLogoUpdated);
     };
   }, []);
 

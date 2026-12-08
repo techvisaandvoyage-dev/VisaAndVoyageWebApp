@@ -4,6 +4,7 @@ const AnalyticsEvent = require('../models/AnalyticsEvent');
 const Application = require('../models/Application'); // For revenue, etc. if needed
 const User = require('../models/User');
 const TravelerProfile = require('../models/TravelerProfile');
+const { mergeVisitorOnLogin } = require('../utils/visitorMerge');
 
 // --- Client Endpoints ---
 
@@ -38,20 +39,37 @@ exports.initVisitor = async (req, res) => {
 
 exports.startSession = async (req, res) => {
   try {
-    const { visitorId, sessionId } = req.body;
+    const { visitorId, sessionId, userId, touchOnly } = req.body;
     if (!visitorId || !sessionId) return res.status(400).json({ success: false });
-    
+
     let visitor = await Visitor.findOne({ visitorId });
     if (!visitor) {
-      visitor = new Visitor({ visitorId, sessionCount: 1 });
+      visitor = new Visitor({
+        visitorId,
+        sessionCount: 1,
+        ...(userId ? { userId } : {}),
+      });
       await visitor.save();
     } else {
       visitor.lastActiveAt = new Date();
-      visitor.sessionCount += 1;
+      if (!touchOnly) {
+        visitor.sessionCount += 1;
+      }
+      if (userId && (!visitor.userId || String(visitor.userId) !== String(userId))) {
+        visitor.userId = userId;
+      }
       await visitor.save();
     }
-    
-    res.status(200).json({ success: true });
+
+    let resolvedVisitorId = visitorId;
+    if (userId) {
+      const userDoc = await User.findById(userId).lean();
+      if (userDoc) {
+        resolvedVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
+      }
+    }
+
+    res.status(200).json({ success: true, visitorId: resolvedVisitorId });
   } catch (error) {
     console.error("Error in startSession:", error);
     res.status(500).json({ success: false });
@@ -66,14 +84,28 @@ exports.trackEvent = async (req, res) => {
       return res.status(400).json({ success: false, message: "Missing required fields" });
     }
 
+    let effectiveVisitorId = visitorId;
+    let visitor = await Visitor.findOne({ visitorId });
+
+    if (userId) {
+      const alreadyLinkedToThisUser = visitor && String(visitor.userId) === String(userId);
+      if (!alreadyLinkedToThisUser) {
+        const userDoc = await User.findById(userId).lean();
+        if (userDoc) {
+          effectiveVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
+          visitor = await Visitor.findOne({ visitorId: effectiveVisitorId });
+        }
+      }
+    }
+
     const event = new AnalyticsEvent({
-      visitorId,
+      visitorId: effectiveVisitorId,
       sessionId,
       eventType,
       page,
       country,
       visaType,
-      userId,
+      userId: userId || visitor?.userId || null,
       applicationId,
       metadata,
     });
@@ -110,16 +142,19 @@ exports.trackEvent = async (req, res) => {
     let newStatus = 'Active';
     if (eventType === 'registration_completed') newStatus = 'Registered';
     else if (eventType === 'start_application') newStatus = 'Application Started';
-    else if (eventType === 'document_uploaded') newStatus = 'Payment Pending'; // Or similar
+    else if (eventType === 'document_uploaded') newStatus = 'Payment Pending';
     else if (eventType === 'payment_started') newStatus = 'Payment Pending';
     else if (eventType === 'payment_completed') newStatus = 'Payment Completed';
     else if (eventType === 'application_submitted') newStatus = 'Submitted';
     else if (eventType === 'application_approved') newStatus = 'Approved';
     else if (eventType === 'application_rejected') newStatus = 'Rejected';
 
-    let visitor = await Visitor.findOne({ visitorId });
     if (!visitor) {
-      visitor = new Visitor({ visitorId, currentPage: page || '/' });
+      visitor = new Visitor({
+        visitorId: effectiveVisitorId,
+        currentPage: page || '/',
+        ...(userId ? { userId } : {}),
+      });
       await visitor.save();
     }
     
@@ -130,7 +165,7 @@ exports.trackEvent = async (req, res) => {
         updateFields.status = newStatus;
       }
       const updatedVisitor = await Visitor.findOneAndUpdate(
-        { visitorId },
+        { visitorId: effectiveVisitorId },
         { $set: updateFields },
         { new: true }
       );
@@ -139,10 +174,8 @@ exports.trackEvent = async (req, res) => {
       if (updatedVisitor && (['draft_updated', 'country_selected', 'start_application', 'login_completed', 'registration_completed'].includes(eventType))) {
         try {
           const googleSheetsService = require('../services/googleSheetsService');
-          // We look up the User in case they are already registered
           let userObj = {};
           if (updatedVisitor.userId) {
-             const User = require('../models/User');
              userObj = await User.findById(updatedVisitor.userId) || {};
           }
           await googleSheetsService.upsertRow(
@@ -155,7 +188,7 @@ exports.trackEvent = async (req, res) => {
       }
     }
 
-    res.status(200).json({ success: true });
+    res.status(200).json({ success: true, visitorId: effectiveVisitorId });
   } catch (error) {
     console.error("Error in trackEvent:", error);
     res.status(500).json({ success: false });
@@ -165,6 +198,7 @@ exports.trackEvent = async (req, res) => {
 // --- Admin Endpoints ---
 
 const getPeriodFilter = (period) => {
+  if (period === 'All Time') return null;
   const now = new Date();
   let gte = new Date();
   switch(period) {
@@ -179,47 +213,194 @@ const getPeriodFilter = (period) => {
   return { $gte: gte };
 };
 
+const getApplicationAndUserPeriodStats = async (periodFilter) => {
+  const createdFilter = periodFilter ? { createdAt: periodFilter } : {};
+  const [realRegistrations, totalUsersAllTime, periodApps] = await Promise.all([
+    User.countDocuments(createdFilter),
+    User.countDocuments({}),
+    Application.find(createdFilter).lean(),
+  ]);
+
+  let totalRevenue = 0;
+  let paidCount = 0;
+  let docsUploadedCount = 0;
+  let submittedCount = 0;
+  let pendingOrSubmittedCount = 0;
+  let underReviewCount = 0;
+  let approvedCount = 0;
+  let rejectedCount = 0;
+
+  for (const app of periodApps) {
+    const payStatus = String(app.paymentStatus || '').toLowerCase();
+    const isPaid = ['completed', 'paid', 'success'].includes(payStatus);
+    if (isPaid) {
+      paidCount += 1;
+      totalRevenue += Number(app.fee || 0);
+    }
+
+    const docs = Array.isArray(app.travellerDocuments) ? app.travellerDocuments : [];
+    const hasTravelerDocs = docs.some(
+      (t) => t?.documents && Object.values(t.documents).some(Boolean)
+    );
+    const hasLegacyDocs =
+      app.documents && typeof app.documents === 'object' && Object.values(app.documents).some(Boolean);
+    if (hasTravelerDocs || hasLegacyDocs) {
+      docsUploadedCount += 1;
+    }
+
+    const st = String(app.status || '').toLowerCase();
+    const travelerStatuses = docs.map((t) => String(t?.status || '').toLowerCase());
+    const anyApproved = st === 'approved' || travelerStatuses.includes('approved');
+    const allRejected =
+      st === 'rejected' ||
+      (travelerStatuses.length > 0 && travelerStatuses.every((s) => s === 'rejected'));
+    const anyReview =
+      ['review', 'under_review'].includes(st) ||
+      travelerStatuses.some((s) => ['review', 'under_review'].includes(s));
+
+    if (anyApproved) {
+      approvedCount += 1;
+    } else if (allRejected) {
+      rejectedCount += 1;
+    } else {
+      pendingOrSubmittedCount += 1;
+    }
+
+    if (isPaid || ['submitted', 'review', 'under_review', 'approved'].includes(st) || anyApproved) {
+      submittedCount += 1;
+    }
+
+    if (anyReview || anyApproved || isPaid || st === 'submitted') {
+      underReviewCount += 1;
+    }
+  }
+
+  const periodStart = periodFilter?.$gte || null;
+
+  const activeUserIdsInApps = new Set(
+    periodApps
+      .map((a) => (a?.user ? String(a.user) : null))
+      .filter(Boolean)
+  );
+
+  let returningUsersInPeriod = 0;
+  if (periodStart) {
+    const activeRegisteredVisitors = await Visitor.find({
+      lastActiveAt: periodFilter,
+      userId: { $ne: null },
+    })
+      .select('userId')
+      .lean();
+    const combinedUserIds = new Set(activeUserIdsInApps);
+    for (const v of activeRegisteredVisitors) {
+      if (v?.userId) combinedUserIds.add(String(v.userId));
+    }
+    if (combinedUserIds.size > 0) {
+      returningUsersInPeriod = await User.countDocuments({
+        _id: { $in: Array.from(combinedUserIds) },
+        createdAt: { $lt: periodStart },
+      });
+    }
+  } else {
+    // All Time: returning means existing users with repeat sessions or multiple apps
+    returningUsersInPeriod = activeUserIdsInApps.size;
+  }
+
+  return {
+    realRegistrations,
+    totalUsersAllTime,
+    returningUsersInPeriod,
+    activeApplicantUsersCount: activeUserIdsInApps.size,
+    totalAppsCreated: periodApps.length,
+    totalRevenue,
+    paidCount,
+    docsUploadedCount,
+    submittedCount,
+    pendingOrSubmittedCount,
+    underReviewCount,
+    approvedCount,
+    rejectedCount,
+  };
+};
+
 exports.getOverview = async (req, res) => {
   try {
     const { period = '30 Days' } = req.query;
-    const dateFilter = { timestamp: getPeriodFilter(period) };
-    const visitorDateFilter = { firstVisitAt: getPeriodFilter(period) };
+    const periodFilter = getPeriodFilter(period);
+    const dateFilter = periodFilter ? { timestamp: periodFilter } : {};
+    const firstVisitFilter = periodFilter ? { firstVisitAt: periodFilter } : {};
+    const activeVisitFilter = periodFilter ? { lastActiveAt: periodFilter } : {};
 
-    const totalVisitors = await Visitor.countDocuments(visitorDateFilter);
-    const registrations = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'registration_completed' });
-    const applicationsStarted = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'start_application' });
-    const submitted = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_submitted' });
-    const underReview = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_under_review' }); // Or derive from app model
-    const approved = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_approved' });
-    const rejected = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_rejected' });
+    const [
+      newVisitors,
+      activeVisitors,
+      guestVisitors,
+      regEvents,
+      startedEvents,
+      submittedEvents,
+      underReviewEvents,
+      approvedEvents,
+      rejectedEvents,
+      dbStats,
+    ] = await Promise.all([
+      Visitor.countDocuments(firstVisitFilter),
+      Visitor.countDocuments(activeVisitFilter),
+      Visitor.countDocuments({ ...activeVisitFilter, userId: null }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'registration_completed' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'start_application' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_submitted' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_under_review' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_approved' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_rejected' }),
+      getApplicationAndUserPeriodStats(periodFilter),
+    ]);
 
-    // Assuming we track payments via application model for total revenue or event metadata
-    const payments = await Application.find({ 
-      createdAt: getPeriodFilter(period),
-      paymentStatus: { $in: ['completed', 'paid', 'success'] }
-    });
-    
-    const totalRevenue = payments.reduce((sum, p) => sum + (p.fee || 0), 0);
+    const totalVisitors = Math.max(activeVisitors, newVisitors);
+    const registrations = Math.max(regEvents, dbStats.realRegistrations);
+    const returningRegisteredUsers = dbStats.returningUsersInPeriod;
+    const totalAppsCreated = dbStats.totalAppsCreated;
+    const applicationsStarted = Math.max(startedEvents, totalAppsCreated);
+    const pendingOrSubmitted = Math.max(submittedEvents, dbStats.pendingOrSubmittedCount);
+    const submitted = Math.max(submittedEvents, dbStats.submittedCount);
+    const underReview = Math.max(underReviewEvents, dbStats.underReviewCount);
+    const approved = Math.max(approvedEvents, dbStats.approvedCount);
+    const rejected = Math.max(rejectedEvents, dbStats.rejectedCount);
+    const totalRevenue = dbStats.totalRevenue;
 
     // Business Rules Calcs
-    const registrationRate = totalVisitors ? ((registrations / totalVisitors) * 100).toFixed(1) : 0;
-    const applicationStartRate = totalVisitors ? ((applicationsStarted / totalVisitors) * 100).toFixed(1) : 0;
-    
-    // Approval Rate = Submitted / Under Review (as per user constraint)
-    const approvalRate = underReview ? ((submitted / underReview) * 100).toFixed(1) : (submitted ? 100 : 0); 
-    const completionRate = applicationsStarted ? ((submitted / applicationsStarted) * 100).toFixed(1) : 0;
+    const registrationRate = totalVisitors
+      ? Math.min(100, (registrations / totalVisitors) * 100).toFixed(1)
+      : 0;
+    const applicationStartRate = totalVisitors
+      ? ((totalAppsCreated / totalVisitors) * 100).toFixed(1)
+      : 0;
+    const approvalRate = totalAppsCreated
+      ? Math.min(100, (approved / totalAppsCreated) * 100).toFixed(1)
+      : 0;
+    const completionRate = totalAppsCreated
+      ? Math.min(100, (dbStats.paidCount / totalAppsCreated) * 100).toFixed(1)
+      : 0;
 
     res.status(200).json({
       success: true,
       data: {
         totalVisitors,
+        newVisitors,
+        guestVisitors,
+        returningRegisteredUsers,
         totalRegistrations: registrations,
+        totalUsersAllTime: dbStats.totalUsersAllTime,
+        activeApplicantUsersCount: dbStats.activeApplicantUsersCount,
         totalApplications: applicationsStarted,
+        totalApplicationsCreated: totalAppsCreated,
+        paidApplicationsCount: dbStats.paidCount,
+        docsUploadedCount: dbStats.docsUploadedCount,
+        underReviewApplications: underReview,
         totalRevenue,
-        pendingApplications: submitted,
+        pendingApplications: pendingOrSubmitted,
         approvedApplications: approved,
         rejectedApplications: rejected,
-        conversionRate: completionRate, // Treated completion as conversion here
+        conversionRate: completionRate,
         registrationRate,
         applicationStartRate,
         approvalRate,
@@ -234,46 +415,132 @@ exports.getOverview = async (req, res) => {
 exports.getFunnel = async (req, res) => {
   try {
     const { period = '30 Days' } = req.query;
-    const dateFilter = { timestamp: getPeriodFilter(period) };
-    const visitorDateFilter = { firstVisitAt: getPeriodFilter(period) };
+    const periodFilter = getPeriodFilter(period);
+    const dateFilter = periodFilter ? { timestamp: periodFilter } : {};
+    const activeVisitFilter = periodFilter ? { lastActiveAt: periodFilter } : {};
 
-    const visitors = await Visitor.countDocuments(visitorDateFilter);
-    const registrations = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'registration_completed' });
-    const logins = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'login_completed' });
-    const countrySelected = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'country_selected' });
-    const visaSelected = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'visa_selected' });
-    const startApp = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'start_application' });
-    const nameEntered = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'name_entered' });
-    const travelerDetails = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'traveler_details_completed' });
-    const docUpload = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'document_uploaded' });
-    const paymentSummary = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'payment_summary_viewed' });
-    const paymentStarted = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'payment_started' });
-    const paymentCompleted = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'payment_completed' });
-    const submitted = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_submitted' });
-    const underReview = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_under_review' });
-    const approved = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_approved' });
-    const rejected = await AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_rejected' });
+    const [
+      activeVisitors,
+      exploredVisitors,
+      logins,
+      regEvents,
+      countrySelected,
+      visaSelected,
+      startAppEvents,
+      nameEntered,
+      travelerDetails,
+      docUploadEvents,
+      paymentSummary,
+      paymentStarted,
+      paymentCompletedEvents,
+      submittedEvents,
+      underReviewEvents,
+      approvedEvents,
+      rejectedEvents,
+      dbStats,
+    ] = await Promise.all([
+      Visitor.countDocuments(activeVisitFilter),
+      Visitor.countDocuments({
+        ...activeVisitFilter,
+        country: { $exists: true, $nin: ['', 'Unknown', 'Home', null] },
+      }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'login_completed' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'registration_completed' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'country_selected' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'visa_selected' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'start_application' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'name_entered' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'traveler_details_completed' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'document_uploaded' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'payment_summary_viewed' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'payment_started' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'payment_completed' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_submitted' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_under_review' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_approved' }),
+      AnalyticsEvent.countDocuments({ ...dateFilter, eventType: 'application_rejected' }),
+      getApplicationAndUserPeriodStats(periodFilter),
+    ]);
+
+    const newSignups = Math.max(regEvents, dbStats.realRegistrations);
+
+    const acquisitionFunnel = [
+      {
+        label: 'Active Visitors',
+        sub: 'Unique visitors seen on site in this period',
+        count: activeVisitors,
+      },
+      {
+        label: 'Explored Destination',
+        sub: 'Viewed a country or visa requirement',
+        count: Math.min(activeVisitors, Math.max(exploredVisitors, countrySelected > 0 ? Math.min(activeVisitors, countrySelected) : 0)),
+      },
+      {
+        label: 'New Signups (Visitor → User)',
+        sub: 'Visitors who created a brand-new account in this period',
+        count: newSignups,
+      },
+      {
+        label: 'Returning Registered Members',
+        sub: 'Users registered earlier who returned or applied again',
+        count: dbStats.returningUsersInPeriod,
+      },
+    ];
+
+    const orderFunnel = [
+      {
+        label: 'Applications Created',
+        sub: 'Actual applications saved to database',
+        count: dbStats.totalAppsCreated,
+      },
+      {
+        label: 'Documents Uploaded',
+        sub: 'Applications with passport or supporting files',
+        count: dbStats.docsUploadedCount,
+      },
+      {
+        label: 'Payment Completed',
+        sub: 'Confirmed Razorpay / paid orders',
+        count: dbStats.paidCount,
+      },
+      {
+        label: 'In Review / Submitted',
+        sub: 'Currently queued or under verification',
+        count: dbStats.underReviewCount,
+      },
+      {
+        label: 'Visa Approved',
+        sub: 'Final visas approved & ready',
+        count: dbStats.approvedCount,
+      },
+    ];
 
     const funnel = [
-      { label: 'Visitors', count: visitors },
-      { label: 'Registration', count: registrations },
+      { label: 'Visitors', count: activeVisitors },
+      { label: 'Registration', count: newSignups },
       { label: 'Login', count: logins },
       { label: 'Country Selected', count: countrySelected },
       { label: 'Visa Selected', count: visaSelected },
-      { label: 'Start Application', count: startApp },
-      { label: 'Name Entered', count: nameEntered },
-      { label: 'Traveler Details', count: travelerDetails },
-      { label: 'Document Upload', count: docUpload },
-      { label: 'Payment Summary', count: paymentSummary },
-      { label: 'Payment Started', count: paymentStarted },
-      { label: 'Payment Completed', count: paymentCompleted },
-      { label: 'Submitted', count: submitted },
-      { label: 'Under Review', count: underReview },
-      { label: 'Approved', count: approved },
-      { label: 'Rejected', count: rejected }
+      { label: 'Start Application', count: Math.max(startAppEvents, dbStats.totalAppsCreated) },
+      { label: 'Name Entered', count: Math.max(nameEntered, dbStats.totalAppsCreated) },
+      { label: 'Traveler Details', count: Math.max(travelerDetails, dbStats.totalAppsCreated) },
+      { label: 'Document Upload', count: Math.max(docUploadEvents, dbStats.docsUploadedCount) },
+      { label: 'Payment Summary', count: Math.max(paymentSummary, dbStats.paidCount) },
+      { label: 'Payment Started', count: Math.max(paymentStarted, dbStats.paidCount) },
+      { label: 'Payment Completed', count: Math.max(paymentCompletedEvents, dbStats.paidCount) },
+      { label: 'Submitted', count: Math.max(submittedEvents, dbStats.submittedCount) },
+      { label: 'Under Review', count: Math.max(underReviewEvents, dbStats.underReviewCount) },
+      { label: 'Approved', count: Math.max(approvedEvents, dbStats.approvedCount) },
+      { label: 'Rejected', count: Math.max(rejectedEvents, dbStats.rejectedCount) }
     ];
 
-    res.status(200).json({ success: true, funnel });
+    res.status(200).json({
+      success: true,
+      funnel,
+      acquisitionFunnel,
+      orderFunnel,
+      rejectedCount: dbStats.rejectedCount,
+    });
   } catch (error) {
     console.error("Error in funnel:", error);
     res.status(500).json({ success: false });
@@ -282,23 +549,71 @@ exports.getFunnel = async (req, res) => {
 
 exports.getVisitors = async (req, res) => {
   try {
-    const { period = '30 Days', country, status, page = 1, limit = 50 } = req.query;
-    
-    let filter = { firstVisitAt: getPeriodFilter(period) };
+    const { period = '30 Days', country, status, visitorType, page = 1, limit = 50 } = req.query;
+    const periodFilter = getPeriodFilter(period);
+    const periodStart = periodFilter?.$gte || null;
+
+    let filter = periodFilter ? { lastActiveAt: periodFilter } : {};
     if (country) filter.country = country;
     if (status) filter.status = status;
+    if (visitorType === 'guest') {
+      filter.userId = null;
+    } else if (
+      visitorType === 'registered' ||
+      visitorType === 'new_signup' ||
+      visitorType === 'returning_user'
+    ) {
+      filter.userId = { $ne: null };
+    }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
-    
-    const visitors = await Visitor.find(filter)
-      .populate('userId', 'firstName lastName email phone')
+
+    const rawVisitors = await Visitor.find(filter)
+      .populate('userId', 'name firstName lastName email phone createdAt accountId')
       .sort({ lastActiveAt: -1 })
       .skip(skip)
-      .limit(parseInt(limit));
-      
+      .limit(parseInt(limit))
+      .lean();
+
+    const visitors = rawVisitors
+      .map((v) => {
+        const u = v.userId && typeof v.userId === 'object' ? v.userId : null;
+        let resolvedType = 'guest';
+        if (u) {
+          const joinedAt = u.createdAt ? new Date(u.createdAt) : null;
+          resolvedType =
+            periodStart && joinedAt && joinedAt >= periodStart ? 'new_signup' : 'returning_user';
+        }
+        const displayName = u
+          ? String(u.name || '').trim() ||
+            [u.firstName, u.lastName].filter(Boolean).join(' ').trim() ||
+            u.email ||
+            'Registered User'
+          : 'Guest Visitor';
+
+        return {
+          ...v,
+          visitorType: resolvedType,
+          displayName,
+          userEmail: u?.email || '',
+          accountId: u?.accountId || null,
+        };
+      })
+      .filter((v) => {
+        if (visitorType === 'new_signup') return v.visitorType === 'new_signup';
+        if (visitorType === 'returning_user') return v.visitorType === 'returning_user';
+        return true;
+      });
+
     const total = await Visitor.countDocuments(filter);
 
-    res.status(200).json({ success: true, visitors, total, page: parseInt(page), pages: Math.ceil(total / limit) });
+    res.status(200).json({
+      success: true,
+      visitors,
+      total,
+      page: parseInt(page),
+      pages: Math.ceil(total / limit) || 1,
+    });
   } catch (error) {
     console.error("Error in getVisitors:", error);
     res.status(500).json({ success: false });

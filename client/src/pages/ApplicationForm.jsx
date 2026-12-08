@@ -291,10 +291,19 @@ const ApplicationForm = () => {
   const [documentPreview, setDocumentPreview] = useState(null);
   const [applicationDraftId, setApplicationDraftId] = useState("");
   const [draftHydrated, setDraftHydrated] = useState(false);
-  const [uploadSettings, setUploadSettings] = useState({
-    enableGDriveUpload: true,
-    enableFileUpload: true,
-    allowedFileFormats: ["pdf", "jpg", "jpeg", "png"],
+  const [uploadSettings, setUploadSettings] = useState(() => {
+    try {
+      const raw = localStorage.getItem("vb-upload-settings");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") return parsed;
+      }
+    } catch {}
+    return {
+      enableGDriveUpload: true,
+      enableFileUpload: true,
+      allowedFileFormats: ["pdf", "jpg", "jpeg", "png"],
+    };
   });
   const [startAppCopy, setStartAppCopy] = useState(() => {
     try {
@@ -338,7 +347,12 @@ const ApplicationForm = () => {
     (async () => {
       try {
         const { data } = await api.get("/config/upload-settings");
-        if (alive && data?.success && data.config) setUploadSettings(data.config);
+        if (alive && data?.success && data.config) {
+          setUploadSettings(data.config);
+          try {
+            localStorage.setItem("vb-upload-settings", JSON.stringify(data.config));
+          } catch {}
+        }
       } catch {
         /* keep defaults */
       }

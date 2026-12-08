@@ -31,15 +31,15 @@ const Button = ({
   // ── Variant styles ───────────────────────────────────────
   const variants = {
     primary:
-      "bg-cyan text-background font-semibold hover:bg-cyan-dim shadow-cyan-glow hover:shadow-cyan-glow-lg",
+      "bg-cyan text-white font-semibold hover:bg-cyan-dim shadow-cyan-glow hover:shadow-cyan-glow-lg",
     secondary:
       "bg-transparent border border-cyan text-cyan hover:bg-cyan/10",
     ghost:
       "bg-transparent text-text-secondary hover:text-text-primary hover:bg-surface-3",
     danger:
-      "bg-red-500/10 border border-red-500/40 text-red-400 hover:bg-red-500/20",
+      "bg-red-500/12 border border-red-500/35 text-red-500 hover:bg-red-500/20",
     gold:
-      "bg-gold text-background font-semibold hover:bg-gold-dim shadow-gold-glow",
+      "bg-gold text-white font-semibold hover:bg-gold-dim shadow-gold-glow",
   };
 
   // ── Size styles ──────────────────────────────────────────

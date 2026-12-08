@@ -292,7 +292,7 @@ const AdminLayout = ({
       )}
 
       {/* ── Desktop Two-Column Shell (230px Sidebar + Main) ────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-[230px_1fr] min-h-[calc(100vh-56px)]">
+      <div className="grid grid-cols-1 lg:grid-cols-[230px_minmax(0,1fr)] min-h-[calc(100vh-56px)]">
         {/* Left Sidebar */}
         <aside
           id="side"

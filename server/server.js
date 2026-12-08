@@ -209,6 +209,10 @@ const {
   getUserDashboardPageCopy,
 } = require('./controllers/settingsController');
 const { getPublicCountryCodeSettings } = require('./controllers/authSettingsController');
+app.use('/api/config', (req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  next();
+});
 app.get('/api/config/razorpay', getRazorpayKeyId);
 app.get('/api/config/payment', getPaymentConfig);
 app.get('/api/config/firebase', getFirebaseConfig);

@@ -17,6 +17,12 @@ import { api, useAuthStore, SERVER_URL } from "../store/authStore";
 import { useDataStore } from "../store/dataStore";
 import { useUIStore } from "../store/uiStore";
 import { getApplicationProgress, getDerivedApplicationProgress, resolveApplicationStatus } from "../utils/applicationProgress";
+import {
+  fetchAndCacheConfig,
+  hasConfigCache,
+  readConfigCache,
+  subscribeConfigCache,
+} from "../utils/configCache";
 import ContactVerificationModal from "../components/account/ContactVerificationModal";
 import { needsPhoneContactGate, needsEmailContactGate } from "../utils/contactVerificationGate";
 import { formatOrdinalDate } from "../utils/dateUtils";
@@ -104,7 +110,7 @@ const DEFAULT_DASHBOARD_PAGE_COPY = {
   sentOnPrefix: "Sent on",
 
   myApplicationsTitle: "My Applications",
-  searchCountryPlaceholder: "Search country...",
+  searchCountryPlaceholder: "Search country, App ID, date, status...",
   travelDateRangePlaceholder: "Travel date range",
   sortTravelDateLabel: "Travel date",
   sortRecentlyAppliedLabel: "Recently applied",
@@ -152,28 +158,51 @@ const UserDashboard = () => {
   const { bookings, fetchUserApplications } = useDataStore();
   const { showToast } = useUIStore();
 
-  const [dashCopy, setDashCopy] = useState(DEFAULT_DASHBOARD_PAGE_COPY);
+  const [dashCopy, setDashCopy] = useState(() =>
+    readConfigCache("dashboard-copy", DEFAULT_DASHBOARD_PAGE_COPY)
+  );
+  const [dashCopyReady, setDashCopyReady] = useState(() =>
+    hasConfigCache("dashboard-copy")
+  );
 
   useEffect(() => {
     let alive = true;
+    const unsubscribe = subscribeConfigCache("dashboard-copy", (nextCopy) => {
+      if (alive && nextCopy) {
+        setDashCopy({ ...DEFAULT_DASHBOARD_PAGE_COPY, ...nextCopy });
+        setDashCopyReady(true);
+      }
+    });
+
     const fetchDashCopy = async () => {
       try {
-        const { data } = await api.get("/config/dashboard-copy");
-        if (alive && data?.success && data?.copy) {
-          setDashCopy((prev) => ({ ...prev, ...data.copy }));
-        }
-      } catch {
-        try {
-          const { data } = await api.get("/config/destination-content");
-          if (alive && data?.config?.userDashboardPageCopy) {
-            setDashCopy((prev) => ({ ...prev, ...data.config.userDashboardPageCopy }));
+        const copy = await fetchAndCacheConfig(
+          "dashboard-copy",
+          "/config/dashboard-copy",
+          (d) => (d?.success && d?.copy ? d.copy : null),
+          true
+        );
+        if (alive && copy) {
+          setDashCopy({ ...DEFAULT_DASHBOARD_PAGE_COPY, ...copy });
+        } else if (alive) {
+          const destCfg = await fetchAndCacheConfig(
+            "destination-content",
+            "/config/destination-content",
+            (d) => (d?.success && d?.config ? d.config : null),
+            true
+          );
+          if (alive && destCfg?.userDashboardPageCopy) {
+            setDashCopy({ ...DEFAULT_DASHBOARD_PAGE_COPY, ...destCfg.userDashboardPageCopy });
           }
-        } catch {}
+        }
+      } finally {
+        if (alive) setDashCopyReady(true);
       }
     };
     fetchDashCopy();
     return () => {
       alive = false;
+      unsubscribe();
     };
   }, []);
 
@@ -196,11 +225,13 @@ const UserDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [dashContactOpen, setDashContactOpen] = useState(false);
   const [dashContactMode, setDashContactMode] = useState("phone");
-  const [uploadSettings, setUploadSettings] = useState({
-    enableGDriveUpload: true,
-    enableFileUpload: true,
-    showTravelerDetails: true,
-  });
+  const [uploadSettings, setUploadSettings] = useState(() =>
+    readConfigCache("upload-settings", {
+      enableGDriveUpload: true,
+      enableFileUpload: true,
+      showTravelerDetails: true,
+    })
+  );
   const [requiredDocsByCountry, setRequiredDocsByCountry] = useState({});
   const [travelers, setTravelers] = useState([]);
   const [travelersLoading, setTravelersLoading] = useState(true);
@@ -234,11 +265,16 @@ const UserDashboard = () => {
       setLoading(true);
       setTravelersLoading(true);
       try {
-        const { data: configData } = await api.get("/config/upload-settings");
-        if (configData?.success && configData.config) {
-          setUploadSettings(configData.config);
+        const cfg = await fetchAndCacheConfig(
+          "upload-settings",
+          "/config/upload-settings",
+          (d) => (d?.success && d?.config ? d.config : null),
+          true
+        );
+        if (cfg) {
+          setUploadSettings(cfg);
         }
-        const shouldShowTravelerDetails = configData?.config?.showTravelerDetails !== false;
+        const shouldShowTravelerDetails = cfg?.showTravelerDetails !== false;
         if (shouldShowTravelerDetails) {
           const travelersRes = await api.get("/travelers");
           setTravelers(Array.isArray(travelersRes?.data?.travelers) ? travelersRes.data.travelers : []);
@@ -386,8 +422,8 @@ const UserDashboard = () => {
     return undefined;
   };
 
-  const getBookingCategory = (booking, resolvedStatus) => {
-    if (booking.status === "approved" || resolvedStatus === "approved") return "approved";
+  const getBookingCategory = (booking, resolvedStatus, allTravelersApproved = false) => {
+    if (booking.status === "approved" || resolvedStatus === "approved" || allTravelersApproved) return "approved";
     if (booking.status === "rejected" || resolvedStatus === "rejected") return "rejected";
     if (resolvedStatus === "review") return "review";
     return "pending";
@@ -421,7 +457,15 @@ const UserDashboard = () => {
       uploadedDocSuccesses
     );
     const resolvedStatus = resolveApplicationStatus(booking, derivedProgress);
-    const category = getBookingCategory(booking, resolvedStatus);
+    const travellers = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
+    const tCount = Math.max(1, Number(booking?.travellerCount || 1), travellers.length);
+    const allTravelersApproved =
+      tCount > 0 &&
+      Array.from({ length: tCount }, (_, idx) => idx + 1).every((tNo) => {
+        const td = travellers.find((t) => Number(t.travelerNo) === tNo);
+        return td?.status === "approved" || Boolean(td?.visaFilePath);
+      });
+    const category = getBookingCategory(booking, resolvedStatus, allTravelersApproved);
     return { booking, derivedProgress, resolvedStatus, category };
   });
 
@@ -435,12 +479,78 @@ const UserDashboard = () => {
     return `${y}-${m}-${day}`;
   };
 
+  const buildDateSearchText = (iso) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const y = d.getFullYear();
+    const mNum = String(d.getMonth() + 1).padStart(2, "0");
+    const dNum = String(d.getDate()).padStart(2, "0");
+    const shortMon = d.toLocaleDateString("en-US", { month: "short" });
+    const longMon = d.toLocaleDateString("en-US", { month: "long" });
+    const formatted = fmtDate(iso);
+    return [
+      formatted,
+      `${d.getDate()} ${shortMon} ${y}`,
+      `${dNum} ${shortMon} ${y}`,
+      `${d.getDate()} ${longMon} ${y}`,
+      `${dNum}/${mNum}/${y}`,
+      `${dNum}-${mNum}-${y}`,
+      `${y}-${mNum}-${dNum}`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  };
+
   const filteredBookings = enrichedBookings
-    .filter(({ booking, category }) => {
-      const q = searchQuery.toLowerCase();
-      const countryName = String(booking.countryName || "").toLowerCase();
-      const professionalId = String(booking.applicationId || "").toLowerCase();
-      const matchSearch = countryName.includes(q) || professionalId.includes(q);
+    .filter(({ booking, derivedProgress, resolvedStatus, category }) => {
+      const rawQ = searchQuery.trim().toLowerCase().replace(/#/g, "");
+      let matchSearch = true;
+      if (rawQ) {
+        const docs = Array.isArray(booking.travellerDocuments) ? booking.travellerDocuments : [];
+        const travelerText = docs
+          .map((t) => `${t?.travelerName || ""} ${t?.status || ""}`)
+          .join(" ");
+        const namesText = Array.isArray(booking.travelerNames)
+          ? booking.travelerNames.join(" ")
+          : "";
+        const isPaid =
+          booking.paymentStatus === "completed" ||
+          booking.paymentStatus === "paid" ||
+          booking.isPaid === true;
+
+        const searchableText = [
+          booking.countryName,
+          booking.countryCode,
+          booking.applicationId,
+          booking._id,
+          booking.visaType,
+          booking.status,
+          resolvedStatus,
+          category,
+          isPaid ? "paid completed" : `unpaid pending payment ${booking.paymentStatus || ""}`,
+          booking.transactionId && booking.transactionId !== "pending" ? booking.transactionId : "",
+          booking.fee != null ? `${booking.fee} ₹${booking.fee}` : "",
+          booking.travellerCount ? `${booking.travellerCount} traveler travelers` : "",
+          booking.firstName,
+          booking.lastName,
+          booking.userName,
+          booking.email,
+          travelerText,
+          namesText,
+          booking.googleDriveLink ? "drive link added" : "",
+          derivedProgress?.hasMissingPassport ? "no passport doc pending" : "",
+          buildDateSearchText(booking.travelDate),
+          buildDateSearchText(booking.returnDate),
+          buildDateSearchText(booking.createdAt),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+
+        const tokens = rawQ.split(/\s+/).filter(Boolean);
+        matchSearch = tokens.every((tok) => searchableText.includes(tok));
+      }
       const matchStatus = statusFilter === "all" || category === statusFilter;
 
       let matchTravelRange = true;
@@ -643,7 +753,7 @@ const UserDashboard = () => {
     }
   };
 
-  if (loading) {
+  if (loading || !dashCopyReady) {
     return <AtlasLoader />;
   }
 
@@ -1170,21 +1280,6 @@ const UserDashboard = () => {
                             >
                               {dashCopy.uploadDocumentsButtonText || "Upload documents"}
                             </button>
-                          ) : category === "approved" && booking.visaFilePath ? (
-                            <button
-                              type="button"
-                              className="ud-btn pri"
-                              onClick={() =>
-                                setDocumentPreview({
-                                  url: getFileUrl(booking.visaFilePath),
-                                  fileName: booking.visaFileName || "Visa File",
-                                  type: "application/pdf",
-                                })
-                              }
-                            >
-                              <Download size={16} />
-                              {dashCopy.downloadVisaButtonText || "Download visa"}
-                            </button>
                           ) : null}
 
                           <button
@@ -1244,53 +1339,6 @@ const UserDashboard = () => {
                   );
                 })
               )}
-            </div>
-
-            {/* Received Visa Files */}
-            <div className="mb-8">
-              <div className="flex flex-wrap items-center gap-3 mb-5">
-                <h2 className="text-lg font-semibold text-text-primary flex-1">
-                  {dashCopy.receivedVisaFilesTitle || "Received Visa Files"}
-                </h2>
-              </div>
-              <div className="space-y-3">
-                {safeBookings.filter((booking) => booking.visaFilePath).length === 0 ? (
-                  <Card className="text-sm text-text-muted">
-                    {dashCopy.receivedVisaFilesEmptyText || "Approved visa files sent by admin will appear here."}
-                  </Card>
-                ) : (
-                  safeBookings
-                    .filter((booking) => Boolean(booking?.visaFilePath))
-                    .map((booking) => (
-                      <Card key={`visa-file-${booking._id || booking.id}`} className="flex flex-wrap items-center gap-4">
-                        <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-400 flex-shrink-0">
-                          <FileText size={22} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-text-primary">
-                            {booking.countryName || "Visa File"}
-                          </p>
-                          <p className="text-xs text-text-muted break-all">
-                            {booking.visaFileName || booking.visaFilePath.split("/").pop()}
-                          </p>
-                          {booking.visaFileUploadedAt && (
-                            <p className="text-xs text-text-muted mt-1">
-                              {dashCopy.sentOnPrefix || "Sent on"} {fmtDate(booking.visaFileUploadedAt)}
-                            </p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          className="ud-btn sec"
-                          onClick={() => setDocumentPreview({ url: getFileUrl(booking.visaFilePath), fileName: booking.visaFileName || "Visa File", type: "application/pdf" })}
-                        >
-                          <Download size={16} />
-                          {dashCopy.openFileButtonText || "Open File"}
-                        </button>
-                      </Card>
-                    ))
-                )}
-              </div>
             </div>
           </div>
         </div>

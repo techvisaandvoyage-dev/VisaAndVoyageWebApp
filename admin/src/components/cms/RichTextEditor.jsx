@@ -91,10 +91,10 @@ const CustomPromptModal = ({ config }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4">
-      <div className="bg-white border border-gray-200 shadow-2xl rounded-2xl w-full max-w-sm overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/45 p-4">
+      <div className="bg-surface border border-border shadow-2xl rounded-2xl w-full max-w-sm overflow-hidden flex flex-col">
         <div className="p-6">
-          <h3 className="text-lg font-bold text-gray-900 mb-4">{config.title}</h3>
+          <h3 className="text-lg font-bold text-text-primary mb-4">{config.title}</h3>
           <div className="space-y-4">
             <input
               ref={inputRef}
@@ -107,20 +107,20 @@ const CustomPromptModal = ({ config }) => {
                   config.onResolve(value);
                 }
               }}
-              className="w-full px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm text-gray-900 mb-6"
+              className="w-full px-4 py-2.5 bg-surface-2 border border-border rounded-xl focus:outline-none focus:border-cyan focus:ring-1 focus:ring-cyan text-sm text-text-primary mb-6"
             />
             <div className="flex justify-between items-center gap-3">
               <button
                 type="button"
                 onClick={handleCancel}
-                className="px-5 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 font-semibold transition-colors flex-1 shadow-sm"
+                className="px-5 py-2.5 rounded-xl border border-border bg-surface-2 text-text-primary hover:opacity-90 font-semibold transition-colors flex-1 shadow-sm cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => config.onResolve(value)}
-                className="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 transition-colors flex-1 shadow-sm"
+                className="px-5 py-2.5 rounded-xl bg-cyan text-white font-semibold hover:bg-cyan-dim transition-colors flex-1 shadow-sm cursor-pointer"
               >
                 OK
               </button>
@@ -275,6 +275,8 @@ const RichTextEditor = ({
     if (!img || !editorRef.current?.contains(img)) return;
     draggedRef.current = img;
     setIsDraggingImage(true);
+    closeImageEditor();
+    closeTableEditor();
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/html", img.outerHTML);
   };
@@ -290,6 +292,29 @@ const RichTextEditor = ({
     setIsDraggingImage(false);
   };
 
+  const ensureFigureWrapper = (img) => {
+    const existingFig = img.closest("figure");
+    if (existingFig && editorRef.current?.contains(existingFig)) {
+      return existingFig;
+    }
+    const target = img.closest("a") && editorRef.current?.contains(img.closest("a")) ? img.closest("a") : img;
+    const fig = document.createElement("figure");
+    fig.style.margin = "12px 0";
+    const oldParent = target.parentNode;
+    if (oldParent && oldParent !== editorRef.current && ["P", "DIV"].includes(oldParent.tagName?.toUpperCase())) {
+      const hasOtherContent = Array.from(oldParent.childNodes).some(
+        (n) => n !== target && ((n.nodeType === 3 && n.textContent.trim() !== "") || (n.nodeType === 1 && n.tagName !== "BR"))
+      );
+      oldParent.parentNode?.insertBefore(fig, oldParent);
+      fig.appendChild(target);
+      if (!hasOtherContent) oldParent.remove();
+    } else {
+      target.parentNode?.insertBefore(fig, target);
+      fig.appendChild(target);
+    }
+    return fig;
+  };
+
   const handleDrop = (e) => {
     const draggedImg = draggedRef.current;
     draggedRef.current = null;
@@ -297,37 +322,81 @@ const RichTextEditor = ({
     closeImageEditor();
     closeTableEditor();
     if (!draggedImg || !editorRef.current?.contains(draggedImg)) return;
+
     e.preventDefault();
-    const point = document.caretRangeFromPoint
-      ? document.caretRangeFromPoint(e.clientX, e.clientY)
-      : document.caretPositionFromPoint?.(e.clientX, e.clientY);
-    if (!point) return;
-    const range = point.commonAncestorContainer ? { startContainer: point, startOffset: 0 } : point;
-    const fig = draggedImg.closest("figure") || draggedImg;
-    const parent = fig.parentNode;
-    if (!parent) return;
-    const atNode = range.startContainer;
-    if (fig.contains(atNode) || fig === atNode) return;
-    
-    let refNode = atNode;
-    if (refNode.nodeType === 3) refNode = refNode.parentNode;
-    
+    e.stopPropagation();
+
+    const editorEl = editorRef.current;
+    const editorWidth = editorEl.clientWidth || 800;
+    const imgWidth = draggedImg.offsetWidth || 240;
+    const editorRect = editorEl.getBoundingClientRect();
+    const fig = ensureFigureWrapper(draggedImg);
+    const oldParent = fig.parentNode;
+    if (!oldParent) return;
+
+    // Resolve drop target across Chrome/Edge/Safari (caretRangeFromPoint) and Firefox (caretPositionFromPoint)
+    let dropContainer = null;
+    if (document.caretRangeFromPoint) {
+      const rng = document.caretRangeFromPoint(e.clientX, e.clientY);
+      if (rng) dropContainer = rng.startContainer;
+    } else if (document.caretPositionFromPoint) {
+      const pos = document.caretPositionFromPoint(e.clientX, e.clientY);
+      if (pos) dropContainer = pos.offsetNode;
+    }
+
+    // Apply Left / Center / Right wrap if image is smaller than ~75% of editor width
+    const relX = e.clientX - editorRect.left - 16;
+    const ratio = editorWidth > 32 ? relX / (editorWidth - 32) : 0.5;
+    if (imgWidth >= editorWidth * 0.75) {
+      fig.style.float = "none";
+      fig.style.margin = "16px auto";
+      fig.style.textAlign = "center";
+      draggedImg.style.display = "inline-block";
+    } else if (ratio < 0.36) {
+      fig.style.float = "left";
+      fig.style.margin = "6px 20px 12px 0";
+      fig.style.textAlign = "";
+      draggedImg.style.display = "block";
+    } else if (ratio > 0.64) {
+      fig.style.float = "right";
+      fig.style.margin = "6px 0 12px 20px";
+      fig.style.textAlign = "";
+      draggedImg.style.display = "block";
+    } else {
+      fig.style.float = "none";
+      fig.style.margin = "16px auto";
+      fig.style.textAlign = "center";
+      draggedImg.style.display = "inline-block";
+    }
+
+    let refNode = dropContainer && editorEl.contains(dropContainer) ? dropContainer : null;
+    if (refNode && refNode.nodeType === 3) refNode = refNode.parentNode;
+
+    // Walk up to a direct child block of editorEl so paragraph wrapping stays clean at top level
     let blockNode = refNode;
-    while (blockNode && blockNode !== editorRef.current && !['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'LI'].includes(blockNode.tagName?.toUpperCase())) {
+    while (blockNode && blockNode.parentNode !== editorEl) {
       blockNode = blockNode.parentNode;
     }
-    
-    if (blockNode && blockNode !== editorRef.current && blockNode.parentNode) {
-      blockNode.parentNode.insertBefore(fig, blockNode);
-    } else {
-      const offset = range.startOffset;
-      const insertBefore = refNode.childNodes[offset] || null;
-      if (insertBefore === fig || insertBefore?.parentNode === fig) return;
-      refNode.insertBefore(fig, insertBefore);
+
+    if (blockNode && blockNode !== fig && blockNode.parentNode === editorEl) {
+      const rect = blockNode.getBoundingClientRect();
+      // For left/right float, placing before the hovered paragraph wraps that paragraph beside the image
+      const isFloating = fig.style.float === "left" || fig.style.float === "right";
+      const insertAfter = isFloating
+        ? e.clientY > rect.bottom - 6
+        : e.clientY > rect.top + rect.height / 2;
+      editorEl.insertBefore(fig, insertAfter ? blockNode.nextSibling : blockNode);
+    } else if (!blockNode || blockNode !== fig) {
+      const children = Array.from(editorEl.children).filter((ch) => ch !== fig);
+      const afterChild = children.find((ch) => {
+        const r = ch.getBoundingClientRect();
+        return e.clientY < r.top + r.height * 0.7;
+      });
+      editorEl.insertBefore(fig, afterChild || null);
     }
-    
-    parent.normalize();
-    editorRef.current?.focus();
+
+    oldParent.normalize();
+    editorEl.focus();
     emitChange();
   };
 
@@ -1040,141 +1109,161 @@ const RichTextEditor = ({
   const handleMoveStart = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!imageEditor?.img) return;
+    if (!imageEditor?.img || !editorRef.current) return;
     const img = imageEditor.img;
-    const fig = img.closest("figure") || img;
-    
+    const editorEl = editorRef.current;
+    const fig = ensureFigureWrapper(img);
+
     if (fig.style.display === "grid") {
       fig.style.display = "block";
       fig.style.gridTemplateColumns = "";
       fig.style.gap = "";
       fig.style.alignItems = "";
-      
+
       const divs = fig.querySelectorAll("div");
       if (divs.length === 2) {
-        while(divs[0].firstChild) {
+        while (divs[0].firstChild) {
           if (divs[0].firstChild.nodeName !== "BR") fig.insertBefore(divs[0].firstChild, divs[0]);
           else divs[0].removeChild(divs[0].firstChild);
         }
         divs[0].remove();
-        
-        while(divs[1].firstChild) {
+
+        while (divs[1].firstChild) {
           if (divs[1].firstChild.nodeName !== "BR") fig.appendChild(divs[1].firstChild);
           else divs[1].removeChild(divs[1].firstChild);
         }
         divs[1].remove();
       }
     }
-    
-    if (img.style.display === "inline-block") {
-      img.style.display = "block";
-      fig.style.display = "block";
+
+    img.style.display = "block";
+    fig.style.display = "block";
+
+    // Make sure figure sits at top level of editor so it can flow past any paragraph
+    if (fig.parentNode !== editorEl) {
+      let ancestor = fig.parentNode;
+      while (ancestor && ancestor.parentNode !== editorEl) {
+        ancestor = ancestor.parentNode;
+      }
+      if (ancestor && ancestor.parentNode === editorEl) {
+        editorEl.insertBefore(fig, ancestor);
+      } else {
+        editorEl.appendChild(fig);
+      }
     }
 
     const startX = e.clientX;
-    const startY = e.clientY;
-    
-    const wrapperRect = wrapperRef.current?.getBoundingClientRect();
-    const editorWidth = editorRef.current?.clientWidth || 800;
-    const imgWidth = img.offsetWidth;
-    const imgRect = img.getBoundingClientRect();
-    
-    // Always calculate from absolute visual position to handle float switching smoothly
-    const startVisualLeft = imgRect.left - (wrapperRect?.left || 0) - 16;
-    const style = window.getComputedStyle(fig);
-    const startMarginTop = parseInt(style.marginTop) || 0;
-    
-    const handleMouseMove = (moveEvent) => {
-      const deltaX = moveEvent.clientX - startX;
-      const deltaY = moveEvent.clientY - startY;
-      
-      let targetX = startVisualLeft + deltaX;
-      let newMarginTop = startMarginTop + deltaY;
-      
-      const maxTargetX = editorWidth - imgWidth - 32;
-      targetX = Math.max(0, Math.min(targetX, maxTargetX));
-      
-      const imgCenter = targetX + imgWidth / 2;
-      const editorCenter = editorWidth / 2;
-      
-      // Dynamic Float based on X position to allow text wrapping
-      if (Math.abs(imgCenter - editorCenter) < 50) {
-        // Center snap (no text wrapping)
-        fig.style.float = "none";
-        fig.style.marginLeft = "auto";
-        fig.style.marginRight = "auto";
-        fig.style.textAlign = "center";
-      } else if (imgCenter > editorCenter) {
-        // Right half (Float Right)
-        fig.style.float = "right";
-        fig.style.marginRight = `${Math.max(0, editorWidth - (targetX + imgWidth + 32))}px`;
-        fig.style.marginLeft = "20px";
-        fig.style.textAlign = "";
-      } else {
-        // Left half (Float Left)
-        fig.style.float = "left";
-        fig.style.marginLeft = `${targetX}px`;
-        fig.style.marginRight = "20px";
-        fig.style.textAlign = "";
-      }
-      
-      fig.style.marginTop = `${newMarginTop}px`;
-      
+    const wrapperRect0 = wrapperRef.current?.getBoundingClientRect();
+    const editorWidth = editorEl.clientWidth || 800;
+    const imgWidth = img.offsetWidth || 240;
+    const imgRect0 = img.getBoundingClientRect();
+    const startVisualLeft = imgRect0.left - (wrapperRect0?.left || 0) - 16;
+
+    const syncOverlay = () => {
       const wrapperRect = wrapperRef.current?.getBoundingClientRect();
       const imgRect = img.getBoundingClientRect();
       if (wrapperRect) {
-        setImageEditor((prev) => ({
-          ...prev,
-          imgTop: imgRect.top - wrapperRect.top + (wrapperRef.current?.scrollTop || 0),
-          imgLeft: imgRect.left - wrapperRect.left + (wrapperRef.current?.scrollLeft || 0),
-          imgWidth: imgRect.width,
-          imgHeight: imgRect.height,
-          top: imgRect.top - wrapperRect.top + (wrapperRef.current?.scrollTop || 0) - 44,
-          left: Math.max(0, imgRect.left - wrapperRect.left + (wrapperRef.current?.scrollLeft || 0)),
-        }));
+        setImageEditor((prev) =>
+          prev
+            ? {
+                ...prev,
+                imgTop: imgRect.top - wrapperRect.top + (wrapperRef.current?.scrollTop || 0),
+                imgLeft: imgRect.left - wrapperRect.left + (wrapperRef.current?.scrollLeft || 0),
+                imgWidth: imgRect.width,
+                imgHeight: imgRect.height,
+                top: imgRect.top - wrapperRect.top + (wrapperRef.current?.scrollTop || 0) - 44,
+                left: Math.max(0, imgRect.left - wrapperRect.left + (wrapperRef.current?.scrollLeft || 0)),
+              }
+            : null
+        );
       }
+    };
+
+    const handleMouseMove = (moveEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const maxTargetX = Math.max(0, editorWidth - imgWidth - 32);
+      const targetX = Math.max(0, Math.min(startVisualLeft + deltaX, maxTargetX));
+      const imgCenter = targetX + imgWidth / 2;
+      const editorCenter = editorWidth / 2;
+
+      // 1. Dynamic horizontal wrapping (Left / Center / Right) so paragraphs wrap naturally
+      if (imgWidth >= editorWidth * 0.78 || Math.abs(imgCenter - editorCenter) < 44) {
+        fig.style.float = "none";
+        fig.style.marginLeft = "auto";
+        fig.style.marginRight = "auto";
+        fig.style.marginTop = "16px";
+        fig.style.marginBottom = "16px";
+        fig.style.textAlign = "center";
+      } else if (imgCenter > editorCenter) {
+        fig.style.float = "right";
+        fig.style.marginRight = `${Math.round(Math.max(0, editorWidth - (targetX + imgWidth + 32)))}px`;
+        fig.style.marginLeft = "20px";
+        fig.style.marginTop = "6px";
+        fig.style.marginBottom = "12px";
+        fig.style.textAlign = "";
+      } else {
+        fig.style.float = "left";
+        fig.style.marginLeft = `${Math.round(targetX)}px`;
+        fig.style.marginRight = "20px";
+        fig.style.marginTop = "6px";
+        fig.style.marginBottom = "12px";
+        fig.style.textAlign = "";
+      }
+
+      // 2. Live vertical reordering across paragraphs / headings / lists / tables
+      let moved = false;
+      let guard = 0;
+      while (fig.previousElementSibling && guard++ < 40) {
+        const prev = fig.previousElementSibling;
+        const prevRect = prev.getBoundingClientRect();
+        if (prevRect.height > 0 && moveEvent.clientY < prevRect.top + Math.max(16, prevRect.height * 0.6)) {
+          editorEl.insertBefore(fig, prev);
+          moved = true;
+        } else {
+          break;
+        }
+      }
+
+      if (!moved) {
+        guard = 0;
+        const isFloating = fig.style.float === "left" || fig.style.float === "right";
+        while (fig.nextElementSibling && guard++ < 40) {
+          const next = fig.nextElementSibling;
+          const nextRect = next.getBoundingClientRect();
+          const imgBottom = img.getBoundingClientRect().bottom;
+          const nextIsBelow = nextRect.top >= imgBottom - 8;
+          const threshold =
+            !isFloating || nextIsBelow
+              ? nextRect.top + Math.min(48, nextRect.height * 0.45)
+              : nextRect.bottom - Math.min(18, Math.max(8, nextRect.height * 0.25));
+          if (nextRect.height > 0 && moveEvent.clientY > threshold) {
+            editorEl.insertBefore(fig, next.nextSibling);
+          } else {
+            break;
+          }
+        }
+      }
+
+      // Auto-scroll editor container if cursor approaches top/bottom edge while dragging
+      const wrapEl = wrapperRef.current;
+      if (wrapEl) {
+        const wr = wrapEl.getBoundingClientRect();
+        if (moveEvent.clientY < wr.top + 48) {
+          wrapEl.scrollTop = Math.max(0, wrapEl.scrollTop - 18);
+        } else if (moveEvent.clientY > wr.bottom - 48) {
+          wrapEl.scrollTop += 18;
+        }
+      }
+
+      syncOverlay();
     };
 
     const handleMouseUp = () => {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
-      
-      let currentMarginTop = parseInt(fig.style.marginTop) || 0;
-      if (currentMarginTop > 24) {
-        const numParas = Math.floor(currentMarginTop / 24);
-        currentMarginTop = currentMarginTop % 24;
-        for (let i = 0; i < numParas; i++) {
-          const p = document.createElement("p");
-          p.innerHTML = "<br/>";
-          fig.parentNode.insertBefore(p, fig);
-        }
-      } else if (currentMarginTop < 0) {
-        let prev = fig.previousElementSibling;
-        while (prev && currentMarginTop <= -24 && prev.tagName === 'P' && (prev.innerHTML === '<br>' || prev.innerHTML === '<br/>' || prev.innerHTML === '')) {
-          const toRemove = prev;
-          prev = prev.previousElementSibling;
-          toRemove.remove();
-          currentMarginTop += 24;
-        }
-        currentMarginTop = Math.max(0, currentMarginTop);
-      }
-      
-      fig.style.marginTop = `${currentMarginTop}px`;
+      editorEl.normalize();
       emitChange();
-      
-      const wrapperRect = wrapperRef.current?.getBoundingClientRect();
-      const imgRect = img.getBoundingClientRect();
-      if (wrapperRect) {
-        setImageEditor((prev) => ({
-          ...prev,
-          imgTop: imgRect.top - wrapperRect.top + (wrapperRef.current?.scrollTop || 0),
-          imgLeft: imgRect.left - wrapperRect.left + (wrapperRef.current?.scrollLeft || 0),
-          imgWidth: imgRect.width,
-          imgHeight: imgRect.height,
-          top: imgRect.top - wrapperRect.top + (wrapperRef.current?.scrollTop || 0) - 44,
-          left: Math.max(0, imgRect.left - wrapperRect.left + (wrapperRef.current?.scrollLeft || 0)),
-        }));
-      }
+      syncOverlay();
     };
 
     window.addEventListener("mousemove", handleMouseMove);
@@ -1507,6 +1596,232 @@ const RichTextEditor = ({
     emitChange();
   };
 
+  const cleanPastedRichHtml = (rawHtml) => {
+    let html = String(rawHtml || "");
+    // Strip MS Office XML blocks, conditional comments, style/script/meta tags
+    html = html
+      .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, "")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+      .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+      .replace(/<xml\b[\s\S]*?<\/xml>/gi, "")
+      .replace(/<\/?(meta|link|title|o:p)\b[^>]*>/gi, "");
+
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const root = doc.body;
+    if (!root) return "";
+
+    const ALLOWED_STYLES = new Set([
+      "font-weight",
+      "font-style",
+      "text-decoration",
+      "text-decoration-line",
+      "text-align",
+      "margin-left",
+      "padding-left",
+      "font-size",
+      "font-family",
+      "color",
+      "background-color",
+      "border",
+      "border-collapse",
+      "width",
+      "height",
+      "vertical-align",
+    ]);
+
+    const isDefaultInkOrBg = (prop, val) => {
+      const v = String(val || "").trim().toLowerCase().replace(/\s+/g, "");
+      if (prop === "color") {
+        return (
+          v === "#000" ||
+          v === "#000000" ||
+          v === "rgb(0,0,0)" ||
+          v === "#0b1220" ||
+          v === "#222" ||
+          v === "#222222" ||
+          v === "rgb(34,34,34)" ||
+          v === "windowtext" ||
+          v === "initial" ||
+          v === "inherit"
+        );
+      }
+      if (prop === "background-color") {
+        return (
+          v === "transparent" ||
+          v === "#fff" ||
+          v === "#ffffff" ||
+          v === "rgb(255,255,255)" ||
+          v === "rgba(0,0,0,0)" ||
+          v === "initial" ||
+          v === "inherit"
+        );
+      }
+      return false;
+    };
+
+    // Convert MS Word MsoListParagraph paragraphs into clean <ul>/<ol> lists
+    const listParagraphs = Array.from(root.querySelectorAll("p")).filter((p) => {
+      const cls = p.getAttribute("class") || "";
+      return /MsoListParagraph/i.test(cls);
+    });
+    if (listParagraphs.length > 0) {
+      let currentList = null;
+      let currentOrdered = false;
+      for (const p of listParagraphs) {
+        const text = (p.textContent || "").trim();
+        const isOrdered = /^\d+[\.)]\s*/.test(text);
+        // Strip Word's bullet/number span inside MsoListParagraph
+        const firstSpan = p.querySelector("span[style*='mso-list']") || p.firstElementChild;
+        if (
+          firstSpan &&
+          /^([·•o\u00b7\u2022\u25aa\u25cb-]|\d+[\.)])[\s\u00a0]*$/i.test(
+            (firstSpan.textContent || "").trim()
+          )
+        ) {
+          firstSpan.remove();
+        }
+        const li = doc.createElement("li");
+        li.innerHTML = p.innerHTML;
+        const prevSibling = p.previousElementSibling;
+        if (currentList && currentList === prevSibling && currentOrdered === isOrdered) {
+          currentList.appendChild(li);
+          p.remove();
+        } else {
+          currentOrdered = isOrdered;
+          currentList = doc.createElement(isOrdered ? "ol" : "ul");
+          currentList.appendChild(li);
+          p.replaceWith(currentList);
+        }
+      }
+    }
+
+    // Unwrap Google Docs fake bold wrapper <b id="docs-internal-guid-..." style="font-weight:normal">
+    root.querySelectorAll("b[id^='docs-internal-guid']").forEach((b) => {
+      const parent = b.parentNode;
+      while (b.firstChild) parent.insertBefore(b.firstChild, b);
+      b.remove();
+    });
+
+    const walk = (node) => {
+      const children = Array.from(node.childNodes);
+      for (const child of children) {
+        if (child.nodeType !== 1) continue;
+        walk(child);
+
+        const tag = child.tagName.toLowerCase();
+        // Remove empty event/unsafe attributes & Word classes
+        for (const attr of Array.from(child.attributes)) {
+          const name = attr.name.toLowerCase();
+          if (name.startsWith("on") || name === "class" || name === "id") {
+            child.removeAttribute(attr.name);
+          }
+        }
+
+        // Preserve clean subset of inline styles
+        const rawStyle = child.getAttribute("style");
+        if (rawStyle) {
+          const kept = [];
+          rawStyle.split(";").forEach((decl) => {
+            const idx = decl.indexOf(":");
+            if (idx === -1) return;
+            const prop = decl.slice(0, idx).trim().toLowerCase();
+            const val = decl.slice(idx + 1).trim();
+            if (!prop || !val || prop.startsWith("mso-") || prop.startsWith("-webkit-")) return;
+            if (!ALLOWED_STYLES.has(prop)) return;
+            if (isDefaultInkOrBg(prop, val)) return;
+            kept.push(`${prop}: ${val}`);
+          });
+          if (kept.length > 0) {
+            child.setAttribute("style", kept.join("; "));
+          } else {
+            child.removeAttribute("style");
+          }
+        }
+
+        if (tag === "table") {
+          child.style.width = child.style.width || "100%";
+          child.style.borderCollapse = "collapse";
+          child.style.margin = "16px 0";
+        }
+
+        // Convert <font> to <span> preserving styles or unwrapping
+        if (tag === "font") {
+          const span = doc.createElement("span");
+          if (child.getAttribute("color")) span.style.color = child.getAttribute("color");
+          if (child.getAttribute("face")) span.style.fontFamily = child.getAttribute("face");
+          if (child.getAttribute("style")) span.setAttribute("style", child.getAttribute("style"));
+          span.innerHTML = child.innerHTML;
+          if (!span.getAttribute("style")) {
+            const p = child.parentNode;
+            while (span.firstChild) p.insertBefore(span.firstChild, child);
+            child.remove();
+          } else {
+            child.replaceWith(span);
+          }
+        } else if (tag === "span" && child.attributes.length === 0) {
+          const p = child.parentNode;
+          while (child.firstChild) p.insertBefore(child.firstChild, child);
+          child.remove();
+        }
+      }
+    };
+
+    walk(root);
+    return root.innerHTML;
+  };
+
+  const handlePaste = async (e) => {
+    if (disabled) return;
+    const cb = e.clipboardData;
+    if (!cb) return;
+
+    // 1. Handle pasted image files directly (e.g. screenshots / copied Word images)
+    const imgFile = Array.from(cb.files || []).find((f) => f.type?.startsWith("image/"));
+    const htmlData = cb.getData("text/html");
+    const plainData = cb.getData("text/plain");
+
+    if (imgFile && !plainData?.trim() && onUploadImage) {
+      e.preventDefault();
+      setIsUploading(true);
+      try {
+        const url = await onUploadImage(imgFile);
+        if (url) {
+          insertHtml(
+            `<figure style="margin:20px 0;text-align:center;"><img src="${url}" alt="" style="max-width:100%;display:inline-block;" /></figure><p><br/></p>`
+          );
+        }
+      } finally {
+        setIsUploading(false);
+      }
+      return;
+    }
+
+    // 2. Clean & preserve Word / Google Docs / Web rich HTML formatting
+    if (htmlData) {
+      e.preventDefault();
+      const cleaned = cleanPastedRichHtml(htmlData);
+      if (cleaned) {
+        insertHtml(cleaned);
+        return;
+      }
+    }
+
+    // 3. Fallback plain text with clean paragraph breaks
+    if (plainData) {
+      e.preventDefault();
+      const escaped = plainData
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+      const htmlFromText = escaped
+        .split(/\r?\n{2,}/)
+        .map((block) => `<p>${block.replace(/\r?\n/g, "<br/>")}</p>`)
+        .join("");
+      insertHtml(htmlFromText);
+    }
+  };
+
   /* ── Render ────────────────────────────────────────────── */
 
   return (
@@ -1521,6 +1836,25 @@ const RichTextEditor = ({
           <Redo2 size={15} />
         </button>
         <ToolbarDivider />
+
+        {/* Headings & Block format */}
+        <div className="relative">
+          <select
+            value={headingValue}
+            onChange={(e) => applyHeading(e.target.value)}
+            onMouseDown={captureSelection}
+            disabled={disabled}
+            className="appearance-none h-9 pr-7 pl-2.5 rounded-lg border border-border bg-surface-2 text-xs font-semibold text-text-secondary hover:border-cyan/40 focus:outline-none focus:border-cyan/60 max-w-[130px] cursor-pointer"
+            title="Paragraph & Heading format"
+          >
+            {HEADING_OPTIONS.map((opt) => (
+              <option key={opt.tag} value={opt.tag}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={12} className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none text-text-muted" />
+        </div>
 
         {/* Font family */}
         <div className="relative">
@@ -1585,6 +1919,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.bold ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("bold")}
           disabled={disabled}
           title="Bold (Ctrl+B)"
@@ -1594,6 +1929,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.italic ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("italic")}
           disabled={disabled}
           title="Italic (Ctrl+I)"
@@ -1603,6 +1939,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.underline ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("underline")}
           disabled={disabled}
           title="Underline (Ctrl+U)"
@@ -1612,6 +1949,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.strike ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("strikeThrough")}
           disabled={disabled}
           title="Strikethrough"
@@ -1621,6 +1959,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.sub ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("subscript")}
           disabled={disabled}
           title="Subscript"
@@ -1630,6 +1969,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.sup ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("superscript")}
           disabled={disabled}
           title="Superscript"
@@ -1665,6 +2005,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={toolbarButtonClass}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("removeFormat")}
           disabled={disabled}
           title="Clear formatting"
@@ -1673,13 +2014,14 @@ const RichTextEditor = ({
         </button>
         <ToolbarDivider />
 
-        {/* Quote (kept as quick button, headings dropdown handles it too) */}
+        {/* Quote */}
         <button
           type="button"
-          className={`${toolbarButtonClass} hidden`}
+          className={`${toolbarButtonClass} ${headingValue === "blockquote" ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("formatBlock", "<blockquote>")}
           disabled={disabled}
-          title="Quote"
+          title="Blockquote"
         >
           <Quote size={15} />
         </button>
@@ -1688,6 +2030,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.ul ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("insertUnorderedList")}
           disabled={disabled}
           title="Bullet list"
@@ -1697,6 +2040,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.ol ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("insertOrderedList")}
           disabled={disabled}
           title="Numbered list"
@@ -1706,6 +2050,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={toolbarButtonClass}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("indent")}
           disabled={disabled}
           title="Increase indent"
@@ -1715,6 +2060,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={toolbarButtonClass}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("outdent")}
           disabled={disabled}
           title="Decrease indent"
@@ -1727,6 +2073,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.alignLeft ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("justifyLeft")}
           disabled={disabled}
           title="Align left"
@@ -1736,6 +2083,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.alignCenter ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("justifyCenter")}
           disabled={disabled}
           title="Align center"
@@ -1745,6 +2093,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.alignRight ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("justifyRight")}
           disabled={disabled}
           title="Align right"
@@ -1754,6 +2103,7 @@ const RichTextEditor = ({
         <button
           type="button"
           className={`${toolbarButtonClass} ${active.alignJustify ? toolbarButtonActiveClass : ""}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("justifyFull")}
           disabled={disabled}
           title="Justify"
@@ -2213,6 +2563,7 @@ const RichTextEditor = ({
         contentEditable={!disabled}
         suppressContentEditableWarning
         onInput={() => emitChange()}
+        onPaste={handlePaste}
         onKeyUp={refreshState}
         onMouseUp={refreshState}
         onClick={handleEditorClick}
@@ -2224,11 +2575,11 @@ const RichTextEditor = ({
         className={`flex-1 min-h-[400px] flow-root px-4 py-4 text-sm text-text-primary focus:outline-none
           [&_a]:text-cyan [&_a]:underline
           [&_blockquote]:border-l-4 [&_blockquote]:border-cyan/40 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:my-4
-          [&_h1]:mt-6 [&_h1]:text-3xl [&_h1]:font-bold
-          [&_h2]:mt-6 [&_h2]:text-2xl [&_h2]:font-semibold
-          [&_h3]:mt-5 [&_h3]:text-xl [&_h3]:font-semibold
-          [&_h4]:mt-4 [&_h4]:text-lg [&_h4]:font-semibold
-          [&_li]:ml-5 [&_ul]:list-disc [&_ol]:list-decimal [&_p]:mb-1 [&_p]:leading-[1.4]
+          [&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:text-3xl [&_h1]:font-bold
+          [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold
+          [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xl [&_h3]:font-semibold
+          [&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:text-lg [&_h4]:font-semibold
+          [&_li]:ml-5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-1.5 [&_p]:min-h-[1.2em] [&_p]:leading-[1.55]
           [&_table]:w-full [&_table]:border-collapse [&_table]:my-4
           [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-3 [&_td]:py-2 [&_th]:bg-surface-2 [&_th]:text-left
           [&_img]:max-w-full [&_img]:!rounded-none [&_img]:cursor-grab ${isDraggingImage ? "[&_img]:opacity-40" : ""}`}

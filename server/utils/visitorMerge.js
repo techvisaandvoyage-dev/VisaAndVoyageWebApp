@@ -1,4 +1,5 @@
 const Visitor = require('../models/Visitor');
+const AnalyticsEvent = require('../models/AnalyticsEvent');
 const Application = require('../models/Application');
 const googleSheetsService = require('../services/googleSheetsService');
 
@@ -39,6 +40,12 @@ const mergeVisitorOnLogin = async (currentVisitorId, user) => {
         
         await existingVisitor.save();
         
+        // Reassign analytics events from the temporary visitorId to the canonical visitorId
+        await AnalyticsEvent.updateMany(
+          { visitorId: currentVisitorId },
+          { $set: { visitorId: resolvedVisitorId, userId: user._id } }
+        );
+
         // Delete the new temporary visitor to keep DB clean
         await Visitor.deleteOne({ visitorId: currentVisitorId });
         
