@@ -281,6 +281,29 @@ const mapConversation = async (convo) => {
     convo.escalationReason ||
     (firstUserMsg ? firstUserMsg.slice(0, 60) : 'Support Inquiry');
 
+  let selectedApplication = null;
+  if (convo.selectedApplicationId) {
+    try {
+      const appDoc = await Application.findOne({ applicationId: convo.selectedApplicationId })
+        .select("applicationId countryName visaType status paymentStatus travelDate firstName lastName fee")
+        .lean();
+      if (appDoc) {
+        selectedApplication = {
+          applicationId: appDoc.applicationId,
+          countryName: appDoc.countryName,
+          visaType: appDoc.visaType,
+          status: appDoc.status,
+          paymentStatus: appDoc.paymentStatus,
+          travelDate: appDoc.travelDate,
+          applicantName: `${appDoc.firstName || ""} ${appDoc.lastName || ""}`.trim(),
+          fee: appDoc.fee || 0,
+        };
+      }
+    } catch {
+      selectedApplication = null;
+    }
+  }
+
   return {
     id: convo._id.toString(),
     ticketId: resolvedTicketId,
@@ -299,14 +322,18 @@ const mapConversation = async (convo) => {
     escalationReason: convo.escalationReason,
     userSelectedCategory: convo.userSelectedCategory,
     humanRequested: convo.humanRequested,
+    selectedApplicationId: convo.selectedApplicationId || null,
+    selectedApplication,
     messageCount: messages.length || convo.messageCount || 0,
     messages: messages.map(m => ({
       id: m._id.toString(),
       sender: m.senderType,
+      senderId: m.senderId || "",
       text: m.text,
       type: m.messageType || 'text',
       options: m.options || [],
       applicationsData: m.applicationsData || [],
+      createdAt: m.createdAt,
       time: new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }))
   };
@@ -478,6 +505,11 @@ app.post('/api/admin/chat/conversations/:conversationId/reply', protect, require
     convo.unreadCount = 0; // Reset unread count since admin replied
     convo.adminTyping = false;
     convo.adminTypingAt = null;
+    convo.active = true;
+    if (!convo.status || convo.status === 'AI_PENDING' || convo.status === 'HUMAN_PENDING') {
+      convo.status = 'HUMAN_CONNECTED';
+      convo.humanRequested = false;
+    }
     convo.updatedAt = new Date();
     await convo.save();
 
@@ -526,8 +558,10 @@ app.post('/api/admin/chat/conversations/:conversationId/status', protect, requir
 
     convo.status = status;
     if (status === 'RESOLVED') {
+      convo.active = false;
       convo.closedAt = new Date();
     } else {
+      convo.active = true;
       convo.closedAt = null;
     }
     if (status === 'RESOLVED' || status === 'AI_PENDING') {

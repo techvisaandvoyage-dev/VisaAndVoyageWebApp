@@ -18,6 +18,7 @@ const FOOTER_CONTENT_FALLBACK = {
   supportedByShow: false,
   supportedByText: "",
   supportedByLink: "",
+  copyrightText: "© 2026 Visa & Voyage. All Rights Reserved.",
   sections: [
     { key: "Company", title: "Company" },
     { key: "Services", title: "Services" },
@@ -211,6 +212,10 @@ const Footer = () => {
             supportedByShow: config.supportedByShow !== undefined ? config.supportedByShow : FOOTER_CONTENT_FALLBACK.supportedByShow,
             supportedByText: config.supportedByText || FOOTER_CONTENT_FALLBACK.supportedByText,
             supportedByLink: config.supportedByLink !== undefined ? config.supportedByLink : FOOTER_CONTENT_FALLBACK.supportedByLink,
+            copyrightText:
+              config.copyrightText !== undefined
+                ? String(config.copyrightText).trim()
+                : `© ${currentYear} Visa & Voyage. All Rights Reserved.`,
           };
           const nextSections = Array.isArray(config.sections)
             ? config.sections.map((s) => ({ key: s.key, title: s.label }))
@@ -385,7 +390,7 @@ const Footer = () => {
                 )}
               </span>
             )}
-            &copy; 2026 Visa &amp; Voyage. All Rights Reserved.
+            {footerContent.copyrightText}
           </span>
 
           <div className="bd">

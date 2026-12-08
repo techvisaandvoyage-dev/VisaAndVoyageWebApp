@@ -639,8 +639,12 @@ export default function DeepPressCountryDetails(props) {
                 {anchor("why-book-now")}
                 <div className="dp-why-head">
                   <span />
-                  <span className="dp-why-col-we">We</span>
-                  <span className="dp-why-col-others">Others</span>
+                  <span className="dp-why-col-we">
+                    {String(sectionHeadings?.whyBookNowColWeProvides || "").trim() || "We Provides"}
+                  </span>
+                  <span className="dp-why-col-others">
+                    {String(sectionHeadings?.whyBookNowColOthers || "").trim() || "Others"}
+                  </span>
                 </div>
                 {why.map((line, index) => (
                   <div key={key(whyBookNow[index], line)}>

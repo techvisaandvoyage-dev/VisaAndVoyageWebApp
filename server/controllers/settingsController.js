@@ -767,6 +767,10 @@ const normalizeSettingsUpdatePayload = (body = {}) => ({
     body.footerDescription === undefined
       ? undefined
       : String(body.footerDescription || '').trim(),
+  footerCopyrightText:
+    body.footerCopyrightText === undefined
+      ? undefined
+      : String(body.footerCopyrightText || '').trim(),
   seoWebsiteTitle:
     body.seoWebsiteTitle === undefined
       ? undefined
@@ -881,6 +885,7 @@ const updateSettings = async (req, res) => {
       footerShowSupportedBy,
       footerSupportedByText,
       footerSupportedByLink,
+      footerCopyrightText,
       seoWebsiteTitle,
       seoMetaDescription,
       seoMetaKeywords,
@@ -1049,6 +1054,7 @@ const updateSettings = async (req, res) => {
     if (footerShowSupportedBy !== undefined) settings.footerShowSupportedBy = Boolean(footerShowSupportedBy);
     if (footerSupportedByText !== undefined) settings.footerSupportedByText = String(footerSupportedByText || '').trim();
     if (footerSupportedByLink !== undefined) settings.footerSupportedByLink = String(footerSupportedByLink || '').trim();
+    if (footerCopyrightText !== undefined) settings.footerCopyrightText = String(footerCopyrightText || '').trim();
     if (seoWebsiteTitle !== undefined) settings.seoWebsiteTitle = String(seoWebsiteTitle || '').trim();
     if (seoMetaDescription !== undefined) settings.seoMetaDescription = String(seoMetaDescription || '').trim();
     if (seoMetaKeywords !== undefined) settings.seoMetaKeywords = String(seoMetaKeywords || '').trim();
@@ -1495,6 +1501,7 @@ const getFooterConfig = async (req, res) => {
         supportedByShow: settings?.footerShowSupportedBy !== undefined ? settings.footerShowSupportedBy : false,
         supportedByText: settings?.footerSupportedByText !== undefined ? settings.footerSupportedByText : '',
         supportedByLink: settings?.footerSupportedByLink !== undefined ? settings.footerSupportedByLink : '',
+        copyrightText: settings?.footerCopyrightText !== undefined ? String(settings.footerCopyrightText).trim() : `© ${new Date().getFullYear()} Visa & Voyage. All Rights Reserved.`,
         sections,
       },
     });

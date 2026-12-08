@@ -33,6 +33,9 @@ import {
   Pin,
   BoxSelect,
   Shapes,
+  Code2,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 
 const toolbarButtonClass =
@@ -198,17 +201,41 @@ const RichTextEditor = ({
   const [shapeEditor, setShapeEditor] = useState(null);
   const [isDraggingShape, setIsDraggingShape] = useState(false);
   const [showShapesDropdown, setShowShapesDropdown] = useState(false);
+  const [showHtmlSource, setShowHtmlSource] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const lastHtmlRef = useRef(value || "");
 
   /* ── Sync external value into editor without breaking the caret. ── */
   useEffect(() => {
-    if (!editorRef.current) return;
-    if (value !== lastHtmlRef.current) {
+    if (showHtmlSource || !editorRef.current) return;
+    if (value !== lastHtmlRef.current || editorRef.current.innerHTML !== (value || "")) {
       editorRef.current.innerHTML = value || "";
       lastHtmlRef.current = value || "";
     }
-  }, [value]);
+  }, [value, showHtmlSource]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isFullscreen]);
+
+  const editorStats = (() => {
+    const plain = String(value || "")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const words = plain ? plain.split(/\s+/).length : 0;
+    const chars = plain.length;
+    const readMins = words > 0 ? Math.max(1, Math.ceil(words / 200)) : 0;
+    return { words, chars, readMins };
+  })();
 
   /* ── Track selection state for active-button styling. ── */
   const refreshState = useCallback(() => {
@@ -1825,9 +1852,16 @@ const RichTextEditor = ({
   /* ── Render ────────────────────────────────────────────── */
 
   return (
-    <div ref={wrapperRef} className="rounded-2xl border border-border bg-background relative max-h-[70vh] min-h-[500px] overflow-y-auto flex flex-col">
+    <div
+      ref={wrapperRef}
+      className={
+        isFullscreen
+          ? "fixed inset-4 z-[9998] rounded-2xl border border-cyan/40 bg-background shadow-2xl overflow-y-auto flex flex-col"
+          : "rounded-2xl border border-border bg-background relative max-h-[72vh] min-h-[520px] overflow-y-auto flex flex-col focus-within:border-cyan/50 transition-colors"
+      }
+    >
       {/* ── Toolbar ── */}
-      <div className="sticky top-0 z-20 flex-none flex flex-wrap items-center gap-1.5 border-b border-border p-2 sm:p-3 bg-background rounded-t-2xl">
+      <div className="sticky top-0 z-20 flex-none flex flex-wrap items-center gap-1.5 border-b border-border p-2 sm:p-3 bg-background/95 backdrop-blur rounded-t-2xl">
         {/* History */}
         <button type="button" className={toolbarButtonClass} onMouseDown={(e) => e.preventDefault()} onClick={() => runCommand("undo")} disabled={disabled} title="Undo (Ctrl+Z)">
           <Undo2 size={15} />
@@ -1848,7 +1882,7 @@ const RichTextEditor = ({
             title="Paragraph & Heading format"
           >
             {HEADING_OPTIONS.map((opt) => (
-              <option key={opt.tag} value={opt.tag}>
+              <option key={opt.tag} value={opt.tag} className="bg-surface text-text-primary">
                 {opt.label}
               </option>
             ))}
@@ -1866,9 +1900,9 @@ const RichTextEditor = ({
             className="appearance-none h-9 pr-7 pl-2.5 rounded-lg border border-border bg-surface-2 text-xs font-semibold text-text-secondary hover:border-cyan/40 focus:outline-none focus:border-cyan/60 max-w-[140px]"
             title="Font family"
           >
-            <option value="">Font…</option>
+            <option value="" className="bg-surface text-text-primary">Font…</option>
             {FONT_FAMILIES.map((f) => (
-              <option key={f.label} value={f.value} style={{ fontFamily: f.value || "inherit" }}>
+              <option key={f.label} value={f.value} className="bg-surface text-text-primary" style={{ fontFamily: f.value || "inherit" }}>
                 {f.label}
               </option>
             ))}
@@ -1896,9 +1930,9 @@ const RichTextEditor = ({
               className="appearance-none h-9 w-[68px] pr-6 pl-2.5 rounded-lg border border-border bg-surface-2 text-xs font-semibold text-text-secondary hover:border-cyan/40 focus:outline-none focus:border-cyan/60"
               title="Font size"
             >
-              <option value="">Size</option>
+              <option value="" className="bg-surface text-text-primary">Size</option>
               {FONT_SIZES.map((s) => (
-                <option key={s} value={s}>{s}px</option>
+                <option key={s} value={s} className="bg-surface text-text-primary">{s}px</option>
               ))}
             </select>
             <ChevronDown size={12} className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none text-text-muted" />
@@ -2014,16 +2048,26 @@ const RichTextEditor = ({
         </button>
         <ToolbarDivider />
 
-        {/* Quote */}
+        {/* Quote & Divider */}
         <button
           type="button"
           className={`${toolbarButtonClass} ${headingValue === "blockquote" ? toolbarButtonActiveClass : ""}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => runCommand("formatBlock", "<blockquote>")}
-          disabled={disabled}
+          disabled={disabled || showHtmlSource}
           title="Blockquote"
         >
           <Quote size={15} />
+        </button>
+        <button
+          type="button"
+          className={toolbarButtonClass}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runCommand("insertHorizontalRule")}
+          disabled={disabled || showHtmlSource}
+          title="Insert divider line"
+        >
+          <Minus size={15} />
         </button>
 
         {/* Lists & indent */}
@@ -2197,11 +2241,34 @@ const RichTextEditor = ({
           onChange={handleImageSelect}
         />
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {toolbarEnd}
-          <span className="text-[10px] uppercase tracking-wider text-text-muted hidden lg:inline">
-            {isUploading ? "Uploading…" : "Rich text"}
-          </span>
+          <button
+            type="button"
+            onClick={() => setShowHtmlSource((prev) => !prev)}
+            disabled={disabled}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+              showHtmlSource
+                ? "border-cyan/60 bg-cyan/15 text-cyan"
+                : "border-border bg-surface-2 text-text-secondary hover:border-cyan/40 hover:text-text-primary"
+            }`}
+            title={showHtmlSource ? "Back to Visual Editor" : "View / Edit HTML Source"}
+          >
+            <Code2 size={14} />
+            <span className="hidden sm:inline">{showHtmlSource ? "Visual" : "HTML"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+              isFullscreen
+                ? "border-cyan/60 bg-cyan/15 text-cyan"
+                : "border-border bg-surface-2 text-text-secondary hover:border-cyan/40 hover:text-text-primary"
+            }`}
+            title={isFullscreen ? "Exit Fullscreen (Esc)" : "Expand Editor Fullscreen"}
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
         </div>
       </div>
 
@@ -2557,33 +2624,68 @@ const RichTextEditor = ({
         </>
       ) : null}
 
-      {/* ── Editable surface ── */}
-      <div
-        ref={editorRef}
-        contentEditable={!disabled}
-        suppressContentEditableWarning
-        onInput={() => emitChange()}
-        onPaste={handlePaste}
-        onKeyUp={refreshState}
-        onMouseUp={refreshState}
-        onClick={handleEditorClick}
-        onBlur={captureSelection}
-        onDragStart={handleDragStart}
-        onDragOver={handleDragOver}
-        onDragEnd={handleDragEnd}
-        onDrop={handleDrop}
-        className={`flex-1 min-h-[400px] flow-root px-4 py-4 text-sm text-text-primary focus:outline-none
-          [&_a]:text-cyan [&_a]:underline
-          [&_blockquote]:border-l-4 [&_blockquote]:border-cyan/40 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:my-4
-          [&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:text-3xl [&_h1]:font-bold
-          [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold
-          [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xl [&_h3]:font-semibold
-          [&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:text-lg [&_h4]:font-semibold
-          [&_li]:ml-5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-1.5 [&_p]:min-h-[1.2em] [&_p]:leading-[1.55]
-          [&_table]:w-full [&_table]:border-collapse [&_table]:my-4
-          [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-3 [&_td]:py-2 [&_th]:bg-surface-2 [&_th]:text-left
-          [&_img]:max-w-full [&_img]:!rounded-none [&_img]:cursor-grab ${isDraggingImage ? "[&_img]:opacity-40" : ""}`}
-      />
+      {/* ── Editable surface / HTML source view ── */}
+      {showHtmlSource ? (
+        <textarea
+          value={value || ""}
+          disabled={disabled}
+          onChange={(e) => {
+            lastHtmlRef.current = e.target.value;
+            onChange?.(e.target.value);
+          }}
+          placeholder="<h2>Page title</h2><p>Write or paste HTML here...</p>"
+          className="flex-1 min-h-[400px] w-full resize-none bg-background px-4 py-4 font-mono text-xs leading-relaxed text-text-primary focus:outline-none"
+        />
+      ) : (
+        <div
+          ref={editorRef}
+          contentEditable={!disabled}
+          suppressContentEditableWarning
+          onInput={() => emitChange()}
+          onPaste={handlePaste}
+          onKeyUp={refreshState}
+          onMouseUp={refreshState}
+          onClick={handleEditorClick}
+          onBlur={captureSelection}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragEnd={handleDragEnd}
+          onDrop={handleDrop}
+          className={`flex-1 min-h-[400px] flow-root px-5 py-4 text-sm text-text-primary focus:outline-none
+            [&_a]:text-cyan [&_a]:underline
+            [&_blockquote]:border-l-4 [&_blockquote]:border-cyan/40 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:my-4
+            [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-border [&_hr]:my-5
+            [&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:text-3xl [&_h1]:font-bold
+            [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-2xl [&_h2]:font-semibold
+            [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xl [&_h3]:font-semibold
+            [&_h4]:mt-4 [&_h4]:mb-1 [&_h4]:text-lg [&_h4]:font-semibold
+            [&_li]:ml-5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-1.5 [&_p]:min-h-[1.2em] [&_p]:leading-[1.55]
+            [&_table]:w-full [&_table]:border-collapse [&_table]:my-4
+            [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-3 [&_td]:py-2 [&_th]:bg-surface-2 [&_th]:text-left
+            [&_img]:max-w-full [&_img]:!rounded-none [&_img]:cursor-grab ${isDraggingImage ? "[&_img]:opacity-40" : ""}`}
+        />
+      )}
+
+      {/* ── SaaS Status Footer Bar ── */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-2/90 backdrop-blur px-4 py-2 text-[11px] text-text-muted rounded-b-2xl">
+        <div className="flex items-center gap-3 flex-wrap">
+          <span className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-0.5 font-semibold text-text-secondary">
+            {showHtmlSource
+              ? "HTML Source"
+              : HEADING_OPTIONS.find((h) => h.tag === headingValue)?.label || "Paragraph"}
+          </span>
+          <span>{editorStats.words} {editorStats.words === 1 ? "word" : "words"}</span>
+          <span>{editorStats.chars} chars</span>
+          {editorStats.readMins > 0 && <span>~{editorStats.readMins} min read</span>}
+        </div>
+        <span className="hidden sm:inline">
+          {isUploading ? (
+            <span className="text-cyan font-semibold">Uploading image…</span>
+          ) : (
+            "Tip: Paste Word, Google Docs, or screenshots directly"
+          )}
+        </span>
+      </div>
 
       <CustomPromptModal config={promptConfig} />
     </div>

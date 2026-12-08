@@ -42,8 +42,13 @@ import VisitorAnalyticsPage from "./admin/VisitorAnalyticsPage";
 import RegisteredUsersPage from "./admin/RegisteredUsersPage";
 import PaymentsPage from "./admin/PaymentsPage";
 import VisaTypesManager from "../components/controls/VisaTypesManager";
-import TestimonialsManager from '../components/TestimonialsManager';
 import CountryVisibilitySelector from "../components/controls/CountryVisibilitySelector";
+import VisaInformationPageSections from "../components/controls/VisaInformationPageSections";
+import FooterAdminSections from "../components/controls/FooterAdminSections";
+import SupportChatWorkspace from "../components/chat/SupportChatWorkspace";
+import CustomerSupportWidgetSettings from "../components/chat/CustomerSupportWidgetSettings";
+import SiteMaintenanceSettings from "../components/admin/SiteMaintenanceSettings";
+import WebsiteThemeSettings from "../components/admin/WebsiteThemeSettings";
 import FeeUpdateManager from "../components/controls/FeeUpdateManager";
 import VisaDetailsTable from "../components/controls/VisaDetailsTable";
 import FeeScopeConfigSection from "../components/controls/FeeScopeConfigSection";
@@ -1586,8 +1591,9 @@ const mapApiSettingsToFormState = (s, activeCountryIds = []) => ({
   footerLogo: s.footerLogo || "",
   footerDescription: s.footerDescription || "",
   footerShowSupportedBy: s.footerShowSupportedBy !== false,
-  footerSupportedByText: s.footerSupportedByText || "Supported by Krishna Agarwal & Associates",
-  footerSupportedByLink: s.footerSupportedByLink || "https://krishnaagarwalassociates.co.in/",
+  footerSupportedByText: s.footerSupportedByText ?? "",
+  footerSupportedByLink: s.footerSupportedByLink ?? "",
+  footerCopyrightText: s.footerCopyrightText ?? "© 2026 Visa & Voyage. All Rights Reserved.",
   seoWebsiteTitle: s.seoWebsiteTitle || "Visa & Voyage",
   seoMetaDescription: s.seoMetaDescription || "",
   seoMetaKeywords: s.seoMetaKeywords || "",
@@ -1838,552 +1844,6 @@ const INITIAL_CONVERSATIONS = [
   }
 ];
 
-const renderAvatar = (name, sizeClass = "w-10 h-10 text-xs") => {
-  const initials = (name || "U")
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-
-  const colors = [
-    "bg-[linear-gradient(135deg,#FF6B6B_0%,#FF8E53_100%)]",
-    "bg-[linear-gradient(135deg,#4E65FF_0%,#92EFFD_100%)]",
-    "bg-[linear-gradient(135deg,#00C6FF_0%,#0072FF_100%)]",
-    "bg-[linear-gradient(135deg,#7F00FF_0%,#E100FF_100%)]",
-    "bg-[linear-gradient(135deg,#11998e_0%,#38ef7d_100%)]",
-    "bg-[linear-gradient(135deg,#f857a6_0%,#ff5858_100%)]",
-  ];
-  const colorIndex = initials.charCodeAt(0) % colors.length;
-  const gradient = colors[colorIndex];
-
-  return (
-    <div className={`${sizeClass} rounded-full flex items-center justify-center text-white font-bold uppercase tracking-wider ${gradient} border border-white/10 shadow-sm flex-shrink-0 select-none`}>
-      {initials}
-    </div>
-  );
-};
-
-const SupportChatWorkspace = () => {
-  const chatEmojis = [":)", ":D", "<3", "+1", "thanks", "done", "ok", "yes", "hello", "great"];
-  const [conversations, setConversations] = useState([]);
-  const [selectedId, setSelectedId] = useState("1");
-  const [activeTab, setActiveTab] = useState("all"); // "all" | "unread" | "resolved"
-  const [search, setSearch] = useState("");
-  const [inputText, setInputText] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const typingTimeoutRef = useRef(null);
-
-  const activeConversation = conversations.find(c => c.id === selectedId);
-
-  // Fetch active conversations and sync every 3 seconds
-  useEffect(() => {
-    const fetchConversations = async () => {
-      try {
-        const { data } = await api.get("/admin/chat/conversations");
-        if (data?.success && data?.conversations) {
-          setConversations(data.conversations);
-          
-          // Select the first conversation automatically only if no valid conversation is selected yet
-          if (data.conversations.length > 0) {
-            setSelectedId(prev => {
-              if (prev === "1" || !data.conversations.some(c => c.id === prev)) {
-                return data.conversations[0].id;
-              }
-              return prev;
-            });
-          }
-        }
-      } catch (err) {
-        console.error("Failed to load live conversations:", err);
-      }
-    };
-
-    fetchConversations();
-    const interval = setInterval(fetchConversations, 3000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Auto-clear unread count when clicking conversation
-  useEffect(() => {
-    if (activeConversation && activeConversation.unread > 0) {
-      api.post(`/support/conversations/${activeConversation.id}`, { unread: 0 })
-        .then(({ data }) => {
-          if (data?.success && data?.conversation) {
-            setConversations(prev => prev.map(c => c.id === activeConversation.id ? data.conversation : c));
-          }
-        })
-        .catch(err => console.error("Failed to reset unread count:", err));
-    }
-  }, [selectedId, activeConversation?.id]);
-
-  const filteredConversations = useMemo(() => {
-    return conversations.filter(c => {
-      // Filter by tab
-      if (activeTab === "unread" && c.unread === 0) return false;
-      if (activeTab === "resolved" && c.active) return false;
-      if (activeTab === "all" && !c.active) return false; // resolved are inactive
-
-      // Filter by search
-      if (search.trim()) {
-        const query = search.toLowerCase();
-        return c.name.toLowerCase().includes(query) || c.email.toLowerCase().includes(query) || c.phone.includes(query);
-      }
-      return true;
-    });
-  }, [conversations, activeTab, search]);
-
-  const handleSendMessage = async () => {
-    if (!inputText.trim() || !activeConversation) return;
-
-    const textToSend = inputText;
-    setInputText("");
-    setShowEmojiPicker(false);
-    if (typingTimeoutRef.current) {
-      clearTimeout(typingTimeoutRef.current);
-      typingTimeoutRef.current = null;
-    }
-
-    try {
-      await api.post(`/admin/chat/conversations/${activeConversation.id}/typing`, {
-        isTyping: false
-      });
-      const { data } = await api.post(`/admin/chat/conversations/${activeConversation.id}/reply`, {
-        text: textToSend
-      });
-      
-      if (data?.success && data?.conversation) {
-        setConversations(prev => prev.map(c => c.id === activeConversation.id ? data.conversation : c));
-      }
-
-      // Simulate reply if this is one of our default mock accounts ending in @email.com
-      if (activeConversation.email && activeConversation.email.endsWith("@email.com")) {
-        setIsTyping(true);
-        setTimeout(async () => {
-          setIsTyping(false);
-          const customerReplies = [
-            "Thank you for the quick update! Highly appreciate it.",
-            "Awesome, I will review these documents and upload them right away.",
-            "Got it. Is there any extra fee for fast-track processing?",
-            "Perfect, thanks! I'll complete this tonight.",
-            "Okay, please let me know when it goes to the embassy.",
-          ];
-          const randomReply = customerReplies[Math.floor(Math.random() * customerReplies.length)];
-          
-          try {
-            await api.post(`/support/conversations/${activeConversation.id}/messages`, {
-              sender: "user",
-              text: randomReply
-            });
-          } catch (simErr) {
-            console.error("Simulation reply failed:", simErr);
-          }
-        }, 2000);
-      }
-    } catch (err) {
-      console.error("Failed to send live support reply:", err);
-    }
-  };
-
-  const handleUpdateStatus = async (status) => {
-    if (!activeConversation) return;
-    try {
-      const { data } = await api.post(`/admin/chat/conversations/${activeConversation.id}/status`, { status });
-      if (data?.success && data?.conversation) {
-        setConversations(prev => prev.map(c => c.id === activeConversation.id ? data.conversation : c));
-      }
-    } catch (err) {
-      console.error("Failed to update conversation status:", err);
-    }
-  };
-
-  const handleEmojiSelect = (emoji) => {
-    setInputText((prev) => `${prev}${emoji}`);
-    setShowEmojiPicker(false);
-  };
-
-  const handleComposerChange = async (value) => {
-    setInputText(value);
-
-    if (!activeConversation) return;
-
-    try {
-      await api.post(`/admin/chat/conversations/${activeConversation.id}/typing`, {
-        isTyping: value.trim().length > 0
-      });
-    } catch (err) {
-      console.error("Failed to update admin typing state:", err);
-    }
-
-    if (typingTimeoutRef.current) {
-      clearTimeout(typingTimeoutRef.current);
-    }
-
-    typingTimeoutRef.current = setTimeout(async () => {
-      try {
-        await api.post(`/admin/chat/conversations/${activeConversation.id}/typing`, {
-          isTyping: false
-        });
-      } catch (err) {
-        console.error("Failed to clear admin typing state:", err);
-      }
-    }, 6000);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  return (
-    <div className="flex w-full bg-surface rounded-3xl border border-border overflow-hidden h-[calc(100vh-170px)] min-h-[650px] shadow-[0_20px_50px_rgba(0,0,0,0.03)]">
-      {/* LEFT COLUMN - CONVERSATION LIST */}
-      <div className="w-[380px] border-r border-border flex flex-col bg-surface flex-shrink-0">
-        <div className="p-5 border-b border-border space-y-4">
-          <div>
-            <h1 className="text-xl font-bold text-text-primary">Support Chat</h1>
-            <p className="text-xs text-text-muted mt-0.5">Manage customer conversations</p>
-          </div>
-
-          {/* Top category tabs */}
-          <div className="flex gap-4 border-b border-border pb-1">
-            <button
-              onClick={() => setActiveTab("all")}
-              className={`pb-2 px-1 text-xs font-semibold relative transition-all ${activeTab === "all" ? "text-cyan" : "text-text-muted hover:text-text-secondary"}`}
-            >
-              All Conversations
-              {conversations.filter(c => c.active).length > 0 && (
-                <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-cyan/10 text-cyan text-[10px] font-bold">
-                  {conversations.filter(c => c.active).length}
-                </span>
-              )}
-              {activeTab === "all" && <motion.div layoutId="activeTabUnderline" className="absolute bottom-0 left-0 right-0 h-0.5 bg-cyan rounded-full" />}
-            </button>
-            <button
-              onClick={() => setActiveTab("unread")}
-              className={`pb-2 px-1 text-xs font-semibold relative transition-all ${activeTab === "unread" ? "text-cyan" : "text-text-muted hover:text-text-secondary"}`}
-            >
-              Unread
-              {conversations.reduce((sum, c) => sum + c.unread, 0) > 0 && (
-                <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold animate-pulse">
-                  {conversations.reduce((sum, c) => sum + c.unread, 0)}
-                </span>
-              )}
-              {activeTab === "unread" && <motion.div layoutId="activeTabUnderline" className="absolute bottom-0 left-0 right-0 h-0.5 bg-cyan rounded-full" />}
-            </button>
-            <button
-              onClick={() => setActiveTab("resolved")}
-              className={`pb-2 px-1 text-xs font-semibold relative transition-all ${activeTab === "resolved" ? "text-cyan" : "text-text-muted hover:text-text-secondary"}`}
-            >
-              Resolved
-              {activeTab === "resolved" && <motion.div layoutId="activeTabUnderline" className="absolute bottom-0 left-0 right-0 h-0.5 bg-cyan rounded-full" />}
-            </button>
-          </div>
-
-          {/* Search bar */}
-          <div className="relative flex items-center">
-            <Search className="absolute left-3.5 h-4 w-4 text-text-muted" />
-            <input
-              type="text"
-              placeholder="Search conversations..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full bg-surface-2 border border-border rounded-xl py-2 pl-10 pr-10 text-xs focus:outline-none focus:border-cyan focus:ring-1 focus:ring-cyan/15 text-text-primary placeholder-text-muted"
-            />
-            <button className="absolute right-3 p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-3 transition-colors">
-              <Filter className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Conversation list viewport */}
-        <div className="flex-1 overflow-y-auto divide-y divide-border/40">
-          {filteredConversations.length === 0 ? (
-            <div className="flex flex-col items-center justify-center p-8 text-center text-text-muted h-64">
-              <MessageSquare className="h-8 w-8 text-border mb-2" />
-              <p className="text-xs">No conversations found</p>
-            </div>
-          ) : (
-            filteredConversations.map((c) => {
-              const isActive = c.id === selectedId;
-              const lastMsg = c.messages[c.messages.length - 1];
-              return (
-                <button
-                  key={c.id}
-                  onClick={() => setSelectedId(c.id)}
-                  className={`w-full p-4 flex gap-3 text-left transition-all relative ${isActive ? "bg-cyan/5 border-l-[3.5px] border-cyan" : "hover:bg-surface-2 border-l-[3.5px] border-transparent"}`}
-                >
-                  <div className="relative flex-shrink-0">
-                    {renderAvatar(c.name, "w-10 h-10 text-xs")}
-                    {c.active && (
-                      <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-[1.5px] border-surface" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex justify-between items-baseline mb-0.5">
-                      <h4 className="text-xs font-bold text-text-primary truncate">{c.name}</h4>
-                      <span className="text-[10px] text-text-muted shrink-0">{lastMsg?.time || "10:00 AM"}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 mb-0.5">
-                      <span className="text-[10px] font-mono font-bold text-cyan bg-cyan/10 px-1.5 py-0.5 rounded">
-                        {c.ticketId || `TKT-${String(c.id || "").slice(-6).toUpperCase()}`}
-                      </span>
-                      <span className="text-[10px] text-text-muted">
-                        {c.messageCount || c.messages?.length || 0} msgs
-                      </span>
-                    </div>
-                    <p className="text-xs text-text-secondary truncate pr-4">
-                      {lastMsg ? lastMsg.text : "No messages yet"}
-                    </p>
-                  </div>
-                  {c.unread > 0 && (
-                    <span className="absolute right-4 bottom-4 flex h-4.5 min-w-[18px] px-1 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white shrink-0">
-                      {c.unread}
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
-
-        {/* Footer pagination */}
-        <div className="p-4 border-t border-border flex items-center justify-between text-[11px] text-text-muted select-none">
-          <span>Showing 1 to {filteredConversations.length} of {conversations.length}</span>
-          <div className="flex gap-1.5 items-center">
-            <button className="px-1.5 py-0.5 rounded border border-border bg-white text-text-muted hover:text-text-primary disabled:opacity-50" disabled>&lt;</button>
-            <button className="px-2 py-0.5 rounded bg-cyan text-white font-bold">1</button>
-            <button className="px-2 py-0.5 rounded border border-border bg-white text-text-muted hover:text-text-primary disabled:opacity-50" disabled>&gt;</button>
-          </div>
-        </div>
-      </div>
-
-      {/* RIGHT COLUMN - CHAT VIEWPORT */}
-      <div className="flex-1 flex flex-col bg-surface">
-        {!activeConversation ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-text-muted bg-surface-2/10">
-            <div className="h-16 w-16 rounded-full bg-cyan/5 flex items-center justify-center text-cyan mb-4 animate-bounce">
-              <MessageSquare className="h-8 w-8" />
-            </div>
-            <h3 className="text-sm font-bold text-text-primary mb-1">No Active Chats</h3>
-            <p className="text-xs text-text-muted max-w-[280px]">
-              Active customer support chats will appear here automatically in real-time as users connect.
-            </p>
-          </div>
-        ) : (
-          <>
-            {/* Top Active Chat Header */}
-            <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-surface-2/45 flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="relative">
-                  {renderAvatar(activeConversation.name, "w-11 h-11 text-sm")}
-                  {activeConversation.active && (
-                    <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 border-2 border-surface" />
-                  )}
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-text-primary flex flex-wrap items-center gap-1.5">
-                    {activeConversation.name}
-                    <span className="text-[10px] font-mono font-bold text-cyan bg-cyan/10 px-1.5 py-0.5 rounded">
-                      {activeConversation.ticketId || `TKT-${String(activeConversation.id || "").slice(-6).toUpperCase()}`}
-                    </span>
-                    {activeConversation.status === 'AI_PENDING' && <span className="text-[10px] font-semibold text-blue-500 uppercase tracking-wider bg-blue-500/10 px-1.5 py-0.5 rounded">AI Handled</span>}
-                    {activeConversation.status === 'HUMAN_PENDING' && <span className="text-[10px] font-semibold text-orange-500 uppercase tracking-wider bg-orange-500/10 px-1.5 py-0.5 rounded animate-pulse">Human Requested</span>}
-                    {activeConversation.status === 'HUMAN_CONNECTED' && <span className="text-[10px] font-semibold text-emerald-500 uppercase tracking-wider bg-emerald-500/10 px-1.5 py-0.5 rounded">Agent Active</span>}
-                    {activeConversation.status === 'RESOLVED' && <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider bg-slate-500/10 px-1.5 py-0.5 rounded">Resolved</span>}
-                  </h3>
-                  <p className="text-xs text-text-muted mt-0.5 flex items-center gap-2">
-                    <span className="truncate max-w-[150px] sm:max-w-[200px]">{activeConversation.email}</span>
-                    <span className="text-border/60">Ã‚Â·</span>
-                    <span>{activeConversation.phone}</span>
-                    <span className="text-border/60">Ã‚Â·</span>
-                    <span>{activeConversation.messageCount || activeConversation.messages?.length || 0} messages</span>
-                  </p>
-                  {activeConversation.escalationReason && (
-                    <p className="text-xs text-orange-600 mt-1 font-medium flex items-center gap-1">
-                      <Zap className="h-3 w-3" /> {activeConversation.escalationReason}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {activeConversation.status === 'AI_PENDING' && (
-                  <button
-                    onClick={() => handleUpdateStatus('HUMAN_CONNECTED')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-500/20 bg-blue-500/5 text-blue-600 hover:bg-blue-500/10 text-xs font-bold transition-all"
-                  >
-                    <MessageSquare className="h-4 w-4" /> Take Over
-                  </button>
-                )}
-                {activeConversation.status === 'HUMAN_PENDING' && (
-                  <button
-                    onClick={() => handleUpdateStatus('HUMAN_CONNECTED')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 text-white hover:bg-orange-600 text-xs font-bold transition-all shadow-md"
-                  >
-                    <Zap className="h-4 w-4" /> Accept Request
-                  </button>
-                )}
-                {activeConversation.status === 'HUMAN_CONNECTED' && (
-                  <button
-                    onClick={() => handleUpdateStatus('AI_PENDING')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold transition-all"
-                  >
-                    <RotateCcw className="h-4 w-4" /> Return to AI
-                  </button>
-                )}
-                {activeConversation.status !== 'RESOLVED' && (
-                  <button
-                    onClick={() => handleUpdateStatus('RESOLVED')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 text-emerald-600 hover:bg-emerald-500/10 text-xs font-bold transition-all"
-                  >
-                    <CheckCircle className="h-4 w-4" /> Mark Resolved
-                  </button>
-                )}
-                {activeConversation.status === 'RESOLVED' && (
-                  <button
-                    onClick={() => handleUpdateStatus('AI_PENDING')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface-2 text-text-secondary hover:bg-surface-3 text-xs font-bold transition-all"
-                  >
-                    <RotateCcw className="h-4 w-4" /> Reopen to AI
-                  </button>
-                )}
-                <button className="p-1.5 rounded-lg border border-border hover:bg-surface-2 text-text-secondary transition-colors">
-                  <MoreVertical className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Chat Message Thread viewport */}
-            <div className="flex-1 p-6 overflow-y-auto bg-surface-2/20 space-y-4">
-              <div className="flex items-center my-4">
-                <div className="flex-1 border-t border-border/40" />
-                <span className="px-3 text-[10px] text-text-muted font-bold tracking-wider uppercase bg-surface py-0.5 border border-border/30 rounded-full shadow-sm">Today</span>
-                <div className="flex-1 border-t border-border/40" />
-              </div>
-
-              {activeConversation.messages && activeConversation.messages.map((m) => {
-                const isAdmin = m.sender === "admin";
-
-                return (
-                  <div key={m.id} className={`flex w-full ${isAdmin ? "justify-end" : "justify-start"}`}>
-                    <div className={`flex gap-3 max-w-[70%] ${isAdmin ? "flex-row-reverse" : "flex-row"}`}>
-                      {!isAdmin && (
-                        renderAvatar(activeConversation.name, "w-7 h-7 text-[10px] mt-0.5")
-                      )}
-                      <div>
-                        <div
-                          className={`rounded-2xl px-4 py-3 text-xs leading-relaxed shadow-sm ${
-                            isAdmin
-                              ? "bg-blue-600 text-white rounded-tr-none font-medium"
-                              : "bg-surface-3 text-text-primary rounded-tl-none border border-border/30"
-                          }`}
-                          style={{ whiteSpace: "pre-line" }}
-                        >
-                          {m.text}
-                        </div>
-                        {m.type === "chips" && m.options && m.options.length > 0 && (
-                          <div className={`mt-1 flex flex-wrap gap-1 px-1 ${isAdmin ? "justify-end" : "justify-start"}`}>
-                            {m.options.map((opt, idx) => (
-                              <span key={idx} className="rounded-full bg-surface border border-border px-2 py-0.5 text-[9px] text-text-muted">{opt}</span>
-                            ))}
-                          </div>
-                        )}
-                        {m.type === "human_escalation" && (
-                          <div className={`mt-1 flex px-1 ${isAdmin ? "justify-end" : "justify-start"}`}>
-                            <span className="rounded-full bg-orange-500/10 text-orange-600 px-2 py-0.5 text-[9px] font-bold">Bot escalated to human</span>
-                          </div>
-                        )}
-                        <div className={`flex items-center gap-1.5 mt-1 text-[10px] text-text-muted ${isAdmin ? "justify-end" : "justify-start"}`}>
-                          <span>{m.time}</span>
-                          {isAdmin && <CheckCheck className="h-3.5 w-3.5 text-blue-500" />}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Simulated Typing Indicator */}
-              {isTyping && (
-                <div className="flex justify-start">
-                  <div className="flex gap-3 max-w-[70%]">
-                    {renderAvatar(activeConversation.name, "w-7 h-7 text-[10px] mt-0.5 animate-pulse")}
-                    <div className="bg-surface-3 border border-border/30 rounded-2xl rounded-tl-none px-4 py-3 flex items-center gap-1.5 shadow-sm">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "0ms" }} />
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "150ms" }} />
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "300ms" }} />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Input Composer area */}
-            <div className="p-4 border-t border-border flex-shrink-0 bg-surface">
-              <div className="relative">
-                <textarea
-                  rows={3}
-                  value={inputText}
-                  onChange={e => handleComposerChange(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSendMessage();
-                    }
-                  }}
-                  placeholder="Type your message..."
-                  className="w-full border border-border bg-surface-2 focus:border-cyan focus:ring-cyan/10 text-text-primary rounded-2xl p-4 text-xs focus:outline-none focus:ring-2 pr-16 resize-none leading-relaxed transition-all"
-                />
-                <div className="absolute bottom-3 left-4 flex gap-2">
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setShowEmojiPicker((prev) => !prev)}
-                      aria-label="Open emoji picker"
-                      className="p-1.5 rounded-full text-text-muted hover:text-text-primary hover:bg-surface-3 transition-colors"
-                    >
-                    <Smile className="h-4 w-4" />
-                    </button>
-                    {showEmojiPicker && (
-                      <div className="absolute bottom-11 left-0 z-20 flex w-max max-w-[320px] gap-2 overflow-x-auto whitespace-nowrap rounded-2xl border border-border bg-white p-3 shadow-[0_18px_40px_rgba(15,23,42,0.12)]">
-                        {chatEmojis.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            onClick={() => handleEmojiSelect(emoji)}
-                            className="flex h-9 w-9 items-center justify-center rounded-full text-lg transition-colors hover:bg-surface-3"
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="absolute bottom-3 right-4">
-                  <button
-                    onClick={handleSendMessage}
-                    disabled={!inputText.trim()}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white transition-all shadow-md bg-cyan hover:bg-cyan/90 disabled:opacity-50"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    Send
-                  </button>
-                </div>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
-
 // -------------------------------------------------------------
 const Dashboard = () => {
   const {
@@ -2620,6 +2080,7 @@ const Dashboard = () => {
     footerShowSupportedBy: true,
     footerSupportedByText: "Supported by Krishna Agarwal & Associates",
     footerSupportedByLink: "https://krishnaagarwalassociates.co.in/",
+    footerCopyrightText: "© 2026 Visa & Voyage. All Rights Reserved.",
     seoWebsiteTitle: "Visa & Voyage",
     seoMetaDescription: "",
     seoMetaKeywords: "",
@@ -2839,7 +2300,6 @@ const Dashboard = () => {
                 { key: "info-section", label: "Info" },
                 { key: "how-it-works", label: "How it works" },
                 { key: "why-book-now", label: "Why book now?" },
-                { key: "visa-requirements", label: "Visa Requirements" },
                 { key: "documents", label: "Documents Required" },
                 { key: "whats-included", label: "What's included" },
                 { key: "faqs", label: "FAQs" },
@@ -2898,8 +2358,8 @@ const Dashboard = () => {
       icon: MessageSquare,
       description: "Manage customer support widget and live chat",
       sections: [
-        { key: "customer-support", label: "Customer Support Widget(FE)" },
-        { key: "chat-support", label: "Chat support" },
+        { key: "customer-support", label: "Support Widget" },
+        { key: "chat-support", label: "Support Inbox" },
       ],
     },
     {
@@ -2911,14 +2371,14 @@ const Dashboard = () => {
         { key: "admin-access", label: "Admin Access" },
         {
           key: "system-display",
-          label: "System Display",
+          label: "Site & Display",
           children: [
-            { key: "maintenance-mode", label: "Site maintenance mode" },
-            { key: "theme-settings", label: "Theme Settings" },
-            { key: "admin-theme-settings", label: "Admin Theme Settings" },
+            { key: "maintenance-mode", label: "Maintenance Mode" },
+            { key: "theme-settings", label: "Website Theme" },
+            { key: "admin-theme-settings", label: "Admin Workspace" },
           ],
         },
-        { key: "seo-manager", label: "SEO manager" },
+        { key: "seo-manager", label: "SEO Manager" },
         { key: "database-backup", label: "Database Backup" },
       ],
     },
@@ -3463,8 +2923,8 @@ const Dashboard = () => {
       };
     });
 
-  const buildDestinationWhyBookNowPayload = () =>
-    (settingsForm.destinationWhyBookNow || [])
+  const buildDestinationWhyBookNowPayload = (overrideItems) =>
+    (overrideItems ?? settingsForm.destinationWhyBookNow ?? [])
       .map((s) => ({
         text: String(s?.text ?? "").trim(),
         showInAllActiveCountries: s?.showInAllActiveCountries !== false,
@@ -3475,8 +2935,8 @@ const Dashboard = () => {
       }))
       .filter((s) => s.text);
 
-  const buildDestinationIncludedPayload = () =>
-    (settingsForm.destinationIncludedItems || [])
+  const buildDestinationIncludedPayload = (overrideItems) =>
+    (overrideItems ?? settingsForm.destinationIncludedItems ?? [])
       .map((x) => ({
         title: String(x?.title ?? "").trim(),
         description: String(x?.description ?? "").trim(),
@@ -3490,8 +2950,8 @@ const Dashboard = () => {
       }))
       .filter((x) => x.title);
 
-  const buildDestinationFaqsPayload = () =>
-    (settingsForm.destinationFaqs || [])
+  const buildDestinationFaqsPayload = (overrideItems) =>
+    (overrideItems ?? settingsForm.destinationFaqs ?? [])
       .map((f) => ({
         question: String(f?.question ?? "").trim(),
         answer: String(f?.answer ?? "").trim(),
@@ -3503,8 +2963,8 @@ const Dashboard = () => {
       }))
       .filter((f) => f.question && f.answer);
 
-  const buildDestinationHowItWorksPayload = () =>
-    (settingsForm.destinationHowItWorks || [])
+  const buildDestinationHowItWorksPayload = (overrideItems) =>
+    (overrideItems ?? settingsForm.destinationHowItWorks ?? [])
       .map((s) => ({
         title: String(s?.title ?? "").trim(),
         description: String(s?.description ?? "").trim(),
@@ -3516,8 +2976,8 @@ const Dashboard = () => {
       }))
       .filter((s) => s.title && s.description);
 
-  const buildDestinationVisaRequirementsPayload = () =>
-    (settingsForm.destinationVisaRequirements || [])
+  const buildDestinationVisaRequirementsPayload = (overrideItems) =>
+    (overrideItems ?? settingsForm.destinationVisaRequirements ?? [])
       .map((s) => ({
         text: String(s?.text ?? "").trim(),
         showInAllActiveCountries: s?.showInAllActiveCountries !== false,
@@ -3528,10 +2988,10 @@ const Dashboard = () => {
       }))
       .filter((s) => s.text);
 
-  const saveDestinationContentSection = ({ sectionKey, validationLabel, payloadBuilder, payloadKey, successMessage, extraPayload }) => {
+  const saveDestinationContentSection = ({ sectionKey, validationLabel, payloadBuilder, payloadKey, successMessage, extraPayload, overrideItems }) => {
     let payloadItems;
     if (payloadBuilder) {
-      payloadItems = payloadBuilder();
+      payloadItems = payloadBuilder(overrideItems);
       if (!validateCountryVisibilitySelection(payloadItems, validationLabel, (item) => item?.selectedCountries)) {
         return;
       }
@@ -3671,10 +3131,10 @@ const Dashboard = () => {
           await Promise.all([fetchCountries(), loadGlobalCountryDefaults()]);
         } else if (activeTab === "pages") {
           await fetchPages({ page: 1, limit: 8 });
-        } else if (activeTab === "transactions" || activeTab === "activity") {
+        } else if (activeTab === "transactions") {
           const { data } = await api.get("/admin/transactions");
           if (data.success) setTransactions(Array.isArray(data.transactions) ? data.transactions : []);
-        } else if (activeTab === "settings" || activeTab === "seo") {
+        } else if (activeTab === "seo") {
           await fetchCountries();
           const latestCountries = useDataStore.getState().countries || [];
           const activeOpts = latestCountries
@@ -3694,7 +3154,13 @@ const Dashboard = () => {
             setIsUnsplashConfigured(flags.isUnsplashConfigured);
             setSettingsForm(mapApiSettingsToFormState(data.settings, latestActiveCountryIds));
           }
-        } else if (activeTab === "controls") {
+        } else if (isControlsTab) {
+          if (activeTab === "activity") {
+            const txRes = await api.get("/admin/transactions");
+            if (txRes.data?.success) {
+              setTransactions(Array.isArray(txRes.data.transactions) ? txRes.data.transactions : []);
+            }
+          }
           await fetchCountries();
           const latestCountries = useDataStore.getState().countries || [];
           const activeOpts = latestCountries
@@ -3707,53 +3173,13 @@ const Dashboard = () => {
           const { data } = await api.get("/admin/settings");
           if (data.success && data.settings) {
             const s = data.settings;
-            setSettingsForm((p) => ({
-              ...p,
-              enableGDriveUpload: s.enableGDriveUpload !== false,
-              enableFileUpload: s.enableFileUpload !== false,
-              showTravelerDetails: s.showTravelerDetails !== false,
-              destinationWhyBookNow: mapDestinationWhyBookNowItemsFromApi(s, latestActiveCountryIds),
-              destinationIncludedItems: mapDestinationIncludedItemsFromApi(s, latestActiveCountryIds),
-              destinationFaqs: mapDestinationFaqItemsFromApi(s, latestActiveCountryIds),
-              destinationHowItWorks: mapDestinationHowItWorksItemsFromApi(s, latestActiveCountryIds),
-              destinationVisaRequirements: mapDestinationVisaRequirementItemsFromApi(s, latestActiveCountryIds),
-              landingHeroHighlights: mapLandingHeroHighlightsFromApi(s),
-              heroSearchPlaceholder: String(s.heroSearchPlaceholder || "").trim() || "Search country",
-              navbarSearchPlaceholder: String(s.navbarSearchPlaceholder || "").trim() || "Search country",
-              customerChatEnabled: s.customerChatEnabled !== false,
-              customerChatMode: s.customerChatMode || "external_link",
-              customerChatLink: s.customerChatLink || "",
-              customerChatTitle: s.customerChatTitle || "Continue with Chat",
-              customerChatDescription: s.customerChatDescription || "Get instant support from our visa team",
-              customerChatHeaderTitle: s.customerChatHeaderTitle || "Chat with us",
-              customerChatHeaderSubtitle: s.customerChatHeaderSubtitle || "We typically reply in a few minutes",
-              customerChatQuickTabs:
-                Array.isArray(s.customerChatQuickTabs) && s.customerChatQuickTabs.length > 0
-                  ? s.customerChatQuickTabs.map((t) => ({
-                      label: t?.label || "",
-                      actionType: t?.actionType || "custom_reply",
-                      replyText: t?.replyText || "",
-                    }))
-                  : [
-                      { label: "Application Status", actionType: "application_status", replyText: "" },
-                      { label: "Require Document Needed", actionType: "required_documents", replyText: "" },
-                      { label: "Refund Related", actionType: "refund_policy", replyText: "" },
-                      { label: "Talk to Human", actionType: "human_support", replyText: "" },
-                    ],
-              frontendTheme: {
-                preset: s.frontendTheme?.preset || "deep-press",
-                bg: s.frontendTheme?.bg || "#EEDFC7",
-                surfaceBg: s.frontendTheme?.surfaceBg || "#D9CCB4",
-                ink: s.frontendTheme?.ink || "#2D2B22",
-                muted: s.frontendTheme?.muted || "#6E6A59",
-                accent: s.frontendTheme?.accent || "#607938",
-                buttonText: s.frontendTheme?.buttonText || "#FFFFFF",
-              },
-              footerLogo: s.footerLogo || "",
-              footerDescription: s.footerDescription || "",
-              whatsappTemplate: s.whatsappTemplate || "",
-              hideWhatsAppSection: s.hideWhatsAppSection === true,
-            }));
+            const flags = integrationFlagsFromSettings(s);
+            setIsRazorpayConfigured(flags.isRazorpayConfigured);
+            setIsFirebaseConfigured(flags.isFirebaseConfigured);
+            setIsSmtpConfigured(flags.isSmtpConfigured);
+            setIsSms91Configured(flags.isSms91Configured);
+            setIsUnsplashConfigured(flags.isUnsplashConfigured);
+            setSettingsForm(mapApiSettingsToFormState(s, latestActiveCountryIds));
           }
           await fetchFooterSocialIcons();
           await loadGlobalCountryDefaults();
@@ -7230,7 +6656,7 @@ const Dashboard = () => {
   }, [bookings, settingsForm, visitorOverview]);
 
   // Body 3-level hierarchy:
-  // Top Primary Tabs (Hero | Cards | Testimonials) -> Sidebar items -> Top Sub-tabs (when nested)
+  // Top Primary Tabs (Hero | Cards) -> Sidebar items -> Top Sub-tabs (when nested)
   const BODY_PRIMARY_TABS = [
     { id: "hero", label: "Hero", icon: LayoutTemplate, defaultSection: "searchbar" },
     { id: "cards", label: "Cards", icon: CreditCard, defaultSection: "visa-details-table" },
@@ -7263,7 +6689,6 @@ const Dashboard = () => {
           { key: "info-section", label: "Info", icon: Info },
           { key: "how-it-works", label: "How it works", icon: ListChecks },
           { key: "why-book-now", label: "Why book now?", icon: Zap },
-          { key: "visa-requirements", label: "Visa Requirements", icon: ScrollText },
           { key: "documents", label: "Documents Required", icon: FileText },
           { key: "whats-included", label: "What's included", icon: CheckCircle },
           { key: "faqs", label: "FAQs", icon: HelpCircle },
@@ -7675,7 +7100,7 @@ const Dashboard = () => {
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
                   {activeControlGroupKey === "body" && (
                     <div className="space-y-3">
-                      {/* Level 1 Top Bar: Hero | Cards | Testimonials */}
+                      {/* Level 1 Top Bar: Hero | Cards */}
                       <div className="rounded-2xl border border-border bg-surface p-2">
                         <div
                           className="flex flex-wrap items-center gap-1.5"
@@ -8942,188 +8367,375 @@ const Dashboard = () => {
                 </div>
               ) : null}
 
-              <div className={isControlSectionVisible("country-images") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-              <SettingsSectionCard
-                title="Country images - Unsplash"
-                description="Store your Unsplash app keys, then fetch photo URLs into MongoDB the same way as searching the country name on Unsplash (name first, then landmark hints). Optional: set UNSPLASH_ORIENTATION on the server to restrict orientation."
-                whereToFind={
-                  <>
-                    <a href="https://unsplash.com/oauth/applications" target="_blank" rel="noopener noreferrer" className="text-cyan hover:underline">
-                      unsplash.com/oauth/applications
-                    </a>{" "}
-                    Ã¢â€ â€™ your app Ã¢â€ â€™ copy <strong className="text-text-primary">Application ID</strong> (optional),{" "}
-                    <strong className="text-text-primary">Access Key</strong> (required for image fetch), and{" "}
-                    <strong className="text-text-primary">Secret Key</strong> (optional; for OAuth only).
-                  </>
-                }
-                statusSlot={
-                  <div className={`rounded-lg border px-3 py-2 text-xs font-medium ${isUnsplashConfigured ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400" : "border-amber-500/30 bg-amber-500/10 text-amber-300"}`}>
-                    {isUnsplashConfigured
-                      ? "Access Key is on file - you can fetch images into MongoDB below or run node fetchCountryImages.js on the server."
-                      : "Paste an Access Key below to fetch, or save this card to store keys for the CLI (node fetchCountryImages.js)."}
-                  </div>
-                }
-                saveLabel="Save Unsplash"
-                saveButtonId="save-settings-unsplash"
-                isSaving={savingSettingsKey === "unsplash"}
-                onSave={() =>
-                  saveSettingsPartial(
-                    "unsplash",
-                    {
-                      unsplashApplicationId: settingsForm.unsplashApplicationId,
-                      unsplashAccessKey: settingsForm.unsplashAccessKey,
-                      unsplashSecretKey: settingsForm.unsplashSecretKey,
-                    },
-                    "Unsplash keys saved.",
-                  )
-                }
-              >
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <Input
-                    label="Application ID (optional)"
-                    value={settingsForm.unsplashApplicationId}
-                    onChange={(e) => setSettingsForm((p) => ({ ...p, unsplashApplicationId: e.target.value }))}
-                    id="setting-unsplash-app-id"
-                    placeholder="From Unsplash app page"
-                  />
-                  <Input
-                    label="Access Key - paste here"
-                    type="password"
-                    value={settingsForm.unsplashAccessKey}
-                    onChange={(e) => setSettingsForm((p) => ({ ...p, unsplashAccessKey: e.target.value }))}
-                    id="setting-unsplash-access-key"
-                    placeholder="Required - used by Fetch buttons and fetchCountryImages.js"
-                  />
-                  <Input
-                    label="Secret Key (optional)"
-                    type="password"
-                    value={settingsForm.unsplashSecretKey}
-                    onChange={(e) => setSettingsForm((p) => ({ ...p, unsplashSecretKey: e.target.value }))}
-                    id="setting-unsplash-secret-key"
-                    placeholder="OAuth only - not used by image script"
-                  />
-                </div>
-
-                <div className="rounded-xl border border-border bg-surface-2/60 p-4 mt-5 space-y-3">
-                  <p className="text-xs text-text-muted leading-relaxed">
-                    Calls the Unsplash Search API the way the site does: <span className="text-text-primary font-medium">country name first</span> ("France", "France travel", ...), then famous-place phrases for that slug, then a few landmark fallbacks. No forced orientation unless you set <code className="text-text-secondary">UNSPLASH_ORIENTATION</code> in <code className="text-text-secondary">server/.env</code>. Results save to <span className="text-text-primary font-medium">Country.imageUrl</span>.
-                    Work runs in batches (10 countries per request, repeated until done) with delays to respect rate limits - keep this tab open until the success toast.
-                    Watch the status line below while it runs. In DevTools Ã¢â€ â€™ Network, each <code className="text-text-secondary">refresh-unsplash-images</code> request completes one batch.
-                    <span className="text-text-primary font-medium">Featured / trending</span> countries (the ones marked "Show as trending" in Country Manager - same list as the landing page) can be refreshed alone with landmark searches. "Fetch all" processes those first, then every other country.
-                    You can use the Access Key above without saving first; saving stores it for CLI scripts.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
+              <div className={isControlSectionVisible("country-images") ? "w-full min-w-0 max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                <Card className="w-full min-w-0 max-w-none">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-border">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl border border-border bg-surface-2 text-cyan grid place-items-center shrink-0">
+                        <ImageIcon size={18} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h2 className="text-base font-bold text-text-primary">
+                            Country Images — Unsplash
+                          </h2>
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                              isUnsplashConfigured
+                                ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-500"
+                                : "border-amber-500/30 bg-amber-500/12 text-amber-400"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isUnsplashConfigured ? "bg-emerald-500" : "bg-amber-400"
+                              }`}
+                            />
+                            {isUnsplashConfigured ? "Access Key Connected" : "Setup Required"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-text-muted mt-1 leading-relaxed">
+                          Connect your Unsplash account to automatically pull high-quality landmark cover photos for your country cards.
+                        </p>
+                      </div>
+                    </div>
                     <Button
-                      type="button"
                       variant="primary"
                       size="sm"
-                      leftIcon={<ImageIcon size={15} />}
-                      loading={unsplashFetchRunning}
-                      disabled={unsplashFetchRunning}
-                      onClick={() => runUnsplashImageFetch({ onlyMissing: false, onlyTrending: false, onlyActive: true })}
-                      id="btn-unsplash-fetch-active"
+                      className="shrink-0"
+                      leftIcon={<Save size={15} />}
+                      loading={savingSettingsKey === "unsplash"}
+                      onClick={() =>
+                        saveSettingsPartial(
+                          "unsplash",
+                          {
+                            unsplashApplicationId: settingsForm.unsplashApplicationId,
+                            unsplashAccessKey: settingsForm.unsplashAccessKey,
+                            unsplashSecretKey: settingsForm.unsplashSecretKey,
+                          },
+                          "Unsplash settings saved."
+                        )
+                      }
+                      id="save-settings-unsplash"
                     >
-                      Fetch images for active countries
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={<ImageIcon size={15} />}
-                      loading={unsplashFetchRunning}
-                      disabled={unsplashFetchRunning}
-                      onClick={() => runUnsplashImageFetch({ onlyMissing: false, onlyTrending: false, onlyActive: false })}
-                      id="btn-unsplash-fetch-all"
-                    >
-                      Fetch images for all countries
+                      Save Unsplash
                     </Button>
                   </div>
-                  {unsplashFetchRunning && unsplashFetchProgress ? (
-                    <p
-                      className="text-xs text-black leading-relaxed font-mono border border-cyan-500/25 rounded-lg px-3 py-2 bg-cyan-950/20"
-                      role="status"
-                      aria-live="polite"
-                    >
-                      {unsplashFetchProgress}
-                    </p>
-                  ) : null}
-                </div>
-              </SettingsSectionCard>
+
+                  <div className="space-y-6">
+                    {/* Quick Step-by-Step Guide */}
+                    <div className="rounded-2xl border border-border bg-surface-2/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5 text-xs text-text-secondary leading-relaxed">
+                        <Info size={16} className="text-cyan shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-semibold text-text-primary">How to get your keys: </span>
+                          Open{" "}
+                          <a
+                            href="https://unsplash.com/oauth/applications"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-cyan font-medium hover:underline inline-flex items-center gap-1"
+                          >
+                            Unsplash Applications
+                            <ExternalLink size={11} />
+                          </a>{" "}
+                          → select your app → copy <strong className="text-text-primary">Access Key</strong> (required) and <strong className="text-text-primary">Application ID</strong> (optional).
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* API Credentials Grid */}
+                    <div className="rounded-2xl border border-border bg-surface-2/40 p-5 space-y-4">
+                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
+                        <Lock size={15} className="text-cyan" />
+                        Unsplash API Credentials
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <Input
+                          label="Application ID (Optional)"
+                          value={settingsForm.unsplashApplicationId}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({ ...p, unsplashApplicationId: e.target.value }))
+                          }
+                          id="setting-unsplash-app-id"
+                          placeholder="e.g. 948325"
+                          helper="Reference ID from your Unsplash app."
+                        />
+                        <Input
+                          label="Access Key *"
+                          type="password"
+                          value={settingsForm.unsplashAccessKey}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({ ...p, unsplashAccessKey: e.target.value }))
+                          }
+                          id="setting-unsplash-access-key"
+                          placeholder="Paste Unsplash Access Key"
+                          helper="Required to search & download country photos."
+                        />
+                        <Input
+                          label="Secret Key (Optional)"
+                          type="password"
+                          value={settingsForm.unsplashSecretKey}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({ ...p, unsplashSecretKey: e.target.value }))
+                          }
+                          id="setting-unsplash-secret-key"
+                          placeholder="Optional OAuth secret"
+                          helper="Only needed for OAuth apps, not image fetching."
+                        />
+                      </div>
+                    </div>
+
+                    {/* Auto-Fetch Photos Panel */}
+                    <div className="rounded-2xl border border-border bg-surface-2/40 p-5 space-y-4">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
+                            <Globe size={15} className="text-cyan" />
+                            Auto-Fetch Country Cover Photos
+                          </h3>
+                          <p className="text-xs text-text-muted leading-relaxed max-w-2xl">
+                            Searches Unsplash by country name and famous landmarks in safe background batches and updates your country cards automatically. Keep this tab open until completion.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            leftIcon={<ImageIcon size={15} />}
+                            loading={unsplashFetchRunning}
+                            disabled={unsplashFetchRunning}
+                            onClick={() =>
+                              runUnsplashImageFetch({
+                                onlyMissing: false,
+                                onlyTrending: false,
+                                onlyActive: true,
+                              })
+                            }
+                            id="btn-unsplash-fetch-active"
+                          >
+                            Fetch Active Countries
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={<ImageIcon size={15} />}
+                            loading={unsplashFetchRunning}
+                            disabled={unsplashFetchRunning}
+                            onClick={() =>
+                              runUnsplashImageFetch({
+                                onlyMissing: false,
+                                onlyTrending: false,
+                                onlyActive: false,
+                              })
+                            }
+                            id="btn-unsplash-fetch-all"
+                          >
+                            Fetch All Countries
+                          </Button>
+                        </div>
+                      </div>
+
+                      {unsplashFetchRunning && unsplashFetchProgress ? (
+                        <div
+                          className="flex items-center gap-2.5 rounded-xl border border-cyan/30 bg-cyan/10 px-3.5 py-2.5 text-xs font-medium text-text-primary"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          <Loader2 size={14} className="text-cyan animate-spin shrink-0" />
+                          <span>{unsplashFetchProgress}</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </Card>
               </div>
 
-              <div className={isControlSectionVisible("payments-razorpay") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-              <SettingsSectionCard
-                title="Payments - Razorpay"
-                description="Used when customers pay on the site. Paste both keys from the same Razorpay account."
-                whereToFind={
-                  <>
-                    Razorpay Dashboard Ã¢â€ â€™ <span className="text-text-secondary">Account &amp; Settings</span> Ã¢â€ â€™{" "}
-                    <span className="text-text-secondary">API Keys</span>: copy <strong className="text-text-primary">Key ID</strong> and{" "}
-                    <strong className="text-text-primary">Key Secret</strong> into the fields below.
-                  </>
-                }
-                statusSlot={
-                  <div className={`rounded-lg border px-3 py-2 text-xs font-medium ${isRazorpayConfigured ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400" : "border-amber-500/30 bg-amber-500/10 text-amber-300"}`}>
-                    {isRazorpayConfigured ? "Razorpay looks complete (Key ID + Secret on file)." : "Add Key ID and Key Secret, then save this card."}
+              <div className={isControlSectionVisible("payments-razorpay") ? "w-full min-w-0 max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                <Card className="w-full min-w-0 max-w-none">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-border">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl border border-border bg-surface-2 text-cyan grid place-items-center shrink-0">
+                        <CreditCard size={18} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h2 className="text-base font-bold text-text-primary">
+                            Payments &amp; GST — Razorpay
+                          </h2>
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                              isRazorpayConfigured
+                                ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-500"
+                                : "border-amber-500/30 bg-amber-500/12 text-amber-400"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isRazorpayConfigured ? "bg-emerald-500" : "bg-amber-400"
+                              }`}
+                            />
+                            {isRazorpayConfigured ? "Razorpay Connected" : "Setup Required"}
+                          </span>
+                          {String(settingsForm.razorpayKeyId || "").trim().startsWith("rzp_live_") && (
+                            <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                              Live Mode
+                            </span>
+                          )}
+                          {String(settingsForm.razorpayKeyId || "").trim().startsWith("rzp_test_") && (
+                            <span className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                              Test Mode
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-text-muted mt-1 leading-relaxed">
+                          Configure customer checkout payments and global GST tax percentage applied to service fees.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="shrink-0"
+                      leftIcon={<Save size={15} />}
+                      loading={savingSettingsKey === "razorpay"}
+                      onClick={() =>
+                        saveSettingsPartial(
+                          "razorpay",
+                          {
+                            razorpayKeyId: settingsForm.razorpayKeyId,
+                            razorpayKeySecret: settingsForm.razorpayKeySecret,
+                            gstEnabled: settingsForm.gstEnabled,
+                            gstRate: Number.isFinite(Number(settingsForm.gstRate))
+                              ? Number(settingsForm.gstRate)
+                              : 0,
+                          },
+                          "Razorpay and GST settings saved."
+                        )
+                      }
+                      id="save-settings-razorpay"
+                    >
+                      Save Razorpay &amp; GST
+                    </Button>
                   </div>
-                }
-                saveLabel="Save Razorpay"
-                saveButtonId="save-settings-razorpay"
-                isSaving={savingSettingsKey === "razorpay"}
-                onSave={() =>
-                  saveSettingsPartial(
-                    "razorpay",
-                    {
-                      razorpayKeyId: settingsForm.razorpayKeyId,
-                      razorpayKeySecret: settingsForm.razorpayKeySecret,
-                      gstEnabled: settingsForm.gstEnabled,
-                      gstRate: Number.isFinite(Number(settingsForm.gstRate))
-                        ? Number(settingsForm.gstRate)
-                        : 0,
-                    },
-                    "Razorpay and GST settings saved.",
-                  )
-                }
-              >
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <Input
-                    label="Paste Key ID here"
-                    type="text"
-                    value={settingsForm.razorpayKeyId}
-                    onChange={(e) => setSettingsForm((p) => ({ ...p, razorpayKeyId: e.target.value }))}
-                    id="setting-razorpay-key"
-                    placeholder="rzp_live_... or rzp_test_..."
-                  />
-                  <Input
-                    label="Paste Key Secret here"
-                    type="password"
-                    value={settingsForm.razorpayKeySecret}
-                    onChange={(e) => setSettingsForm((p) => ({ ...p, razorpayKeySecret: e.target.value }))}
-                    id="setting-razorpay-secret"
-                  />
-                </div>
-                <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="inline-flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.gstEnabled}
-                      onChange={(e) => setSettingsForm((p) => ({ ...p, gstEnabled: e.target.checked }))}
-                      className="h-4 w-4 rounded border-slate-300 text-cyan focus:ring-cyan/40"
-                    />
-                    <span>Apply GST globally</span>
-                  </label>
-                  <Input
-                    label="GST rate (%)"
-                    type="number"
-                    value={settingsForm.gstRate}
-                    min={0}
-                    max={100}
-                    onChange={(e) => setSettingsForm((p) => ({ ...p, gstRate: e.target.value }))}
-                    id="setting-gst-rate"
-                    helper="Set the percentage applied to the service fee for all applications."
-                  />
-                </div>
-              </SettingsSectionCard>
+
+                  <div className="space-y-6">
+                    {/* Quick Guide */}
+                    <div className="rounded-2xl border border-border bg-surface-2/60 p-4 flex items-start gap-2.5 text-xs text-text-secondary leading-relaxed">
+                      <Info size={16} className="text-cyan shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-semibold text-text-primary">Where to find API keys: </span>
+                        Open Razorpay Dashboard → <strong className="text-text-primary">Account &amp; Settings</strong> → <strong className="text-text-primary">API Keys</strong>, then paste both <strong className="text-text-primary">Key ID</strong> and <strong className="text-text-primary">Key Secret</strong> from the same account.
+                      </div>
+                    </div>
+
+                    {/* Section 1: Razorpay API Keys */}
+                    <div className="rounded-2xl border border-border bg-surface-2/40 p-5 space-y-4">
+                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
+                        <ShieldCheck size={16} className="text-cyan" />
+                        Razorpay Checkout Credentials
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <Input
+                          label="Key ID *"
+                          type="text"
+                          value={settingsForm.razorpayKeyId}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({ ...p, razorpayKeyId: e.target.value }))
+                          }
+                          id="setting-razorpay-key"
+                          placeholder="rzp_live_... or rzp_test_..."
+                          helper="Starts with rzp_live_ for real payments or rzp_test_ for testing."
+                        />
+                        <Input
+                          label="Key Secret *"
+                          type="password"
+                          value={settingsForm.razorpayKeySecret}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({ ...p, razorpayKeySecret: e.target.value }))
+                          }
+                          id="setting-razorpay-secret"
+                          placeholder="Paste Key Secret here"
+                          helper="Kept encrypted on server — never shared publicly."
+                        />
+                      </div>
+                    </div>
+
+                    {/* Section 2: Global GST Tax Settings */}
+                    <div className="rounded-2xl border border-border bg-surface-2/40 p-5 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
+                          <IndianRupee size={16} className="text-cyan" />
+                          Global GST Tax Configuration
+                        </h3>
+                        <span className="text-xs font-medium text-text-secondary rounded-xl border border-border bg-surface px-3 py-1">
+                          {settingsForm.gstEnabled ? (
+                            <>
+                              Example: ₹1,000 service fee + {Number(settingsForm.gstRate || 0)}% GST ={" "}
+                              <strong className="text-cyan">
+                                ₹{Math.round(1000 * (1 + Number(settingsForm.gstRate || 0) / 100)).toLocaleString("en-IN")}
+                              </strong>
+                            </>
+                          ) : (
+                            "GST disabled — no extra tax added to service fees"
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                        <label
+                          htmlFor="setting-gst-enabled-toggle"
+                          className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-4 cursor-pointer hover:border-cyan/40 transition-colors"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold text-text-primary">Apply GST Globally</p>
+                            <p className="text-xs text-text-muted mt-0.5">
+                              Automatically add GST tax to the service fee across all countries.
+                            </p>
+                          </div>
+                          <div
+                            className={`w-11 h-6 rounded-full transition-colors relative flex items-center px-1 shrink-0 ${
+                              settingsForm.gstEnabled
+                                ? "bg-emerald-500"
+                                : "bg-surface-3 border border-border"
+                            }`}
+                          >
+                            <input
+                              id="setting-gst-enabled-toggle"
+                              type="checkbox"
+                              className="sr-only"
+                              checked={settingsForm.gstEnabled}
+                              onChange={(e) =>
+                                setSettingsForm((p) => ({ ...p, gstEnabled: e.target.checked }))
+                              }
+                            />
+                            <div
+                              className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
+                                settingsForm.gstEnabled ? "translate-x-5" : "translate-x-0"
+                              }`}
+                            />
+                          </div>
+                        </label>
+
+                        <Input
+                          label="GST Rate (%)"
+                          type="number"
+                          value={settingsForm.gstRate}
+                          min={0}
+                          max={100}
+                          onChange={(e) =>
+                            setSettingsForm((p) => ({ ...p, gstRate: e.target.value }))
+                          }
+                          id="setting-gst-rate"
+                          helper="Percentage added on top of each country's service fee (e.g. 18)."
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </Card>
               </div>
 
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start min-w-0">
@@ -11682,48 +11294,19 @@ const Dashboard = () => {
                 </Card>
               </div>
 
-              <div className={isControlSectionVisible("documents") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <Card>
-                  <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <h2 className="font-semibold text-text-primary">Documents Required</h2>
-                      <p className="text-xs text-text-muted">Manage global document types.</p>
-                    </div>
-                    <DisplayToggle
-                      active={displayToggles.showDestinationDocuments}
-                      busy={togglingDisplayKey === "showDestinationDocuments"}
-                      onClick={() => runToggleDisplay("showDestinationDocuments")}
-                      labelOn="Visible"
-                      labelOff="Hidden"
-                    />
-                  </div>
-                  <div className="bg-surface-2 border border-border rounded-xl p-8 text-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveControlGroupKey("body");
-                        setActiveControlNavKey("visa-details-table");
-                        setExpandedControlTabKeys({ "section-cards": true, "visa-details-and-fee-manager": true });
-                        selectControlSection("visa-details-table");
-                      }}
-                      className="inline-flex items-center gap-2 rounded-xl bg-cyan px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-cyan/90"
-                    >
-                      Edit Documents
-                    </button>
-                  </div>
-                </Card>
-              </div>
-
               <div className={isControlSectionVisible("testimonials") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                 <Card>
-                  <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <h2 className="font-semibold text-text-primary">Testimonials</h2>
-                      <p className="text-xs text-text-muted">Manage customer testimonials and reviews.</p>
+                  <div className="flex flex-col items-center justify-center text-center py-14 px-6">
+                    <div className="w-12 h-12 rounded-2xl border border-border bg-surface-2 text-cyan grid place-items-center mb-4">
+                      <MessageSquare size={22} />
                     </div>
-                  </div>
-                  <div className="bg-surface-2 border border-border rounded-xl p-8">
-                    <TestimonialsManager />
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wide border border-cyan/30 bg-cyan/10 text-cyan mb-3">
+                      Coming Soon
+                    </span>
+                    <h2 className="text-lg font-semibold text-text-primary">Testimonials</h2>
+                    <p className="text-sm text-text-muted max-w-md mt-1.5">
+                      Customer reviews and video testimonials management will be available here in a future update.
+                    </p>
                   </div>
                 </Card>
               </div>
@@ -12912,284 +12495,37 @@ const Dashboard = () => {
                 <StaticPagesManager />
               </div>
 
-              <div className={isControlSectionVisible("dynamic-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <Card>
-                  <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <h2 className="font-semibold text-text-primary">Dynamic Page</h2>
-                      <p className="text-xs text-text-muted">Manage dynamic pages for the footer.</p>
-                    </div>
-                  </div>
-                  <div className="bg-surface-2 border border-border rounded-xl p-8 text-center text-text-muted">
-                    Dynamic Page management coming soon! Ex-Blogs / Careers / FAQs / Testimonials / Reviews
-                  </div>
-                </Card>
-              </div>
-
-              <div className={isControlSectionVisible("footer-description") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-              <Card>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-6">
-                  <div className="flex-1 min-w-0">
-                    <h2 className="font-semibold text-text-primary">Footer Description</h2>
-                    <p className="text-xs text-text-muted mt-1.5">Edit the description text shown in the website footer.</p>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-border bg-surface-2/20 p-4">
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="flex-1 min-w-0">
-                      <Textarea
-                        label="Footer Description"
-                        rows={3}
-                        value={settingsForm.footerDescription}
-                        onChange={(e) =>
-                          setSettingsForm((prev) => ({ ...prev, footerDescription: e.target.value }))
-                        }
-                        placeholder="Your trusted partner for seamless visa applications worldwide. Fast, secure, and professionally managed."
-                        helper="Leave blank to keep the current footer description."
-                      />
-                    </div>
-
-                    <div className="w-full lg:w-[280px] rounded-2xl border border-border bg-background p-4">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted mb-3">
-                        Preview
-                      </p>
-                      <div className="mb-3 flex items-center">
-                        <img
-                          src={settingsForm.footerLogo || "/images/visa-voyage-logo.webp"}
-                          alt="Visa & Voyage"
-                          className="block h-12 max-h-12 w-auto object-contain"
-                        />
-                      </div>
-                      <p className="text-sm text-text-secondary leading-relaxed">
-                        {String(settingsForm.footerDescription || "").trim() ||
-                          "Your trusted partner for seamless visa applications worldwide. Fast, secure, and professionally managed."}
-                      </p>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        className="mt-4 w-full"
-                        leftIcon={<Save size={15} />}
-                        loading={savingSettingsKey === "footer-content"}
-                        onClick={() =>
-                          saveSettingsPartial(
-                            "footer-content",
-                            {
-                              footerDescription: settingsForm.footerDescription,
-                            },
-                            "Footer content updated successfully."
-                          )
-                        }
-                      >
-                        Save Footer Content
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-              </div>
-
-              <div className={isControlSectionVisible("footer-social-icons") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-              <Card>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-4">
-                  <div>
-                    <h2 className="font-semibold text-text-primary">Footer Social Icons</h2>
-                    <p className="text-xs text-text-muted mt-1">
-                      Add, edit, delete, and enable or disable social icons without touching code.
-                    </p>
-                  </div>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="shrink-0"
-                    leftIcon={<Plus size={15} />}
-                    onClick={openCreateFooterSocialIconModal}
-                  >
-                    Add New Icon
-                  </Button>
-                </div>
-
-                {footerSocialIconsLoading ? (
-                  <div className="rounded-2xl border border-border bg-surface-2/40 px-4 py-10 text-center text-sm text-text-muted">
-                    Loading footer social icons...
-                  </div>
-                ) : footerSocialIcons.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-border bg-surface-2/20 px-4 py-10 text-center">
-                    <p className="text-sm font-medium text-text-primary">No footer social icons added yet.</p>
-                    <p className="mt-1 text-xs text-text-muted">Create your first icon and it will appear automatically in the website footer when active.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {footerSocialIcons.map((icon) => {
-                      const iconId = String(icon?._id || "");
-                      const PreviewIcon = FOOTER_SOCIAL_ICON_COMPONENTS[normalizeFooterSocialIconType(icon?.type)] || LinkIcon;
-                      const isBusy = footerSocialIconActionId === iconId;
-                      return (
-                        <div
-                          key={iconId}
-                          className="rounded-2xl border border-border bg-surface-2/20 p-4"
-                        >
-                          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                            <div className="flex items-start gap-3 min-w-0">
-                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-sky-100 bg-sky-50 text-cyan">
-                                <PreviewIcon size={18} />
-                              </div>
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="text-sm font-semibold text-text-primary">{icon.label}</p>
-                                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                                    icon.isActive !== false
-                                      ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
-                                      : "bg-slate-500/10 text-text-muted border border-border"
-                                  }`}>
-                                    {icon.isActive !== false ? "Active" : "Inactive"}
-                                  </span>
-                                </div>
-                                <p className="text-xs text-text-muted">
-                                  {FOOTER_SOCIAL_ICON_TYPE_LABELS[normalizeFooterSocialIconType(icon.type)] || "Custom Link"}
-                                </p>
-                                <a
-                                  href={icon.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex max-w-full items-center gap-1.5 text-xs text-cyan hover:text-cyan/80"
-                                >
-                                  <span className="truncate">
-                                    {normalizeFooterSocialIconType(icon.type) === "email"
-                                      ? normalizeFooterEmailValue(icon.url)
-                                      : icon.url}
-                                  </span>
-                                  <ExternalLink size={12} className="shrink-0" />
-                                </a>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                leftIcon={<Edit3 size={14} />}
-                                onClick={() => openEditFooterSocialIconModal(icon)}
-                                disabled={isBusy}
-                              >
-                                Edit
-                              </Button>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                leftIcon={isBusy ? <Loader2 size={14} className="animate-spin" /> : <BadgeCheck size={14} />}
-                                onClick={() => handleFooterSocialIconStatusToggle(icon)}
-                                disabled={isBusy}
-                              >
-                                {icon.isActive !== false ? "Disable" : "Enable"}
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                leftIcon={isBusy ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                                onClick={() => deleteFooterSocialIconItem(icon)}
-                                disabled={isBusy}
-                                className="text-red-300 hover:bg-red-500/10 hover:text-red-200"
-                              >
-                                Delete
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-              </Card>
-              </div>
-
-              <div className={isControlSectionVisible("footer-legal") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-              <Card
-                title="Legal Footer Info"
-                description="Manage the legal/supported-by text at the bottom left of your website footer."
-              >
-                <div className="space-y-6">
-                  <div className="flex items-center gap-4 bg-surface-2 p-4 rounded-xl border border-border">
-                    <div className="flex-1">
-                      <h3 className="text-sm font-semibold text-text-primary">Show Legal Text</h3>
-                      <p className="text-xs text-text-muted mt-1">Toggle whether the "Supported by" text appears in the website footer.</p>
-                    </div>
-                    <DisplayToggle
-                      active={settingsForm.footerShowSupportedBy}
-                      busy={savingSettingsKey === "footer-legal"}
-                      onClick={() => {
-                        const nextValue = !settingsForm.footerShowSupportedBy;
-                        setSettingsForm((prev) => ({
-                          ...prev,
-                          footerShowSupportedBy: nextValue,
-                        }));
-                        saveSettingsPartial(
-                          "footer-legal",
-                          {
-                            footerShowSupportedBy: nextValue,
-                            footerSupportedByText: settingsForm.footerSupportedByText,
-                            footerSupportedByLink: settingsForm.footerSupportedByLink,
-                          },
-                          `Legal text is now ${nextValue ? "visible" : "hidden"}`
-                        );
-                      }}
-                      labelOn="Visible"
-                      labelOff="Hidden"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <Input
-                      label="Legal Text"
-                      value={settingsForm.footerSupportedByText}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({
-                          ...prev,
-                          footerSupportedByText: e.target.value,
-                        }))
-                      }
-                      placeholder="Supported by Krishna Agarwal & Associates"
-                      helper="This is the full text shown on the left side of the footer."
-                    />
-                    <Input
-                      label="Link URL"
-                      value={settingsForm.footerSupportedByLink}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({
-                          ...prev,
-                          footerSupportedByLink: e.target.value,
-                        }))
-                      }
-                      placeholder="https://example.com"
-                      helper="Optional link to wrap the legal text in. Leave empty for text-only."
-                    />
-                  </div>
-
-                  <div className="flex justify-end border-t border-border pt-4">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      leftIcon={<Save size={15} />}
-                      loading={savingSettingsKey === "footer-legal"}
-                      onClick={() =>
-                        saveSettingsPartial(
-                          "footer-legal",
-                          {
-                            footerShowSupportedBy: settingsForm.footerShowSupportedBy,
-                            footerSupportedByText: settingsForm.footerSupportedByText,
-                            footerSupportedByLink: settingsForm.footerSupportedByLink,
-                          },
-                          "Legal footer settings updated successfully."
-                        )
-                      }
-                    >
-                      Save Legal Settings
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-              </div>
+              <FooterAdminSections
+                isControlSectionVisible={isControlSectionVisible}
+                onSelectSection={handleLayoutSelectSection}
+                settingsForm={settingsForm}
+                setSettingsForm={setSettingsForm}
+                savingSettingsKey={savingSettingsKey}
+                saveSettingsPartial={saveSettingsPartial}
+                DisplayToggle={DisplayToggle}
+                footerSocialIcons={footerSocialIcons}
+                footerSocialIconsLoading={footerSocialIconsLoading}
+                openCreateFooterSocialIconModal={openCreateFooterSocialIconModal}
+                openEditFooterSocialIconModal={openEditFooterSocialIconModal}
+                handleFooterSocialIconStatusToggle={handleFooterSocialIconStatusToggle}
+                deleteFooterSocialIconItem={deleteFooterSocialIconItem}
+                footerSocialIconActionId={footerSocialIconActionId}
+                iconTypeOptions={FOOTER_SOCIAL_ICON_TYPE_OPTIONS}
+                iconTypeLabels={FOOTER_SOCIAL_ICON_TYPE_LABELS}
+                iconComponents={FOOTER_SOCIAL_ICON_COMPONENTS}
+                normalizeIconType={normalizeFooterSocialIconType}
+                normalizeEmailValue={normalizeFooterEmailValue}
+                getIconTypeHelper={getFooterSocialIconTypeHelper}
+                footerSocialIconModalOpen={footerSocialIconModalOpen}
+                closeFooterSocialIconModal={closeFooterSocialIconModal}
+                footerSocialIconEditingId={footerSocialIconEditingId}
+                footerSocialIconForm={footerSocialIconForm}
+                setFooterSocialIconForm={setFooterSocialIconForm}
+                footerSocialIconErrors={footerSocialIconErrors}
+                setFooterSocialIconErrors={setFooterSocialIconErrors}
+                savingFooterSocialIcon={savingFooterSocialIcon}
+                submitFooterSocialIcon={submitFooterSocialIcon}
+              />
 
               <div className={(isControlSectionVisible("admin-access") || isControlSectionVisible("password-update")) ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                 <Card>
@@ -13198,15 +12534,13 @@ const Dashboard = () => {
               </div>
 
               <div className={isControlSectionVisible("seo-manager") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <Card>
-                  <SeoManagerPanel
-                    settings={settingsForm}
-                    setSettings={setSettingsForm}
-                    saveSettingsPartial={saveSettingsPartial}
-                    savingSettingsKey={savingSettingsKey}
-                    showToast={showToast}
-                  />
-                </Card>
+                <SeoManagerPanel
+                  settings={settingsForm}
+                  setSettings={setSettingsForm}
+                  saveSettingsPartial={saveSettingsPartial}
+                  savingSettingsKey={savingSettingsKey}
+                  showToast={showToast}
+                />
               </div>
 
               <div className={isControlSectionVisible("database-backup") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
@@ -13215,46 +12549,14 @@ const Dashboard = () => {
                 </Card>
               </div>
 
-              <div className={isControlSectionVisible("database-backup") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <Card>
-                  <DatabaseBackupManager showToast={showToast} />
-                </Card>
+              <div className={isControlSectionVisible("maintenance-mode") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                <SiteMaintenanceSettings
+                  displayToggles={displayToggles}
+                  togglingDisplayKey={togglingDisplayKey}
+                  runToggleDisplay={runToggleDisplay}
+                  DisplayToggle={DisplayToggle}
+                />
               </div>
-
-              <div className={isControlSectionVisible("maintenance-mode") ? "" : "hidden"}>
-              <Card>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <h2 className="font-semibold text-text-primary flex items-center gap-2">
-                        <Settings size={18} className="text-cyan" />
-                        Site maintenance mode
-                      </h2>
-                      <DisplayToggle
-                        active={displayToggles.maintenanceModeEnabled}
-                        busy={togglingDisplayKey === "maintenanceModeEnabled"}
-                        onClick={() => runToggleDisplay("maintenanceModeEnabled")}
-                        labelOn="Enabled on client"
-                        labelOff="Disabled on client"
-                      />
-                    </div>
-                    <p className="text-xs text-text-muted mt-1.5 max-w-2xl leading-relaxed">
-                      Turn this on to temporarily replace the entire public client app with a maintenance screen.
-                      The separate admin app stays available so you can switch the site back on after fixes.
-                    </p>
-                  </div>
-                  <div className={`rounded-2xl border px-4 py-3 text-sm font-medium ${
-                    displayToggles.maintenanceModeEnabled
-                      ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                  }`}>
-                    {displayToggles.maintenanceModeEnabled
-                      ? "Public site currently shows the maintenance page."
-                      : "Public site is live right now."}
-                  </div>
-                </div>
-              </Card>
-            </div>
 
               <div className={isControlSectionVisible("admin-theme-settings") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                 <Card>
@@ -13262,2088 +12564,53 @@ const Dashboard = () => {
                 </Card>
               </div>
 
-              <div className={isControlSectionVisible("theme-settings") ? "" : "hidden"}>
-              <SettingsSectionCard
-                title="Frontend Theme & Color Settings"
-                description="Switch the entire public website theme in one click or customize background, surface, accent, and text colors."
-                saveLabel="Save Custom Theme"
-                saveButtonId="save-frontend-theme"
-                isSaving={savingSettingsKey === "frontend-theme"}
-                onSave={() =>
-                  saveSettingsPartial(
-                    "frontend-theme",
-                    { frontendTheme: settingsForm.frontendTheme },
-                    "Frontend theme updated across website.",
-                  )
-                }
-              >
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="text-sm font-bold text-text-primary mb-1">1-Click Theme Presets</h3>
-                    <p className="text-xs text-text-muted mb-3">
-                      Click any preset below to immediately apply and save it to the live website.
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {[
-                        {
-                          preset: "ocean-breeze",
-                          name: "Ocean Blue",
-                          bg: "#EEF6FA",
-                          surfaceBg: "#D1DBE0",
-                          ink: "#122D3C",
-                          muted: "#738792",
-                          accent: "#258FC4",
-                          buttonText: "#FFFFFF",
-                          isBuiltIn: true,
-                        },
-                        {
-                          preset: "soft-clay-blue",
-                          name: "Soft Clay Blue",
-                          bg: "#F0F0F0",
-                          surfaceBg: "#D3D5D8",
-                          ink: "#1B2B48",
-                          muted: "#4D5F7A",
-                          accent: "#50729F",
-                          buttonText: "#FFFFFF",
-                          isBuiltIn: true,
-                        },
-                        {
-                          preset: "deep-press",
-                          name: "Olive Sand (Default)",
-                          bg: "#EEDFC7",
-                          surfaceBg: "#D9CCB4",
-                          ink: "#2D2B22",
-                          muted: "#6E6A59",
-                          accent: "#607938",
-                          buttonText: "#FFFFFF",
-                          isBuiltIn: true,
-                        },
-                        {
-                          preset: "terracotta-peach",
-                          name: "Terracotta Peach",
-                          bg: "#FFEBD2",
-                          surfaceBg: "#E9D0BA",
-                          ink: "#48220D",
-                          muted: "#8C6F5B",
-                          accent: "#D56648",
-                          buttonText: "#FFFFFF",
-                          isBuiltIn: true,
-                        },
-                        ...(Array.isArray(settingsForm.frontendThemePresets)
-                          ? settingsForm.frontendThemePresets.map((p) => ({ ...p, isBuiltIn: false }))
-                          : []),
-                      ].map((item) => {
-                        const isActive = settingsForm.frontendTheme?.preset === item.preset;
-                        return (
-                          <div
-                            key={item.preset}
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => {
-                              if (savingSettingsKey === "frontend-theme") return;
-                              const nextTheme = {
-                                preset: item.preset,
-                                bg: item.bg,
-                                surfaceBg: item.surfaceBg,
-                                ink: item.ink,
-                                muted: item.muted,
-                                accent: item.accent,
-                                buttonText: item.buttonText,
-                              };
-                              setSettingsForm((prev) => ({ ...prev, frontendTheme: nextTheme }));
-                              saveSettingsPartial(
-                                "frontend-theme",
-                                { frontendTheme: nextTheme },
-                                `${item.name} theme applied!`,
-                              );
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                e.currentTarget.click();
-                              }
-                            }}
-                            className={`cursor-pointer rounded-2xl border p-3.5 text-left transition-all ${
-                              isActive
-                                ? "border-cyan bg-cyan/10 ring-2 ring-cyan/25"
-                                : "border-border bg-surface hover:border-cyan/40"
-                            } ${savingSettingsKey === "frontend-theme" ? "pointer-events-none opacity-60" : ""}`}
-                          >
-                            <div className="flex items-center justify-between gap-2 mb-2.5">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-xs font-bold text-text-primary truncate">{item.name}</span>
-                                {!item.isBuiltIn && (
-                                  <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-text-muted border border-border">
-                                    Custom
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {isActive && (
-                                  <span className="rounded-full bg-cyan px-2 py-0.5 text-[10px] font-bold text-white">
-                                    Active
-                                  </span>
-                                )}
-                                {!item.isBuiltIn && (
-                                  <button
-                                    type="button"
-                                    title="Delete custom preset"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const nextPresets = (settingsForm.frontendThemePresets || []).filter(
-                                        (p) => p.preset !== item.preset,
-                                      );
-                                      const nextTheme =
-                                        settingsForm.frontendTheme?.preset === item.preset
-                                          ? { ...(settingsForm.frontendTheme || {}), preset: "custom" }
-                                          : settingsForm.frontendTheme;
-                                      setSettingsForm((prev) => ({
-                                        ...prev,
-                                        frontendTheme: nextTheme,
-                                        frontendThemePresets: nextPresets,
-                                      }));
-                                      saveSettingsPartial(
-                                        "frontend-theme",
-                                        {
-                                          frontendTheme: nextTheme,
-                                          frontendThemePresets: nextPresets,
-                                        },
-                                        `Preset "${item.name}" deleted.`,
-                                      );
-                                    }}
-                                    className="rounded-md p-1 text-text-muted hover:bg-red-500/10 hover:text-red-500 transition-colors"
-                                  >
-                                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                      <path d="M3 6h18" />
-                                      <path d="M8 6V4h8v2" />
-                                      <path d="M19 6l-1 14H6L5 6" />
-                                    </svg>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              {[item.bg, item.surfaceBg, item.accent, item.ink, item.muted].map((hex, i) => (
-                                <span
-                                  key={i}
-                                  className="h-5 w-5 rounded-full border border-black/15 shadow-sm"
-                                  style={{ backgroundColor: hex }}
-                                  title={hex}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+              <div className={isControlSectionVisible("theme-settings") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                <WebsiteThemeSettings
+                  settingsForm={settingsForm}
+                  setSettingsForm={setSettingsForm}
+                  newThemePresetName={newThemePresetName}
+                  setNewThemePresetName={setNewThemePresetName}
+                  savingSettingsKey={savingSettingsKey}
+                  saveSettingsPartial={saveSettingsPartial}
+                />
+              </div>
 
-                  <div className="border-t border-border pt-5">
-                    <h3 className="text-sm font-bold text-text-primary mb-3">Custom Colors &amp; Text Colors</h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {[
-                        { key: "bg", label: "Page & Card Background" },
-                        { key: "surfaceBg", label: "Header / Footer Surface" },
-                        { key: "accent", label: "Primary Accent & Buttons" },
-                        { key: "ink", label: "Primary Text Color" },
-                        { key: "muted", label: "Secondary / Muted Text" },
-                        { key: "buttonText", label: "Button Text Color" },
-                      ].map((field) => {
-                        const val = settingsForm.frontendTheme?.[field.key] || "#000000";
-                        return (
-                          <div key={field.key} className="rounded-xl border border-border bg-surface-2/40 p-3 space-y-2">
-                            <label className="block text-xs font-bold text-text-primary">{field.label}</label>
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="color"
-                                value={/^#[0-9a-fA-F]{6}$/.test(val) ? val : "#000000"}
-                                onChange={(e) =>
-                                  setSettingsForm((prev) => ({
-                                    ...prev,
-                                    frontendTheme: {
-                                      ...(prev.frontendTheme || {}),
-                                      preset: "custom",
-                                      [field.key]: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="h-9 w-11 cursor-pointer rounded-lg border border-border bg-transparent p-0.5"
-                              />
-                              <input
-                                type="text"
-                                value={val}
-                                onChange={(e) =>
-                                  setSettingsForm((prev) => ({
-                                    ...prev,
-                                    frontendTheme: {
-                                      ...(prev.frontendTheme || {}),
-                                      preset: "custom",
-                                      [field.key]: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="flex-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-text-primary focus:border-cyan focus:outline-none"
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div className="mt-4 flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-xl border border-dashed border-border bg-surface-2/30 p-3.5">
-                      <div className="flex-1">
-                        <p className="text-xs font-bold text-text-primary">Save Current Colors as Custom Preset</p>
-                        <p className="text-[11px] text-text-muted">
-                          Give your current color combination a name to reuse it anytime with 1 click.
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={newThemePresetName}
-                          onChange={(e) => setNewThemePresetName(e.target.value)}
-                          placeholder="e.g. Brand Gold, Dark Olive"
-                          maxLength={48}
-                          className="w-full sm:w-52 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-text-primary focus:border-cyan focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          disabled={!newThemePresetName.trim() || savingSettingsKey === "frontend-theme"}
-                          onClick={() => {
-                            const cleanName = newThemePresetName.trim();
-                            if (!cleanName) return;
-                            const presetId = `custom-${Date.now()}`;
-                            const current = settingsForm.frontendTheme || {};
-                            const newPreset = {
-                              preset: presetId,
-                              name: cleanName,
-                              bg: current.bg || "#EEDFC7",
-                              surfaceBg: current.surfaceBg || "#D9CCB4",
-                              ink: current.ink || "#2D2B22",
-                              muted: current.muted || "#6E6A59",
-                              accent: current.accent || "#607938",
-                              buttonText: current.buttonText || "#FFFFFF",
-                            };
-                            const nextPresets = [...(settingsForm.frontendThemePresets || []), newPreset];
-                            const nextTheme = { ...newPreset };
-                            delete nextTheme.name;
-                            setSettingsForm((prev) => ({
-                              ...prev,
-                              frontendTheme: nextTheme,
-                              frontendThemePresets: nextPresets,
-                            }));
-                            setNewThemePresetName("");
-                            saveSettingsPartial(
-                              "frontend-theme",
-                              {
-                                frontendTheme: nextTheme,
-                                frontendThemePresets: nextPresets,
-                              },
-                              `Custom preset "${cleanName}" saved & applied!`,
-                            );
-                          }}
-                          className="shrink-0 rounded-lg bg-surface px-3.5 py-1.5 text-xs font-bold text-text-primary border border-border hover:border-cyan hover:text-cyan disabled:opacity-50 transition-colors"
-                        >
-                          + Save as Preset
-                        </button>
-                      </div>
-                    </div>
+              <div className={isControlSectionVisible("customer-support") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                <CustomerSupportWidgetSettings
+                  settingsForm={settingsForm}
+                  setSettingsForm={setSettingsForm}
+                  savingSettingsKey={savingSettingsKey}
+                  saveSettingsPartial={saveSettingsPartial}
+                  DisplayToggle={DisplayToggle}
+                />
+              </div>
 
-                    {(() => {
-                      const pv = {
-                        bg: settingsForm.frontendTheme?.bg || "#EEDFC7",
-                        surfaceBg: settingsForm.frontendTheme?.surfaceBg || "#D9CCB4",
-                        ink: settingsForm.frontendTheme?.ink || "#2D2B22",
-                        muted: settingsForm.frontendTheme?.muted || "#6E6A59",
-                        accent: settingsForm.frontendTheme?.accent || "#607938",
-                        buttonText: settingsForm.frontendTheme?.buttonText || "#FFFFFF",
-                      };
-                      return (
-                        <div className="mt-5 rounded-2xl border border-border bg-surface-2/20 p-4">
-                          <div className="flex items-center justify-between gap-2 mb-3">
-                            <div>
-                              <h4 className="text-xs font-bold text-text-primary">Live Theme Preview</h4>
-                              <p className="text-[11px] text-text-muted">
-                                Real-time preview of how your selected colors look on the public website.
-                              </p>
-                            </div>
-                            <span className="rounded-full bg-surface px-2.5 py-0.5 text-[10px] font-semibold text-text-muted border border-border">
-                              Live
-                            </span>
-                          </div>
-
-                          <div
-                            className="overflow-hidden rounded-2xl border transition-colors"
-                            style={{
-                              backgroundColor: pv.bg,
-                              borderColor: `color-mix(in srgb, ${pv.ink} 14%, transparent)`,
-                              color: pv.ink,
-                            }}
-                          >
-                            {/* Mini Navbar */}
-                            <div
-                              className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b"
-                              style={{
-                                backgroundColor: pv.surfaceBg,
-                                borderColor: `color-mix(in srgb, ${pv.ink} 12%, transparent)`,
-                              }}
-                            >
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-[11px] font-extrabold"
-                                  style={{ backgroundColor: pv.accent, color: pv.buttonText }}
-                                >
-                                  V
-                                </span>
-                                <span className="text-xs font-extrabold" style={{ color: pv.ink }}>
-                                  Visa &amp; Voyage
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="hidden sm:inline-flex items-center rounded-lg px-2.5 py-1 text-[10px] font-medium"
-                                  style={{
-                                    backgroundColor: pv.bg,
-                                    color: pv.muted,
-                                    boxShadow: `inset 1px 2px 4px color-mix(in srgb, ${pv.ink} 16%, transparent)`,
-                                  }}
-                                >
-                                  Search country...
-                                </span>
-                                <span
-                                  className="rounded-lg px-2.5 py-1 text-[10px] font-semibold"
-                                  style={{
-                                    backgroundColor: pv.bg,
-                                    color: pv.ink,
-                                    boxShadow: `1px 2px 5px color-mix(in srgb, ${pv.ink} 18%, transparent)`,
-                                  }}
-                                >
-                                  Blog
-                                </span>
-                                <span
-                                  className="rounded-lg px-2.5 py-1 text-[10px] font-bold"
-                                  style={{
-                                    backgroundColor: pv.accent,
-                                    color: pv.buttonText,
-                                    boxShadow: `1px 2px 6px color-mix(in srgb, ${pv.ink} 25%, transparent)`,
-                                  }}
-                                >
-                                  Log in
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Mini Body */}
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4">
-                              {/* Hero / Accent Card */}
-                              <div
-                                className="rounded-xl p-3.5 flex flex-col justify-between gap-3"
-                                style={{
-                                  backgroundColor: pv.accent,
-                                  color: pv.buttonText,
-                                  boxShadow: `4px 5px 14px color-mix(in srgb, ${pv.ink} 22%, transparent)`,
-                                }}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span
-                                    className="rounded-full px-2 py-0.5 text-[9px] font-bold"
-                                    style={{ backgroundColor: pv.bg, color: pv.accent }}
-                                  >
-                                    100% Online
-                                  </span>
-                                  <span className="text-[10px] font-semibold opacity-80">5-10 Days</span>
-                                </div>
-                                <div>
-                                  <p className="text-sm font-extrabold leading-tight">Albania Visa</p>
-                                  <p className="mt-0.5 text-[10px] opacity-85">Tourist &amp; Business e-Visa</p>
-                                </div>
-                              </div>
-
-                              {/* Content Card & Input */}
-                              <div
-                                className="rounded-xl p-3.5 flex flex-col justify-between gap-2.5"
-                                style={{
-                                  backgroundColor: pv.bg,
-                                  boxShadow: `4px 4px 12px color-mix(in srgb, ${pv.surfaceBg} 78%, ${pv.ink})`,
-                                }}
-                              >
-                                <div>
-                                  <p className="text-xs font-extrabold" style={{ color: pv.ink }}>
-                                    Traveler Details
-                                  </p>
-                                  <p className="mt-0.5 text-[10px]" style={{ color: pv.muted }}>
-                                    Secondary muted text preview inside cards.
-                                  </p>
-                                </div>
-                                <div
-                                  className="rounded-lg px-2.5 py-1.5 text-[10px] font-medium border"
-                                  style={{
-                                    backgroundColor: pv.surfaceBg,
-                                    color: pv.ink,
-                                    borderColor: `color-mix(in srgb, ${pv.ink} 15%, transparent)`,
-                                    boxShadow: `inset 2px 2px 5px color-mix(in srgb, ${pv.ink} 18%, transparent)`,
-                                  }}
-                                >
-                                  Sample Input Field
-                                </div>
-                              </div>
-
-                              {/* Price / Action Card */}
-                              <div
-                                className="rounded-xl p-3.5 flex flex-col justify-between gap-2.5"
-                                style={{
-                                  backgroundColor: pv.bg,
-                                  boxShadow: `4px 4px 12px color-mix(in srgb, ${pv.surfaceBg} 78%, ${pv.ink})`,
-                                }}
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[10px] font-semibold" style={{ color: pv.muted }}>
-                                    Total Fee
-                                  </span>
-                                  <span className="text-sm font-extrabold" style={{ color: pv.ink }}>
-                                    ₹9,605
-                                  </span>
-                                </div>
-                                <button
-                                  type="button"
-                                  className="w-full rounded-lg py-1.5 text-[11px] font-bold cursor-default"
-                                  style={{
-                                    backgroundColor: pv.accent,
-                                    color: pv.buttonText,
-                                    boxShadow: `2px 4px 10px color-mix(in srgb, ${pv.surfaceBg} 78%, ${pv.ink})`,
-                                  }}
-                                >
-                                  Start your application
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Mini Footer */}
-                            <div
-                              className="flex items-center justify-between px-4 py-2 border-t text-[10px]"
-                              style={{
-                                backgroundColor: pv.surfaceBg,
-                                borderColor: `color-mix(in srgb, ${pv.ink} 12%, transparent)`,
-                              }}
-                            >
-                              <span className="font-bold" style={{ color: pv.ink }}>
-                                Footer Surface
-                              </span>
-                              <span style={{ color: pv.muted }}>Privacy • Terms • Support</span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-              </SettingsSectionCard>
-            </div>
-
-              <div className={isControlSectionVisible("customer-support") ? "" : "hidden"}>
-              <SettingsSectionCard
-                title="Customer Support Widget"
-                description="Redesign and manage the floating support widget. Set custom header titles, descriptions, and link the card directly to your active WhatsApp or custom helpdesk."
-                saveLabel="Save Widget Settings"
-                saveButtonId="save-customer-chat"
-                isSaving={savingSettingsKey === "customer-chat"}
-                onSave={() =>
-                  saveSettingsPartial(
-                    "customer-chat",
-                    {
-                      customerChatEnabled: settingsForm.customerChatEnabled,
-                      customerChatMode: "external_link",
-                      customerChatLink: settingsForm.customerChatLink,
-                      customerChatTitle: settingsForm.customerChatTitle,
-                      customerChatDescription: settingsForm.customerChatDescription,
-                      customerChatHeaderTitle: settingsForm.customerChatHeaderTitle,
-                      customerChatHeaderSubtitle: settingsForm.customerChatHeaderSubtitle,
-                      customerChatQuickTabs: settingsForm.customerChatQuickTabs,
-                      whatsappTemplate: settingsForm.whatsappTemplate,
-                      hideWhatsAppSection: settingsForm.hideWhatsAppSection,
-                    },
-                    "Customer chat settings saved.",
-                  )
-                }
-                statusSlot={(
-                  <DisplayToggle
-                    active={settingsForm.customerChatEnabled}
-                    busy={savingSettingsKey === "customer-chat"}
-                    onClick={() =>
-                      setSettingsForm((prev) => ({
-                        ...prev,
-                        customerChatEnabled: !prev.customerChatEnabled,
-                      }))
-                    }
-                    labelOn="Widget active on client"
-                    labelOff="Widget hidden on client"
-                  />
-                )}
-              >
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Live Chat Column */}
-                  <div className="space-y-6 rounded-2xl border border-border p-5 bg-surface shadow-sm flex flex-col">
-                    <div className="flex items-center gap-2 mb-2">
-                      <MessageCircle className="h-5 w-5 text-cyan" />
-                      <h3 className="font-bold text-text-primary text-base">Live Chat Controls</h3>
-                    </div>
-                    
-                    <div className="grid grid-cols-1 gap-5">
-                      <Input
-                        id="customer-chat-header-title"
-                        label="Widget Header Title"
-                        placeholder="Chat with us"
-                        value={settingsForm.customerChatHeaderTitle}
-                        onChange={(e) => setSettingsForm((prev) => ({ ...prev, customerChatHeaderTitle: e.target.value }))}
-                      />
-                      <Input
-                        id="customer-chat-header-subtitle"
-                        label="Widget Header Subtitle"
-                        placeholder="We typically reply in a few minutes"
-                        value={settingsForm.customerChatHeaderSubtitle}
-                        onChange={(e) => setSettingsForm((prev) => ({ ...prev, customerChatHeaderSubtitle: e.target.value }))}
-                      />
-                    </div>
-                    
-                    <div className="flex-1 mt-2 rounded-2xl border border-border bg-surface-2/40 p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <h4 className="text-sm font-bold text-text-primary">Quick Reply Tabs (Chat Chips)</h4>
-                          <p className="text-xs text-text-muted">Edit tab labels, choose their behavior, or add new tabs.</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSettingsForm((prev) => ({
-                              ...prev,
-                              customerChatQuickTabs: [
-                                ...(Array.isArray(prev.customerChatQuickTabs) ? prev.customerChatQuickTabs : []),
-                                { label: "New Tab", actionType: "custom_reply", replyText: "" },
-                              ],
-                            }))
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-cyan px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-cyan/90 transition-colors shrink-0"
-                        >
-                          <Plus size={14} />
-                          Add Tab
-                        </button>
-                      </div>
-
-                      <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                        {(settingsForm.customerChatQuickTabs || []).map((tab, idx) => (
-                          <div key={idx} className="rounded-xl border border-border bg-surface p-3 space-y-2.5">
-                            <div className="flex flex-col sm:flex-row gap-2">
-                              <input
-                                type="text"
-                                value={tab.label || ""}
-                                placeholder="Tab button text (e.g. Refund Related)"
-                                onChange={(e) => {
-                                  const next = [...(settingsForm.customerChatQuickTabs || [])];
-                                  next[idx] = { ...next[idx], label: e.target.value };
-                                  setSettingsForm((prev) => ({ ...prev, customerChatQuickTabs: next }));
-                                }}
-                                className="flex-1 rounded-lg border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold text-text-primary focus:border-cyan focus:outline-none"
-                              />
-                              <select
-                                value={tab.actionType || "custom_reply"}
-                                onChange={(e) => {
-                                  const next = [...(settingsForm.customerChatQuickTabs || [])];
-                                  next[idx] = { ...next[idx], actionType: e.target.value };
-                                  setSettingsForm((prev) => ({ ...prev, customerChatQuickTabs: next }));
-                                }}
-                                className="rounded-lg border border-border bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-text-primary focus:border-cyan focus:outline-none"
-                              >
-                                <option value="application_status">Application Status</option>
-                                <option value="required_documents">Required Documents</option>
-                                <option value="refund_policy">Refund Policy</option>
-                                <option value="human_support">Connect to Human</option>
-                                <option value="custom_reply">Custom Auto-Reply</option>
-                              </select>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = (settingsForm.customerChatQuickTabs || []).filter((_, i) => i !== idx);
-                                  setSettingsForm((prev) => ({ ...prev, customerChatQuickTabs: next }));
-                                }}
-                                title="Remove tab"
-                                className="inline-flex items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1.5 text-red-500 hover:bg-red-500/20 transition-colors shrink-0"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                            <div className="rounded-lg border border-border/70 bg-surface-2/60 p-2.5 space-y-1.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-bold text-text-secondary">
-                                  {tab.actionType === "custom_reply"
-                                    ? "Bot Reply Message"
-                                    : tab.actionType === "application_status"
-                                    ? "Preset Reply (when no application found — otherwise shows live application cards)"
-                                    : "Preset Bot Reply (leave blank to use default below, or edit to customize)"}
-                                </span>
-                                {tab.actionType !== "custom_reply" && tab.replyText && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = [...(settingsForm.customerChatQuickTabs || [])];
-                                      next[idx] = { ...next[idx], replyText: "" };
-                                      setSettingsForm((prev) => ({ ...prev, customerChatQuickTabs: next }));
-                                    }}
-                                    className="text-[10px] font-semibold text-cyan hover:underline"
-                                  >
-                                    Reset to default
-                                  </button>
-                                )}
-                              </div>
-                              <textarea
-                                rows={tab.actionType === "required_documents" || tab.actionType === "refund_policy" ? 4 : 2}
-                                value={tab.replyText || ""}
-                                placeholder={
-                                  tab.actionType === "application_status"
-                                    ? "Default: We couldn't find any visa applications under your account yet. You can start a new application from the home page, or connect with a support executive if you applied using a different email."
-                                    : tab.actionType === "required_documents"
-                                    ? "Default: Standard Visa Documents Required: 1. Valid Passport (6+ months validity) 2. Recent Photo 3. Bank Statement / Financial Proof 4. Flight & Hotel Itinerary 5. Employment/Student Proof. (Shows country-specific checklist if application exists.)"
-                                    : tab.actionType === "refund_policy"
-                                    ? "Default: If your visa application is rejected, eligible refund amounts are processed directly to your bank account within 1-3 business days. For cancellations, share your Application ID at support@visavo.in or connect with a live agent."
-                                    : tab.actionType === "human_support"
-                                    ? "Default: I can connect you with one of our visa support executives right away. Click below to notify our team."
-                                    : "Enter automatic reply message when user clicks this tab..."
-                                }
-                                onChange={(e) => {
-                                  const next = [...(settingsForm.customerChatQuickTabs || [])];
-                                  next[idx] = { ...next[idx], replyText: e.target.value };
-                                  setSettingsForm((prev) => ({ ...prev, customerChatQuickTabs: next }));
-                                }}
-                                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-text-primary placeholder:text-text-muted/85 focus:border-cyan focus:outline-none resize-y"
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* WhatsApp Controls Column */}
-                  <div className="space-y-6 rounded-2xl border border-border p-5 bg-surface shadow-sm">
-                    <div className="flex items-center gap-2 mb-2">
-                      <MessageSquare className="h-5 w-5 text-emerald-500" />
-                      <h3 className="font-bold text-text-primary text-base">WhatsApp Controls</h3>
-                    </div>
-
-                    <div className="w-full pb-4 border-b border-border">
-                      <DisplayToggle
-                        active={!settingsForm.hideWhatsAppSection}
-                        onClick={() => {
-                          const newValue = !settingsForm.hideWhatsAppSection;
-                          setSettingsForm((prev) => ({
-                            ...prev,
-                            hideWhatsAppSection: newValue,
-                          }));
-                          saveSettingsPartial("customer-chat", { hideWhatsAppSection: newValue }, "WhatsApp visibility updated successfully", "Failed to update WhatsApp visibility");
-                        }}
-                        labelOn="Show WhatsApp Section"
-                        labelOff="Hide WhatsApp Section"
-                      />
-                    </div>
-
-                    <div className="space-y-6">
-                      <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-                        <div className="mb-3">
-                          <h4 className="text-sm font-bold text-text-primary">WhatsApp Connection</h4>
-                          <p className="text-xs text-text-muted">Users clicking the WhatsApp support button will be redirected to this link.</p>
-                        </div>
-                        <Input
-                          id="customer-chat-link"
-                          label="Paste WhatsApp Link Here"
-                          placeholder="e.g. https://wa.me/91XXXXXXXXXX"
-                          value={settingsForm.customerChatLink}
-                          onChange={(e) => setSettingsForm((prev) => ({ ...prev, customerChatLink: e.target.value }))}
-                          className="w-full focus:border-emerald-500 focus:ring-emerald-500/20"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-5">
-                        <Input
-                          id="customer-chat-title"
-                          label="Default Button Title"
-                          placeholder="Continue with WhatsApp"
-                          value={settingsForm.customerChatTitle}
-                          onChange={(e) => setSettingsForm((prev) => ({ ...prev, customerChatTitle: e.target.value }))}
-                        />
-                        <Input
-                          id="customer-chat-description"
-                          label="CTA Description"
-                          placeholder="Get instant support from our visa team"
-                          value={settingsForm.customerChatDescription}
-                          onChange={(e) => setSettingsForm((prev) => ({ ...prev, customerChatDescription: e.target.value }))}
-                        />
-                      </div>
-
-                      <div className="w-full">
-                        <Textarea
-                          id="customer-chat-whatsapp-template"
-                          label="Pre-filled Message Template"
-                          placeholder="Hello Visa & Voyage..."
-                          value={settingsForm.whatsappTemplate}
-                          onChange={(e) => setSettingsForm((prev) => ({ ...prev, whatsappTemplate: e.target.value }))}
-                          rows={6}
-                          className="w-full font-mono text-sm leading-relaxed"
-                        />
-                        <div className="text-[11px] text-text-muted mt-2 space-y-1">
-                          <p>Dynamic variables:</p>
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            <code className="px-1.5 py-0.5 rounded bg-surface-3 border border-border text-emerald-500 font-mono text-[10px] font-semibold">{"{{userName}}"}</code>
-                            <code className="px-1.5 py-0.5 rounded bg-surface-3 border border-border text-emerald-500 font-mono text-[10px] font-semibold">{"{{country}}"}</code>
-                            <code className="px-1.5 py-0.5 rounded bg-surface-3 border border-border text-emerald-500 font-mono text-[10px] font-semibold">{"{{visaType}}"}</code>
-                            <code className="px-1.5 py-0.5 rounded bg-surface-3 border border-border text-emerald-500 font-mono text-[10px] font-semibold">{"{{travelDate}}"}</code>
-                            <code className="px-1.5 py-0.5 rounded bg-surface-3 border border-border text-emerald-500 font-mono text-[10px] font-semibold">{"{{applicationId}}"}</code>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-border bg-surface-2/60 px-4 py-3 text-xs text-text-muted leading-relaxed">
-                  <span className="text-text-primary font-semibold">Support Center Tip: </span>
-                  Connecting your active WhatsApp link enables instantaneous customer service with real-time feedback. You can customize the widget labels above at any time.
-                </div>
-              </SettingsSectionCard>
-            </div>
-
-            <div className={isControlSectionVisible("chat-support") ? "w-full max-w-none flex-1 self-stretch flex overflow-hidden" : "hidden"}>
+            <div className={isControlSectionVisible("chat-support") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch flex overflow-hidden" : "hidden"}>
                 <SupportChatWorkspace />
               </div>
 
-              <div className={(isControlSectionVisible("info-section") || isControlSectionVisible("why-book-now") || isControlSectionVisible("whats-included") || isControlSectionVisible("how-it-works") || isControlSectionVisible("faqs") || isControlSectionVisible("visa-requirements") || isControlSectionVisible("documents")) ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-              <Card className="w-full max-w-none flex-1 self-stretch">
-                <div className="hidden flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <h2 className="font-semibold text-text-primary flex items-center gap-2">
-                        <BookOpen size={18} className="text-cyan" />
-                        Destination pages (all countries)
-                      </h2>
-                      <DisplayToggle
-                        active={displayToggles.showVisaRequirements}
-                        busy={togglingDisplayKey === "showVisaRequirements"}
-                        onClick={() => runToggleDisplay("showVisaRequirements")}
-                        labelOn="Visible on client"
-                        labelOff="Hidden on client"
-                      />
-                    </div>
-                    <p className="text-xs text-text-muted mt-1.5 max-w-2xl leading-relaxed">
-                      The sections <span className="text-text-primary font-medium">Why book now?</span>,{" "}
-                      <span className="text-text-primary font-medium">What&apos;s included</span>,{" "}
-                      <span className="text-text-primary font-medium">FAQs</span>,{" "}
-                      <span className="text-text-primary font-medium">How it works</span> and{" "}
-                      <span className="text-text-primary font-medium">Visa Requirements</span> on every public destination page read from here.
-                      These items show on <span className="text-text-primary font-medium">every country</span>. Any extras you add in{" "}
-                      <span className="text-text-primary font-medium">Country Manager → Edit Country</span> are appended <span className="text-text-primary font-medium">below</span> these for that one country (duplicates are skipped).
-                    </p>
-                  </div>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="shrink-0"
-                    leftIcon={<Save size={15} />}
-                    loading={savingSettingsKey === "destination-content"}
-                    onClick={() => {
-                      if (
-                        !validateCountryVisibilitySelection(settingsForm.destinationWhyBookNow, "Each 'Why book now' item", (item) => item?.selectedCountries) ||
-                        !validateCountryVisibilitySelection(settingsForm.destinationIncludedItems, "Each included item", (item) => item?.selectedCountries) ||
-                        !validateCountryVisibilitySelection(settingsForm.destinationFaqs, "Each FAQ", (item) => item?.selectedCountries) ||
-                        !validateCountryVisibilitySelection(settingsForm.destinationHowItWorks, "Each 'How it works' step", (item) => item?.selectedCountries) ||
-                        !validateCountryVisibilitySelection(settingsForm.destinationVisaRequirements, "Each visa requirement", (item) => item?.selectedCountries)
-                      ) {
-                        return;
-                      }
-                      const whyBookNow = settingsForm.destinationWhyBookNow
-                        .map((s) => ({
-                          text: String(s?.text ?? "").trim(),
-                          showInAllActiveCountries: s?.showInAllActiveCountries !== false,
-                          selectedCountries:
-                            s?.showInAllActiveCountries !== false
-                              ? [...activeCountryIds]
-                              : normalizeCountrySelectorIds(s?.selectedCountries),
-                        }))
-                        .filter((s) => s.text);
-                      const included = (settingsForm.destinationIncludedItems || [])
-                        .map((x) => ({
-                          title: String(x?.title ?? "").trim(),
-                          description: String(x?.description ?? "").trim(),
-                          icon: String(x?.icon ?? "").trim(),
-                          color: String(x?.color ?? "blue").trim(),
-                          showInAllActiveCountries: x?.showInAllActiveCountries !== false,
-                          selectedCountries:
-                            x?.showInAllActiveCountries !== false
-                              ? [...activeCountryIds]
-                              : normalizeCountrySelectorIds(x?.selectedCountries),
-                        }))
-                        .filter((x) => x.title);
-                      const faqs = settingsForm.destinationFaqs
-                        .map((f) => ({
-                          question: String(f?.question ?? "").trim(),
-                          answer: String(f?.answer ?? "").trim(),
-                          showInAllActiveCountries: f?.showInAllActiveCountries !== false,
-                          selectedCountries:
-                            f?.showInAllActiveCountries !== false
-                              ? [...activeCountryIds]
-                              : normalizeCountrySelectorIds(f?.selectedCountries),
-                        }))
-                        .filter((f) => f.question && f.answer);
-                      const howItWorks = settingsForm.destinationHowItWorks
-                        .map((s) => ({
-                          title: String(s?.title ?? "").trim(),
-                          description: String(s?.description ?? "").trim(),
-                          showInAllActiveCountries: s?.showInAllActiveCountries !== false,
-                          selectedCountries:
-                            s?.showInAllActiveCountries !== false
-                              ? [...activeCountryIds]
-                              : normalizeCountrySelectorIds(s?.selectedCountries),
-                        }))
-                        .filter((s) => s.title && s.description);
-                      const visaRequirements = (settingsForm.destinationVisaRequirements || [])
-                        .map((s) => ({
-                          text: String(s?.text ?? "").trim(),
-                          showInAllActiveCountries: s?.showInAllActiveCountries !== false,
-                          selectedCountries:
-                            s?.showInAllActiveCountries !== false
-                              ? [...activeCountryIds]
-                              : normalizeCountrySelectorIds(s?.selectedCountries),
-                        }))
-                        .filter((s) => s.text);
-                      saveSettingsPartial(
-                        "destination-content",
-                        {
-                          destinationVisaInfo: settingsForm.destinationVisaInfo,
-                          destinationSectionHeadings: settingsForm.destinationSectionHeadings,
-                          destinationWhyBookNow: whyBookNow,
-                          destinationIncludedItems: included,
-                          destinationFaqs: faqs,
-                          destinationHowItWorks: howItWorks,
-                          destinationVisaRequirements: visaRequirements,
-                        },
-                        "Destination copy saved - visible on all country pages.",
-                      );
-                    }}
-                  >
-                    Save destination copy
-                  </Button>
-                </div>
-
-
-                <div className="min-w-0 w-full space-y-6">
-                  <div className={isControlSectionVisible("why-book-now") ? "" : "hidden"}>
-                  <ExpandableAdminControlCard previewHeight={360} {...getControlCardExpansionProps("destination-why-book-now")}>
-                  <div className="bg-surface-2 border border-border rounded-xl p-5">
-                    <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                        <BadgeCheck size={18} className="text-cyan" />
-                        Why book now?
-                      </h3>
-                      <DisplayToggle
-                        active={displayToggles.showWhyBookNow}
-                        busy={togglingDisplayKey === "showWhyBookNow"}
-                        onClick={() => runToggleDisplay("showWhyBookNow")}
-                        labelOn="Visible"
-                        labelOff="Hidden"
-                      />
-                    </div>
-                    <p className="text-xs text-text-muted mb-4">
-                      One reason per line. These appear on every destination page unless a specific country overrides them.
-                    </p>
-                    {/* Distinct Section Top Header Card */}
-                    <div className="mb-6 rounded-2xl border-2 border-cyan/25 bg-gradient-to-br from-cyan/[0.07] via-cyan/[0.02] to-surface-2/60 p-5 shadow-sm">
-                      <div className="flex items-center justify-between gap-3 border-b border-cyan/20 pb-3 mb-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan/15 text-cyan">
-                            <Type size={15} strokeWidth={2.5} />
-                          </span>
-                          <div>
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-2">
-                              Section Header &amp; Column Titles
-                              <span className="inline-flex items-center rounded-full bg-cyan/15 px-2 py-0.5 text-[10px] font-semibold text-cyan">
-                                Top Titles
-                              </span>
-                            </h4>
-                            <p className="text-[11px] text-text-muted">
-                              Customize main section heading and table column headers (comparison labels)
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <Input
-                          label="Section Heading"
-                          value={settingsForm.destinationSectionHeadings?.whyBookNowHeading ?? ""}
-                          placeholder="Why book now"
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                whyBookNowHeading: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                        <Input
-                          label="Col 1 Title (Our Service)"
-                          value={settingsForm.destinationSectionHeadings?.whyBookNowColWeProvides ?? ""}
-                          placeholder="We Provides"
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                whyBookNowColWeProvides: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                        <Input
-                          label="Col 2 Title (Competitors)"
-                          value={settingsForm.destinationSectionHeadings?.whyBookNowColOthers ?? ""}
-                          placeholder="Others"
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                whyBookNowColOthers: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <div className="h-4 w-1 rounded-full bg-cyan" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-                        Comparison Reasons List ({settingsForm.destinationWhyBookNow?.length || 0})
-                      </span>
-                      <div className="flex-1 h-px bg-border/70" />
-                    </div>
-                    <div className="space-y-3 w-full max-w-none">
-                      {(settingsForm.destinationWhyBookNow || []).map((item, idx) => (
-                        <div key={`why-${idx}`} className="rounded-xl border border-border bg-background p-4 space-y-3">
-                          <div className="flex gap-2 items-start">
-                            <Input
-                              className="flex-1"
-                              value={item?.text ?? ""}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setSettingsForm((p) => {
-                                  const next = [...(p.destinationWhyBookNow || [])];
-                                  next[idx] = { ...next[idx], text: v };
-                                  return { ...p, destinationWhyBookNow: next };
-                                });
-                              }}
-                              placeholder="e.g. Fast document pre-check by visa specialists"
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="shrink-0 text-red-400 hover:text-red-300"
-                              onClick={() =>
-                                setSettingsForm((p) => ({
-                                  ...p,
-                                  destinationWhyBookNow: (p.destinationWhyBookNow || []).filter((_, i) => i !== idx),
-                                }))
-                              }
-                              aria-label="Remove reason"
-                            >
-                              <X size={16} />
-                            </Button>
-                          </div>
-                          <CountryVisibilitySelector
-                            item={item}
-                            activeCountries={activeCountryOptions}
-                            itemLabel="this reason"
-                            onChange={(nextItem) =>
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationWhyBookNow || [])];
-                                next[idx] = nextItem;
-                                return { ...p, destinationWhyBookNow: next };
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<Plus size={15} />}
-                        onClick={() =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationWhyBookNow: [
-                              ...(p.destinationWhyBookNow || []),
-                              withCountryVisibilityMeta({ text: "" }, activeCountryIds),
-                            ],
-                          }))
-                        }
-                      >
-                        Add reason
-                      </Button>
-                      <div className="pt-2">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Save size={14} />}
-                          loading={savingSettingsKey === "destination-content"}
-                          onClick={() =>
-                            saveDestinationContentSection({
-                              sectionKey: "why-book-now",
-                              validationLabel: "Each 'Why book now' item",
-                              payloadBuilder: buildDestinationWhyBookNowPayload,
-                              payloadKey: "destinationWhyBookNow",
-                              successMessage: "'Why book now' saved.",
-                            })
-                          }
-                        >
-                          Save This Section
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                  </ExpandableAdminControlCard>
-                  </div>
-
-                  <div className={isControlSectionVisible("whats-included") ? "" : "hidden"}>
-                  <ExpandableAdminControlCard previewHeight={360} {...getControlCardExpansionProps("destination-whats-included")}>
-                  <div className="bg-surface-2 border border-border rounded-xl p-5">
-                    <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                        <CheckCircle size={18} className="text-cyan" />
-                        What&apos;s included
-                      </h3>
-                      <DisplayToggle
-                        active={displayToggles.showWhatsIncluded}
-                        busy={togglingDisplayKey === "showWhatsIncluded"}
-                        onClick={() => runToggleDisplay("showWhatsIncluded")}
-                        labelOn="Visible"
-                        labelOff="Hidden"
-                      />
-                    </div>
-                    <p className="text-xs text-text-muted mb-4">
-                      One bullet per line. Empty rows are ignored when you save.
-                    </p>
-                    {/* Distinct Section Top Header Card */}
-                    <div className="mb-6 rounded-2xl border-2 border-cyan/25 bg-gradient-to-br from-cyan/[0.07] via-cyan/[0.02] to-surface-2/60 p-5 shadow-sm">
-                      <div className="flex items-center justify-between gap-3 border-b border-cyan/20 pb-3 mb-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan/15 text-cyan">
-                            <Type size={15} strokeWidth={2.5} />
-                          </span>
-                          <div>
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-2">
-                              Section Header &amp; Subtitle
-                              <span className="inline-flex items-center rounded-full bg-cyan/15 px-2 py-0.5 text-[10px] font-semibold text-cyan">
-                                Top Texts
-                              </span>
-                            </h4>
-                            <p className="text-[11px] text-text-muted">
-                              Main heading and intro description shown above the cards on destination pages
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <Input
-                          label="Section Heading"
-                          value={settingsForm.destinationSectionHeadings?.whatsIncludedHeading ?? ""}
-                          placeholder="What's Included"
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                whatsIncludedHeading: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                        <Input
-                          label="Section Subtitle"
-                          value={settingsForm.destinationSectionHeadings?.whatsIncludedSubtitle ?? ""}
-                          placeholder="Everything you need for a smooth and hassle-free visa process."
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                whatsIncludedSubtitle: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <div className="h-4 w-1 rounded-full bg-cyan" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-                        Included Feature Items ({settingsForm.destinationIncludedItems?.length || 0})
-                      </span>
-                      <div className="flex-1 h-px bg-border/70" />
-                    </div>
-                    <div className="space-y-6 w-full max-w-none">
-                      {(settingsForm.destinationIncludedItems || []).map((item, idx) => (
-                        <div key={`inc-${idx}`} className="rounded-xl border border-border bg-background p-4 space-y-4">
-                           <div className="flex justify-between gap-2">
-                            <p className="text-xs font-semibold text-text-muted">Item {idx + 1}</p>
-                            <button
-                              type="button"
-                              className="text-xs text-red-400 hover:text-red-300"
-                              onClick={() =>
-                                setSettingsForm((p) => ({
-                                  ...p,
-                                  destinationIncludedItems: (p.destinationIncludedItems || []).filter((_, i) => i !== idx),
-                                }))
-                              }
-                            >
-                              Remove
-                            </button>
-                          </div>
-                          
-                          <div className="grid grid-cols-2 gap-3">
-                            <Input
-                              label="Title"
-                              value={item.title}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setSettingsForm((p) => {
-                                  const next = [...(p.destinationIncludedItems || [])];
-                                  next[idx] = { ...next[idx], title: v };
-                                  return { ...p, destinationIncludedItems: next };
-                                });
-                              }}
-                              placeholder="e.g. Dedicated visa specialist review"
-                            />
-                             <Select
-                              label="Color"
-                              value={item.color || 'blue'}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setSettingsForm((p) => {
-                                  const next = [...(p.destinationIncludedItems || [])];
-                                  next[idx] = { ...next[idx], color: v };
-                                  return { ...p, destinationIncludedItems: next };
-                                });
-                              }}
-                              options={[
-                                { value: 'blue', label: 'Blue' },
-                                { value: 'green', label: 'Green' },
-                                { value: 'purple', label: 'Purple' },
-                              ]}
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-3">
-                            <Input
-                              label="Icon Class (Remix Icon)"
-                              value={item.icon}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setSettingsForm((p) => {
-                                  const next = [...(p.destinationIncludedItems || [])];
-                                  next[idx] = { ...next[idx], icon: v };
-                                  return { ...p, destinationIncludedItems: next };
-                                });
-                              }}
-                              placeholder="ri-shield-check-line"
-                              list="remix-icon-suggestions"
-                            />
-                            <div className="flex items-end pb-1.5">
-                              <IconPickerPreviewButton
-                                icon={item.icon}
-                                fallbackIcon={ShieldCheck}
-                                className="min-w-0 w-10 h-10 rounded-lg bg-surface-2"
-                                title={`Choose icon for ${item.title || "included item"}`}
-                                onClick={() =>
-                                  openIconPicker({
-                                    type: "destination-included-item",
-                                    index: idx,
-                                  })
-                                }
-                              />
-                            </div>
-                          </div>
-
-                          <Textarea
-                            label="Description"
-                            rows={2}
-                            value={item.description}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationIncludedItems || [])];
-                                next[idx] = { ...next[idx], description: v };
-                                return { ...p, destinationIncludedItems: next };
-                              });
-                            }}
-                            placeholder="Explain what's included..."
-                          />
-                          <CountryVisibilitySelector
-                            item={item}
-                            activeCountries={activeCountryOptions}
-                            itemLabel="this item"
-                            onChange={(nextItem) =>
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationIncludedItems || [])];
-                                next[idx] = nextItem;
-                                return { ...p, destinationIncludedItems: next };
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<Plus size={15} />}
-                        onClick={() =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationIncludedItems: [
-                              ...(p.destinationIncludedItems || []),
-                              withCountryVisibilityMeta({ title: "", description: "", icon: "", color: "blue" }, activeCountryIds),
-                            ],
-                          }))
-                        }
-                      >
-                        Add item
-                      </Button>
-                      <div className="pt-2">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Save size={14} />}
-                          loading={savingSettingsKey === "destination-content"}
-                          onClick={() =>
-                            saveDestinationContentSection({
-                              sectionKey: "whats-included",
-                              validationLabel: "Each included item",
-                              payloadBuilder: buildDestinationIncludedPayload,
-                              payloadKey: "destinationIncludedItems",
-                              successMessage: "'What's included' saved.",
-                            })
-                          }
-                        >
-                          Save This Section
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                  </ExpandableAdminControlCard>
-                  </div>
-
-                  <div className={isControlSectionVisible("faqs") ? "" : "hidden"}>
-                  <ExpandableAdminControlCard previewHeight={360} {...getControlCardExpansionProps("destination-faq")}>
-                  <div className="bg-surface-2 border border-border rounded-xl p-5">
-                    <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                        <HelpCircle size={18} className="text-cyan" />
-                        FAQs
-                      </h3>
-                      <DisplayToggle
-                        active={displayToggles.showFaqs}
-                        busy={togglingDisplayKey === "showFaqs"}
-                        onClick={() => runToggleDisplay("showFaqs")}
-                        labelOn="Visible"
-                        labelOff="Hidden"
-                      />
-                    </div>
-                    <p className="text-xs text-text-muted mb-4">
-                      Question and answer pairs. Incomplete pairs are skipped when you save.
-                    </p>
-                    {/* Distinct Section Top Header Card */}
-                    <div className="mb-6 rounded-2xl border-2 border-cyan/25 bg-gradient-to-br from-cyan/[0.07] via-cyan/[0.02] to-surface-2/60 p-5 shadow-sm">
-                      <div className="flex items-center justify-between gap-3 border-b border-cyan/20 pb-3 mb-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan/15 text-cyan">
-                            <Type size={15} strokeWidth={2.5} />
-                          </span>
-                          <div>
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-2">
-                              Section Header Text
-                              <span className="inline-flex items-center rounded-full bg-cyan/15 px-2 py-0.5 text-[10px] font-semibold text-cyan">
-                                Top Title
-                              </span>
-                            </h4>
-                            <p className="text-[11px] text-text-muted">
-                              Main heading shown above the FAQ accordion list on destination pages
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <Input
-                        label="Section Heading"
-                        value={settingsForm.destinationSectionHeadings?.faqsHeading ?? ""}
-                        placeholder="Frequently Asked Questions"
-                        onChange={(e) =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationSectionHeadings: {
-                              ...(p.destinationSectionHeadings || {}),
-                              faqsHeading: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-                    </div>
-
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <div className="h-4 w-1 rounded-full bg-cyan" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-                        FAQ Question &amp; Answer Pairs ({settingsForm.destinationFaqs?.length || 0})
-                      </span>
-                      <div className="flex-1 h-px bg-border/70" />
-                    </div>
-                    <div className="space-y-6 w-full max-w-none">
-                      {(settingsForm.destinationFaqs || []).map((faq, idx) => (
-                        <div key={`faq-${idx}`} className="rounded-xl border border-border bg-background p-4 space-y-3">
-                          <div className="flex justify-between gap-2">
-                            <p className="text-xs font-semibold text-text-muted">FAQ {idx + 1}</p>
-                            <button
-                              type="button"
-                              className="text-xs text-red-400 hover:text-red-300"
-                              onClick={() =>
-                                setSettingsForm((p) => ({
-                                  ...p,
-                                  destinationFaqs: (p.destinationFaqs || []).filter((_, i) => i !== idx),
-                                }))
-                              }
-                            >
-                              Remove
-                            </button>
-                          </div>
-                          <Input
-                            label="Question"
-                            value={faq.question}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationFaqs || [])];
-                                next[idx] = { ...next[idx], question: v };
-                                return { ...p, destinationFaqs: next };
-                              });
-                            }}
-                          />
-                          <Textarea
-                            label="Answer"
-                            rows={3}
-                            value={faq.answer}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationFaqs || [])];
-                                next[idx] = { ...next[idx], answer: v };
-                                return { ...p, destinationFaqs: next };
-                              });
-                            }}
-                          />
-                          <CountryVisibilitySelector
-                            item={faq}
-                            activeCountries={activeCountryOptions}
-                            itemLabel="this FAQ"
-                            onChange={(nextItem) =>
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationFaqs || [])];
-                                next[idx] = nextItem;
-                                return { ...p, destinationFaqs: next };
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<Plus size={15} />}
-                        onClick={() =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationFaqs: [
-                              ...(p.destinationFaqs || []),
-                              withCountryVisibilityMeta({ question: "", answer: "" }, activeCountryIds),
-                            ],
-                          }))
-                        }
-                      >
-                        Add FAQ
-                      </Button>
-                      <div className="pt-2">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Save size={14} />}
-                          loading={savingSettingsKey === "destination-content"}
-                          onClick={() =>
-                            saveDestinationContentSection({
-                              sectionKey: "faq",
-                              validationLabel: "Each FAQ",
-                              payloadBuilder: buildDestinationFaqsPayload,
-                              payloadKey: "destinationFaqs",
-                              successMessage: "FAQs saved.",
-                            })
-                          }
-                        >
-                          Save This Section
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                  </ExpandableAdminControlCard>
-                  </div>
-
-                  <div className={isControlSectionVisible("info-section") ? "" : "hidden"}>
-                  <ExpandableAdminControlCard previewHeight={420} {...getControlCardExpansionProps("destination-info-section")}>
-                  <div className="bg-surface-2 border border-border rounded-xl p-5">
-                    <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                        <Info size={18} className="text-cyan" />
-                        Visa Information (Header & Card Order)
-                      </h3>
-                    </div>
-                    <p className="text-xs text-text-muted mb-4">
-                      Customize the header text and change the display order of the 3 summary cards (Length of Stay, Validity, Entry) shown on every destination page.
-                    </p>
-
-                    <div className="space-y-4 w-full max-w-none">
-                      <Input
-                        label="Badge Text"
-                        value={settingsForm.destinationVisaInfo?.badgeText ?? ""}
-                        placeholder="100% Online Process"
-                        onChange={(e) =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationVisaInfo: {
-                              ...p.destinationVisaInfo,
-                              badgeText: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-
-                      <Input
-                        label="Title"
-                        value={settingsForm.destinationVisaInfo?.title ?? ""}
-                        placeholder="Visa Information"
-                        onChange={(e) =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationVisaInfo: {
-                              ...p.destinationVisaInfo,
-                              title: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-
-                      <div>
-                        <label className="text-xs font-semibold text-text-secondary block mb-1.5">
-                          Subtitle / Description
-                        </label>
-                        <textarea
-                          rows={2}
-                          className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-cyan focus:outline-none transition resize-none"
-                          placeholder="A 100% online visa application process that is simple, secure and hassle-free."
-                          value={settingsForm.destinationVisaInfo?.subtitle ?? ""}
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationVisaInfo: {
-                                ...p.destinationVisaInfo,
-                                subtitle: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                      </div>
-
-                      <div className="pt-2 border-t border-border">
-                        <p className="text-xs font-semibold text-text-primary mb-1">
-                          3 Summary Cards Order
-                        </p>
-                        <p className="text-xs text-text-muted mb-3">
-                          Rearrange the display sequence of the 3 cards. The numbers (01, 02, 03) will automatically reflect the order here.
-                        </p>
-
-                        <div className="space-y-2.5">
-                          {(() => {
-                            const CARD_META = {
-                              lengthOfStay: { label: "Length of Stay", tag: "Blue Card", example: "e.g. 30 Days" },
-                              validity: { label: "Validity", tag: "Green Card", example: "e.g. 15 Days" },
-                              entry: { label: "Entry", tag: "Purple Card", example: "e.g. Double Entry" },
-                            };
-                            const order = Array.isArray(settingsForm.destinationVisaInfo?.cardOrder) && settingsForm.destinationVisaInfo.cardOrder.length > 0
-                              ? settingsForm.destinationVisaInfo.cardOrder
-                              : ["lengthOfStay", "validity", "entry"];
-
-                            const moveCard = (idx, dir) => {
-                              const nextOrder = [...order];
-                              const targetIdx = idx + dir;
-                              if (targetIdx < 0 || targetIdx >= nextOrder.length) return;
-                              const temp = nextOrder[idx];
-                              nextOrder[idx] = nextOrder[targetIdx];
-                              nextOrder[targetIdx] = temp;
-                              setSettingsForm((p) => ({
-                                ...p,
-                                destinationVisaInfo: {
-                                  ...p.destinationVisaInfo,
-                                  cardOrder: nextOrder,
-                                },
-                              }));
-                            };
-
-                            return order.map((cardId, idx) => {
-                              const meta = CARD_META[cardId] || { label: cardId, tag: "Card", example: "" };
-                              return (
-                                <div
-                                  key={cardId}
-                                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-3.5 transition-colors hover:border-border/80"
-                                >
-                                  <div className="flex items-center gap-3">
-                                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan/10 text-cyan text-xs font-bold ring-1 ring-cyan/20">
-                                      {String(idx + 1).padStart(2, "0")}
-                                    </div>
-                                    <div>
-                                      <p className="text-sm font-semibold text-text-primary">
-                                        {meta.label}
-                                      </p>
-                                      <p className="text-xs text-text-muted">
-                                        {meta.tag} • {meta.example}
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      disabled={idx === 0}
-                                      onClick={() => moveCard(idx, -1)}
-                                      className={`flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-2 text-text-secondary transition ${
-                                        idx === 0 ? "opacity-30 cursor-not-allowed" : "hover:bg-cyan/10 hover:text-cyan hover:border-cyan/30"
-                                      }`}
-                                      title="Move Up"
-                                    >
-                                      <ArrowUp size={15} />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={idx === order.length - 1}
-                                      onClick={() => moveCard(idx, 1)}
-                                      className={`flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface-2 text-text-secondary transition ${
-                                        idx === order.length - 1 ? "opacity-30 cursor-not-allowed" : "hover:bg-cyan/10 hover:text-cyan hover:border-cyan/30"
-                                      }`}
-                                      title="Move Down"
-                                    >
-                                      <ArrowDown size={15} />
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            });
-                          })()}
-                        </div>
-                      </div>
-
-                      <div className="pt-2">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Save size={14} />}
-                          loading={savingSettingsKey === "destination-content"}
-                          onClick={() => {
-                            const order = Array.isArray(settingsForm.destinationVisaInfo?.cardOrder) && settingsForm.destinationVisaInfo.cardOrder.length > 0
-                              ? settingsForm.destinationVisaInfo.cardOrder
-                              : ["lengthOfStay", "validity", "entry"];
-                            const payload = {
-                              badgeText: String(settingsForm.destinationVisaInfo?.badgeText || "").trim() || "100% Online Process",
-                              title: String(settingsForm.destinationVisaInfo?.title || "").trim() || "Visa Information",
-                              subtitle: String(settingsForm.destinationVisaInfo?.subtitle || "").trim() || "A 100% online visa application process that is simple, secure and hassle-free.",
-                              cardOrder: order,
-                            };
-                            saveSettingsPartial(
-                              "destination-content",
-                              { destinationVisaInfo: payload },
-                              "Visa Information saved."
-                            );
-                          }}
-                        >
-                          Save Visa Information
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                  </ExpandableAdminControlCard>
-                  </div>
-
-                  <div className={isControlSectionVisible("how-it-works") ? "" : "hidden"}>
-                  <ExpandableAdminControlCard previewHeight={360} {...getControlCardExpansionProps("destination-how-it-works")}>
-                  <div className="bg-surface-2 border border-border rounded-xl p-5">
-                    <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                        <ListChecks size={18} className="text-cyan" />
-                        How it works
-                      </h3>
-                      <DisplayToggle
-                        active={displayToggles.showHowItWorks}
-                        busy={togglingDisplayKey === "showHowItWorks"}
-                        onClick={() => runToggleDisplay("showHowItWorks")}
-                        labelOn="Visible"
-                        labelOff="Hidden"
-                      />
-                    </div>
-                    <p className="text-xs text-text-muted mb-4">
-                      Numbered steps shown above &quot;Document Requirements&quot; on every destination page. Step number is
-                      auto-generated from order. Incomplete pairs are skipped when you save.
-                    </p>
-                    {/* Distinct Section Top Header Card */}
-                    <div className="mb-6 rounded-2xl border-2 border-cyan/25 bg-gradient-to-br from-cyan/[0.07] via-cyan/[0.02] to-surface-2/60 p-5 shadow-sm">
-                      <div className="flex items-center justify-between gap-3 border-b border-cyan/20 pb-3 mb-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan/15 text-cyan">
-                            <Type size={15} strokeWidth={2.5} />
-                          </span>
-                          <div>
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-2">
-                              Section Header Text
-                              <span className="inline-flex items-center rounded-full bg-cyan/15 px-2 py-0.5 text-[10px] font-semibold text-cyan">
-                                Top Title
-                              </span>
-                            </h4>
-                            <p className="text-[11px] text-text-muted">
-                              Controls the main heading shown at the top of this section on destination pages
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <Input
-                        label="Section Heading"
-                        value={settingsForm.destinationSectionHeadings?.howItWorksHeading ?? ""}
-                        placeholder="How it works"
-                        onChange={(e) =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationSectionHeadings: {
-                              ...(p.destinationSectionHeadings || {}),
-                              howItWorksHeading: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-                    </div>
-
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <div className="h-4 w-1 rounded-full bg-cyan" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-                        Step Items ({settingsForm.destinationHowItWorks?.length || 0})
-                      </span>
-                      <div className="flex-1 h-px bg-border/70" />
-                    </div>
-                    <div className="space-y-4 w-full max-w-none">
-                      {(settingsForm.destinationHowItWorks || []).map((step, idx) => (
-                        <div key={`how-${idx}`} className="rounded-xl border border-border bg-background p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-semibold text-text-muted">Step {idx + 1}</p>
-                            <button
-                              type="button"
-                              className="text-xs text-red-400 hover:text-red-300"
-                              onClick={() =>
-                                setSettingsForm((p) => ({
-                                  ...p,
-                                  destinationHowItWorks: (p.destinationHowItWorks || []).filter((_, i) => i !== idx),
-                                }))
-                              }
-                            >
-                              Remove
-                            </button>
-                          </div>
-                          <Input
-                            label="Title"
-                            value={step.title}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationHowItWorks || [])];
-                                next[idx] = { ...next[idx], title: v };
-                                return { ...p, destinationHowItWorks: next };
-                              });
-                            }}
-                            placeholder="e.g. Apply with VisaAndVoyage"
-                          />
-                          <Textarea
-                            label="Description"
-                            rows={2}
-                            value={step.description}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationHowItWorks || [])];
-                                next[idx] = { ...next[idx], description: v };
-                                return { ...p, destinationHowItWorks: next };
-                              });
-                            }}
-                            placeholder="Short instruction shown under the title"
-                          />
-                          <CountryVisibilitySelector
-                            item={step}
-                            activeCountries={activeCountryOptions}
-                            itemLabel="this step"
-                            onChange={(nextItem) =>
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationHowItWorks || [])];
-                                next[idx] = nextItem;
-                                return { ...p, destinationHowItWorks: next };
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<Plus size={15} />}
-                        onClick={() =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationHowItWorks: [
-                              ...(p.destinationHowItWorks || []),
-                              withCountryVisibilityMeta({ title: "", description: "" }, activeCountryIds),
-                            ],
-                          }))
-                        }
-                      >
-                        Add step
-                      </Button>
-                      <div className="pt-2">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Save size={14} />}
-                          loading={savingSettingsKey === "destination-content"}
-                          onClick={() =>
-                            saveDestinationContentSection({
-                              sectionKey: "how-it-works",
-                              validationLabel: "Each 'How it works' step",
-                              payloadBuilder: buildDestinationHowItWorksPayload,
-                              payloadKey: "destinationHowItWorks",
-                              successMessage: "'How it works' saved.",
-                            })
-                          }
-                        >
-                          Save This Section
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                  </ExpandableAdminControlCard>
-                  </div>
-
-                  <div className={isControlSectionVisible("visa-requirements") ? "" : "hidden"}>
-                  <ExpandableAdminControlCard previewHeight={360} {...getControlCardExpansionProps("destination-visa-requirements")}>
-                  <div className="bg-surface-2 border border-border rounded-xl p-5">
-                    <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                        <ScrollText size={18} className="text-cyan" />
-                        Visa Requirements
-                      </h3>
-                      <DisplayToggle
-                        active={displayToggles.showVisaRequirements}
-                        busy={togglingDisplayKey === "showVisaRequirements"}
-                        onClick={() => runToggleDisplay("showVisaRequirements")}
-                        labelOn="Visible"
-                        labelOff="Hidden"
-                      />
-                    </div>
-                    <p className="text-xs text-text-muted mb-4">
-                      One requirement per line. These show on every destination page (below &quot;How it works&quot;). Per-country
-                      extras you add inside Country Manager are appended below - duplicates are skipped.
-                    </p>
-                    {/* Distinct Section Top Header Card */}
-                    <div className="mb-6 rounded-2xl border-2 border-cyan/25 bg-gradient-to-br from-cyan/[0.07] via-cyan/[0.02] to-surface-2/60 p-5 shadow-sm">
-                      <div className="flex items-center justify-between gap-3 border-b border-cyan/20 pb-3 mb-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan/15 text-cyan">
-                            <Type size={15} strokeWidth={2.5} />
-                          </span>
-                          <div>
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-2">
-                              Section Header, Subtitle &amp; Note
-                              <span className="inline-flex items-center rounded-full bg-cyan/15 px-2 py-0.5 text-[10px] font-semibold text-cyan">
-                                Top Texts
-                              </span>
-                            </h4>
-                            <p className="text-[11px] text-text-muted">
-                              Main heading, intro subtitle, and the 'Please Note' alert banner shown on destination pages
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="space-y-3">
-                        <Input
-                          label="Section Heading"
-                          value={settingsForm.destinationSectionHeadings?.visaRequirementsHeading ?? ""}
-                          placeholder="Visa Requirements"
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                visaRequirementsHeading: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                        <Input
-                          label="Section Subtitle"
-                          value={settingsForm.destinationSectionHeadings?.visaRequirementsSubtitle ?? ""}
-                          placeholder="Please ensure you have the following documents ready for a smooth visa application process."
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                visaRequirementsSubtitle: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                        <Input
-                          label="'Please Note' Alert Text"
-                          value={settingsForm.destinationSectionHeadings?.visaRequirementsNote ?? ""}
-                          placeholder="Visa rules and conditions may change. Please check the latest requirements before applying."
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                visaRequirementsNote: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mb-4 flex items-center gap-2.5">
-                      <div className="h-4 w-1 rounded-full bg-cyan" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-                        Requirements Items List ({settingsForm.destinationVisaRequirements?.length || 0})
-                      </span>
-                      <div className="flex-1 h-px bg-border/70" />
-                    </div>
-                    <div className="space-y-3 w-full max-w-none">
-                      {(settingsForm.destinationVisaRequirements || []).map((item, idx) => (
-                        <div key={`visa-${idx}`} className="rounded-xl border border-border bg-background p-4 space-y-3">
-                          <div className="flex gap-2 items-start">
-                            <Textarea
-                              rows={2}
-                              value={item?.text ?? ""}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setSettingsForm((p) => {
-                                  const next = [...(p.destinationVisaRequirements || [])];
-                                  next[idx] = { ...next[idx], text: v };
-                                  return { ...p, destinationVisaRequirements: next };
-                                });
-                              }}
-                              placeholder="e.g. Original passport valid for at least 6 months"
-                            />
-                            <button
-                              type="button"
-                              className="mt-1.5 p-2 rounded-lg text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors"
-                              onClick={() =>
-                                setSettingsForm((p) => ({
-                                  ...p,
-                                  destinationVisaRequirements: (p.destinationVisaRequirements || []).filter((_, i) => i !== idx),
-                                }))
-                              }
-                              aria-label={`Remove requirement ${idx + 1}`}
-                              title="Remove"
-                            >
-                              <X size={15} />
-                            </button>
-                          </div>
-                          <CountryVisibilitySelector
-                            item={item}
-                            activeCountries={activeCountryOptions}
-                            itemLabel="this requirement"
-                            onChange={(nextItem) =>
-                              setSettingsForm((p) => {
-                                const next = [...(p.destinationVisaRequirements || [])];
-                                next[idx] = nextItem;
-                                return { ...p, destinationVisaRequirements: next };
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<Plus size={15} />}
-                        onClick={() =>
-                          setSettingsForm((p) => ({
-                            ...p,
-                            destinationVisaRequirements: [
-                              ...(p.destinationVisaRequirements || []),
-                              withCountryVisibilityMeta({ text: "" }, activeCountryIds),
-                            ],
-                          }))
-                        }
-                      >
-                        Add requirement
-                      </Button>
-                      <div className="pt-2">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Save size={14} />}
-                          loading={savingSettingsKey === "destination-content"}
-                          onClick={() =>
-                            saveDestinationContentSection({
-                              sectionKey: "visa-requirements",
-                              validationLabel: "Each visa requirement",
-                              payloadBuilder: buildDestinationVisaRequirementsPayload,
-                              payloadKey: "destinationVisaRequirements",
-                              successMessage: "Visa requirements saved.",
-                            })
-                          }
-                        >
-                          Save This Section
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                  </ExpandableAdminControlCard>
-                  </div>
-
-                  <div className={isControlSectionVisible("documents") ? "" : "hidden"}>
-                  <ExpandableAdminControlCard previewHeight={360} {...getControlCardExpansionProps("destination-documents")}>
-                  <div className="bg-surface-2 border border-border rounded-xl p-5">
-                    <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
-                      <h3 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-                        <FileText size={18} className="text-cyan" />
-                        Documents Required (Header &amp; Badge)
-                      </h3>
-                      <DisplayToggle
-                        active={displayToggles.showDestinationDocuments}
-                        busy={togglingDisplayKey === "showDestinationDocuments"}
-                        onClick={() => runToggleDisplay("showDestinationDocuments")}
-                        labelOn="Visible"
-                        labelOff="Hidden"
-                      />
-                    </div>
-                    <p className="text-xs text-text-muted mb-4">
-                      Customize the badge, heading, and subtitle shown on every destination page for the Documents Required section.
-                    </p>
-                    {/* Distinct Section Top Header Card */}
-                    <div className="mb-6 rounded-2xl border-2 border-cyan/25 bg-gradient-to-br from-cyan/[0.07] via-cyan/[0.02] to-surface-2/60 p-5 shadow-sm">
-                      <div className="flex items-center justify-between gap-3 border-b border-cyan/20 pb-3 mb-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan/15 text-cyan">
-                            <Type size={15} strokeWidth={2.5} />
-                          </span>
-                          <div>
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-text-primary flex items-center gap-2">
-                              Section Badge, Header &amp; Subtitle
-                              <span className="inline-flex items-center rounded-full bg-cyan/15 px-2 py-0.5 text-[10px] font-semibold text-cyan">
-                                Header Config
-                              </span>
-                            </h4>
-                            <p className="text-[11px] text-text-muted">
-                              Customize the top badge pill, title, and subtitle displayed above the documents grid
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="space-y-4">
-                        <Input
-                          label="Badge Text (Pill above heading)"
-                          value={settingsForm.destinationSectionHeadings?.documentsBadge ?? ""}
-                          placeholder="Verified & Secure"
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                documentsBadge: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                        <Input
-                          label="Heading Text"
-                          value={settingsForm.destinationSectionHeadings?.documentsHeading ?? ""}
-                          placeholder="Documents Required"
-                          helperText="Appears as '{Heading} for [Country Name] Visa' on client page"
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                documentsHeading: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                        <Input
-                          label="Subtitle Text"
-                          value={settingsForm.destinationSectionHeadings?.documentsSubtitle ?? ""}
-                          placeholder="To proceed with the application immediately"
-                          onChange={(e) =>
-                            setSettingsForm((p) => ({
-                              ...p,
-                              destinationSectionHeadings: {
-                                ...(p.destinationSectionHeadings || {}),
-                                documentsSubtitle: e.target.value,
-                              },
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-4 w-full max-w-none">
-                      <div className="pt-2">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Save size={14} />}
-                          loading={savingSettingsKey === "destination-content"}
-                          onClick={() =>
-                            saveDestinationContentSection({
-                              sectionKey: "documents",
-                              successMessage: "Documents Required headers saved.",
-                            })
-                          }
-                        >
-                          Save This Section
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                  </ExpandableAdminControlCard>
-                  </div>
-                  </div>
-              </Card>
-              </div>
+              <VisaInformationPageSections
+                isControlSectionVisible={isControlSectionVisible}
+                settingsForm={settingsForm}
+                setSettingsForm={setSettingsForm}
+                displayToggles={displayToggles}
+                togglingDisplayKey={togglingDisplayKey}
+                runToggleDisplay={runToggleDisplay}
+                savingSettingsKey={savingSettingsKey}
+                saveDestinationContentSection={saveDestinationContentSection}
+                saveSettingsPartial={saveSettingsPartial}
+                buildDestinationWhyBookNowPayload={buildDestinationWhyBookNowPayload}
+                buildDestinationIncludedPayload={buildDestinationIncludedPayload}
+                buildDestinationFaqsPayload={buildDestinationFaqsPayload}
+                buildDestinationHowItWorksPayload={buildDestinationHowItWorksPayload}
+                withCountryVisibilityMeta={withCountryVisibilityMeta}
+                activeCountryOptions={activeCountryOptions}
+                activeCountryIds={activeCountryIds}
+                openIconPicker={openIconPicker}
+                onEditCountryDocuments={() => handleLayoutSelectSection("visa-details-table")}
+                DisplayToggle={DisplayToggle}
+                IconPickerPreviewButton={IconPickerPreviewButton}
+              />
 
               <div className={isControlSectionVisible("visa-details-table") ? "" : "hidden"}>
                 <VisaDetailsTable />
@@ -17188,113 +14455,6 @@ const Dashboard = () => {
             );
           })()}
           </div>{/* /RIGHT column */}
-        </div>
-      </Modal>
-      <Modal
-        isOpen={footerSocialIconModalOpen}
-        onClose={savingFooterSocialIcon ? undefined : closeFooterSocialIconModal}
-        title={footerSocialIconEditingId ? "Edit Footer Social Icon" : "Add Footer Social Icon"}
-        size="lg"
-      >
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Input
-              label="Icon Name / Label"
-              value={footerSocialIconForm.label}
-              onChange={(e) => {
-                setFooterSocialIconForm((prev) => ({ ...prev, label: e.target.value }));
-                if (footerSocialIconErrors.label) {
-                  setFooterSocialIconErrors((prev) => ({ ...prev, label: "" }));
-                }
-              }}
-              placeholder="Instagram"
-              error={footerSocialIconErrors.label}
-            />
-            <Select
-              label="Icon Type"
-              value={footerSocialIconForm.type}
-              onChange={(e) => {
-                const nextType = normalizeFooterSocialIconType(e.target.value) || "instagram";
-                setFooterSocialIconForm((prev) => ({ ...prev, type: nextType }));
-                setFooterSocialIconErrors((prev) => ({ ...prev, type: "", url: "" }));
-              }}
-              options={FOOTER_SOCIAL_ICON_TYPE_OPTIONS}
-              error={footerSocialIconErrors.type}
-            />
-          </div>
-
-          <Input
-            label="Icon URL / Link"
-            value={footerSocialIconForm.url}
-            onChange={(e) => {
-              setFooterSocialIconForm((prev) => ({ ...prev, url: e.target.value }));
-              if (footerSocialIconErrors.url) {
-                setFooterSocialIconErrors((prev) => ({ ...prev, url: "" }));
-              }
-            }}
-            placeholder={getFooterSocialIconTypeHelper(footerSocialIconForm.type)}
-            helper={getFooterSocialIconTypeHelper(footerSocialIconForm.type)}
-            error={footerSocialIconErrors.url}
-          />
-
-          <div className="rounded-2xl border border-border bg-surface-2/30 px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium text-text-primary">Status</p>
-              <p className="text-xs text-text-muted mt-1">Inactive icons stay saved in MongoDB but stay hidden from the public footer.</p>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                setFooterSocialIconForm((prev) => ({ ...prev, isActive: prev.isActive === false }))
-              }
-              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                footerSocialIconForm.isActive !== false
-                  ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
-                  : "border-border bg-background text-text-muted"
-              }`}
-            >
-              {footerSocialIconForm.isActive !== false ? <CheckCircle size={14} /> : <X size={14} />}
-              {footerSocialIconForm.isActive !== false ? "Active" : "Inactive"}
-            </button>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-surface-2/20 px-4 py-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted mb-3">Preview</p>
-            <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-100 bg-sky-50 text-cyan">
-                {(() => {
-                  const PreviewIcon = FOOTER_SOCIAL_ICON_COMPONENTS[normalizeFooterSocialIconType(footerSocialIconForm.type)] || LinkIcon;
-                  return <PreviewIcon size={18} />;
-                })()}
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-text-primary">
-                  {footerSocialIconForm.label.trim() || "Footer social icon"}
-                </p>
-                <p className="text-xs text-text-muted">
-                  {FOOTER_SOCIAL_ICON_TYPE_LABELS[normalizeFooterSocialIconType(footerSocialIconForm.type)] || "Custom Link"}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end pt-2">
-            <Button
-              variant="secondary"
-              onClick={closeFooterSocialIconModal}
-              disabled={savingFooterSocialIcon}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              leftIcon={<Save size={15} />}
-              loading={savingFooterSocialIcon}
-              onClick={submitFooterSocialIcon}
-            >
-              {footerSocialIconEditingId ? "Save Changes" : "Create Icon"}
-            </Button>
-          </div>
         </div>
       </Modal>
       <datalist id="remix-icon-suggestions">

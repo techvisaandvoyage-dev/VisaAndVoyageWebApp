@@ -243,6 +243,10 @@ const settingsSchema = new mongoose.Schema({
     type: String,
     default: 'https://krishnaagarwalassociates.co.in/'
   },
+  footerCopyrightText: {
+    type: String,
+    default: '© 2026 Visa & Voyage. All Rights Reserved.'
+  },
   footerSections: {
     type: [
       {
