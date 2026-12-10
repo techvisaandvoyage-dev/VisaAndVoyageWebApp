@@ -6,12 +6,6 @@ function getCardVisaTypeLabel(visaTypeValue) {
   return value || "Tourist Visa";
 }
 
-function getProcessingDaysLabel(value) {
-  const v = String(value ?? "").trim();
-  if (!v) return "-";
-  return /^\d+(\s*-\s*\d+)?$/.test(v) ? `${v} days` : v;
-}
-
 function getGovernmentFeeValue(country) {
   const candidates = [
     country?.governmentFee,
@@ -41,91 +35,13 @@ function getCountryTotalFeeValue(country) {
   return governmentFee + serviceFee + gstAmount;
 }
 
-const DOCUMENT_LABELS = {
-  passport: "Passport",
-  oldPassport: "Old Passport",
-  photo: "Passport Photo",
-  idCard: "Aadhaar / ID Card",
-  panCard: "PAN Card",
-  drivingLicense: "Driving License",
-  birthCertificate: "Birth Certificate",
-  dobCertificate: "DOB Certificate",
-  marriageCertificate: "Marriage Certificate",
-  educationCertificate: "Academic Records",
-  employmentLetter: "Employment Letter",
-  offerLetter: "Offer Letter",
-  salarySlip: "Salary Slip",
-  form16: "Form 16",
-  taxReturn: "ITR / Tax Return",
-  bankStatement: "Bank Statement",
-  bankCertificate: "Bank Certificate",
-  propertyDocuments: "Property Documents",
-  travelInsurance: "Travel Insurance",
-  healthInsurance: "Health Insurance",
-  flightTicket: "Flight Ticket",
-  hotelBooking: "Hotel Booking",
-  itinerary: "Travel Itinerary",
-  coverLetter: "Cover Letter",
-  invitationLetter: "Invitation Letter",
-  sponsorLetter: "Sponsor Letter",
-  policeClearance: "Police Clearance",
-  noObjectionCertificate: "NOC",
-  yellowFever: "Yellow Fever",
-  covidVaccination: "COVID Proof",
-  visaApplicationForm: "Visa Form",
-  businessLicense: "Business License",
-  companyRegistration: "Company Registration",
-};
-
-function getCountryDocuments(country) {
-  const docs =
-    country?.documentRequirements ||
-    country?.documentsRequired ||
-    country?.requiredDocuments ||
-    country?.documentChecklist ||
-    country?.visaRequirements ||
-    [];
-
-  if (Array.isArray(docs)) {
-    return docs.map((d) => (typeof d === "string" ? d : d.label || d.key || "")).filter(Boolean);
-  }
-
-  if (typeof docs === "string") {
-    return docs
-      .split("\n")
-      .map((item) => item.trim())
-      .filter(Boolean);
-  }
-
-  return [];
-}
-
-function getDocumentLabel(key, documentCatalog) {
-  if (!key) return "";
-  if (key.length > 20 || key.includes(" ")) return key;
-
-  const fromCatalog = documentCatalog?.find?.((d) => d.key === key)?.label;
-  if (fromCatalog) return fromCatalog;
-  if (DOCUMENT_LABELS[key]) return DOCUMENT_LABELS[key];
-
-  return key
-    .replace(/^custom_/, "")
-    .replace(/([A-Z])/g, " $1")
-    .replace(/_/g, " ")
-    .trim();
-}
-
 const MobileStaticCountryCard = memo(function MobileStaticCountryCard({
   country,
-  display,
-  documentCatalog = [],
-  showVisaRequirements = true,
   showTotalFee = true,
   onClick,
   cardRef,
   id,
 }) {
-  const allDocs = useMemo(() => getCountryDocuments(country).slice(0, 2), [country]);
   const visaType = useMemo(() => getCardVisaTypeLabel(country.visaType), [country.visaType]);
   const validity = country.validity || "-";
   const fee = useMemo(() => {
@@ -146,7 +62,7 @@ const MobileStaticCountryCard = memo(function MobileStaticCountryCard({
     <article
       ref={cardRef}
       id={id}
-      className="cc"
+      className="cc cc-mobile-normal"
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(e) => {
@@ -159,7 +75,6 @@ const MobileStaticCountryCard = memo(function MobileStaticCountryCard({
       role="button"
       aria-label={`Visa for ${country.name}`}
     >
-      <i className="cb" />
       <span className="cf">
         <CountryFlagBadge country={country} sizeClass="h-10 w-10" />
       </span>
@@ -179,49 +94,6 @@ const MobileStaticCountryCard = memo(function MobileStaticCountryCard({
             <b>{fee}</b>
           </div>
         </div>
-
-        {showVisaRequirements && (
-          <div className="cx">
-            <small className="dh">Documents required</small>
-            {allDocs.map((key, idx) => (
-              <span key={idx} className="dk">
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m5 12 5 5 9-10" />
-                </svg>
-                {getDocumentLabel(key, documentCatalog)}
-              </span>
-            ))}
-            <div className="cy">
-              <span>Instant application</span>
-              <b>
-                Apply now
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M5 12h14M13 6l6 6-6 6" />
-                </svg>
-              </b>
-            </div>
-          </div>
-        )}
       </div>
     </article>
   );

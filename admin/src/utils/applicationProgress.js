@@ -166,3 +166,43 @@ export const resolveApplicationStatus = (application, progress) => {
 
   return "pending";
 };
+
+export const getFurtherInfoEntries = (application) => {
+  if (!application || typeof application !== "object") return [];
+
+  const rawHistory = Array.isArray(application.applicantNotesHistory)
+    ? application.applicantNotesHistory
+        .map((entry) => ({
+          text: String(entry?.text || "").trim(),
+          createdAt: entry?.createdAt || null,
+        }))
+        .filter((entry) => entry.text)
+    : [];
+
+  const chronological =
+    rawHistory.length > 0
+      ? rawHistory
+      : String(application.applicantNotes || "")
+          .trim()
+          .split(/\n{2,}/)
+          .map((chunk) => chunk.trim())
+          .filter(Boolean)
+          .map((chunk, idx, arr) => ({
+            text: chunk,
+            createdAt:
+              idx === arr.length - 1
+                ? application.updatedAt || application.createdAt || null
+                : application.createdAt || null,
+          }));
+
+  if (chronological.length === 0) return [];
+
+  const total = chronological.length;
+  return chronological
+    .map((entry, idx) => ({
+      ...entry,
+      version: idx + 1,
+      isLatest: idx === total - 1,
+    }))
+    .reverse();
+};

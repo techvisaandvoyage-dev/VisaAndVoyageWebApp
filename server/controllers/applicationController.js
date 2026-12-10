@@ -534,7 +534,29 @@ const updateUserApplication = async (req, res) => {
       if (!canSaveApplicantNotes) {
         return res.status(403).json({ success: false, message: 'Further information cannot be updated for this application.' });
       }
-      updates.applicantNotes = appendApplicantNotes(application.applicantNotes, req.body.applicantNotes);
+      const incomingNote = String(req.body.applicantNotes || '').trim();
+      updates.applicantNotes = appendApplicantNotes(application.applicantNotes, incomingNote);
+      if (incomingNote) {
+        const existingHistory = Array.isArray(application.applicantNotesHistory) && application.applicantNotesHistory.length > 0
+          ? application.applicantNotesHistory.map((entry) => ({
+              text: String(entry?.text || '').trim(),
+              createdAt: entry?.createdAt || new Date(),
+            })).filter((entry) => entry.text)
+          : String(application.applicantNotes || '')
+              .trim()
+              .split(/\n{2,}/)
+              .map((chunk) => chunk.trim())
+              .filter(Boolean)
+              .map((chunk) => ({
+                text: chunk,
+                createdAt: application.updatedAt || application.createdAt || new Date(),
+              }));
+        existingHistory.push({
+          text: incomingNote.slice(0, 8000),
+          createdAt: new Date(),
+        });
+        updates.applicantNotesHistory = existingHistory;
+      }
     }
 
     const {
@@ -1544,19 +1566,40 @@ const updateApplicationStatus = async (req, res) => {
       ? { _id: req.params.id }
       : { applicationId: String(req.params.id).trim() };
 
-    const application = await Application.findOneAndUpdate(
-      query,
-      { status },
-      { returnDocument: 'after' }
-    );
+    const application = await Application.findOne(query);
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
-    res.json({ success: true, application });
-    } catch (error) {
-      console.error(error);
-      res.status(500).json({ success: false, message: 'Server error updating status' });
+
+    application.status = status;
+    if (['review', 'submitted', 'approved', 'rejected'].includes(status)) {
+      const totalTrav = Math.max(
+        1,
+        Number(application.travellerCount || 1),
+        Array.isArray(application.travellerDocuments) ? application.travellerDocuments.length : 0
+      );
+      for (let i = 1; i <= totalTrav; i += 1) {
+        let td = application.travellerDocuments.find((t) => Number(t.travelerNo) === i);
+        if (!td) {
+          application.travellerDocuments.push({
+            travelerNo: i,
+            travelerName: application.travelerNames?.[i - 1] || `Traveler ${i}`,
+            status,
+            documents: {},
+          });
+        } else if (!td.status || td.status === 'pending' || status === 'submitted' || status === 'approved' || status === 'rejected') {
+          td.status = status;
+        }
+      }
     }
+
+    await application.save();
+    await application.populate('user', 'name email phone age gender accountId');
+    res.json({ success: true, application: await serializeApplicationWithPricing(application) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: 'Server error updating status' });
+  }
 };
 
 const updateTravelerStatus = async (req, res) => {
@@ -1574,16 +1617,16 @@ const updateTravelerStatus = async (req, res) => {
     }
 
     const tNum = parseInt(travelerNo, 10);
-    let travelerDoc = application.travellerDocuments.find(t => t.travelerNo === tNum);
+    let travelerDoc = application.travellerDocuments.find(t => Number(t.travelerNo) === tNum);
 
     if (!travelerDoc) {
       application.travellerDocuments.push({
         travelerNo: tNum,
-        travelerName: `Traveler ${tNum}`,
+        travelerName: application.travelerNames?.[tNum - 1] || `Traveler ${tNum}`,
         status: 'pending',
         documents: {}
       });
-      travelerDoc = application.travellerDocuments.find(t => t.travelerNo === tNum);
+      travelerDoc = application.travellerDocuments.find(t => Number(t.travelerNo) === tNum);
     }
 
     const previousStatus = travelerDoc.status;
@@ -1607,8 +1650,9 @@ const updateTravelerStatus = async (req, res) => {
     }
 
     await application.save();
+    await application.populate('user', 'name email phone age gender accountId');
 
-    res.json({ success: true, application });
+    res.json({ success: true, application: await serializeApplicationWithPricing(application) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Server error updating traveler status' });

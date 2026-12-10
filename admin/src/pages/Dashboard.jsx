@@ -210,7 +210,7 @@ const CustomTooltip = ({ active, payload, label }) => {
       <p className="text-xs font-semibold text-text-primary mb-2">{label}</p>
       {payload.map((p) => (
         <p key={p.dataKey} className="text-xs" style={{ color: p.color }}>
-          {p.name}: {p.dataKey === "revenue" ? `Ã¢â€šÂ¹${p.value}` : p.value}
+          {p.name}: {p.dataKey === "revenue" ? `₹${p.value}` : p.value}
         </p>
       ))}
     </div>
@@ -220,7 +220,7 @@ const CustomTooltip = ({ active, payload, label }) => {
 const formatPriceINR = (value) => {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "Not set yet";
-  return `Ã¢â€šÂ¹${amount.toLocaleString("en-IN")}`;
+  return `₹${amount.toLocaleString("en-IN")}`;
 };
 
 const formatVisitCount = (value) => {
@@ -1878,10 +1878,29 @@ const Dashboard = () => {
     try {
       const { data } = await api.put(`/admin/applications/${appId}/travelers/${travelerNo}/status`, { status: newStatus });
       if (data.success) {
+        if (data.application) {
+          const updatedApp = data.application;
+          const storeState = useDataStore.getState();
+          const nextBookings = (storeState.bookings || []).map((b) => {
+            const matchId =
+              (b._id && updatedApp._id && String(b._id) === String(updatedApp._id)) ||
+              (b.applicationId && updatedApp.applicationId && String(b.applicationId) === String(updatedApp.applicationId));
+            if (!matchId) return b;
+            return {
+              ...b,
+              ...updatedApp,
+              user:
+                updatedApp.user && typeof updatedApp.user === "object"
+                  ? updatedApp.user
+                  : b.user,
+            };
+          });
+          storeState.setBookings(nextBookings);
+        }
         if (typeof fetchAllApplications === 'function') {
-           fetchAllApplications();
+          await fetchAllApplications();
         } else {
-           useDataStore.getState().fetchAllApplications();
+          await useDataStore.getState().fetchAllApplications();
         }
         showToast("Traveler status updated", "success");
       }
@@ -1931,7 +1950,7 @@ const Dashboard = () => {
   useEffect(() => {
     const fetchOverview = async () => {
       try {
-        const { data } = await api.get('/analytics/admin/overview?period=30 Days');
+        const { data } = await api.get('/analytics/admin/overview?period=All%20Time');
         if (data?.success) {
           setVisitorOverview({
             visitors: data.data.totalVisitors || 0,
@@ -1948,7 +1967,7 @@ const Dashboard = () => {
   const refreshDashboardOverview = async () => {
     try {
       const [overviewRes, txRes] = await Promise.all([
-        api.get('/analytics/admin/overview?period=30 Days').catch(() => null),
+        api.get('/analytics/admin/overview?period=All%20Time').catch(() => null),
         api.get('/admin/transactions').catch(() => null),
         fetchAllApplications().catch(() => null),
       ]);
@@ -1985,6 +2004,7 @@ const Dashboard = () => {
   const [travelerFormPreviewTab, setTravelerFormPreviewTab] = useState("both");
   const [calendarPreviewMode, setCalendarPreviewMode] = useState("default");
   const [statusFilter, setStatusFilter]      = useState("all");
+  const [applicationStageFilter, setApplicationStageFilter] = useState("all");
   const [activeChart, setActiveChart]        = useState("revenue"); // "revenue"|"bookings"
   const [transactions, setTransactions]      = useState([]);
   const [settingsForm, setSettingsForm]      = useState({
@@ -3303,6 +3323,47 @@ const Dashboard = () => {
     visaRequirements: [],
   });
 
+  const isBookingPaymentCompleted = (app) =>
+    app?.paymentStatus === "paid" ||
+    app?.paymentStatus === "success" ||
+    app?.paymentStatus === "completed" ||
+    app?.isPaid === true ||
+    app?.payment?.status === "paid" ||
+    app?.payment?.status === "success";
+
+  const bookingHasUploadedDocs = (app) => {
+    const docsList = Array.isArray(app?.travellerDocuments) ? app.travellerDocuments : [];
+    const hasDocsMapValues = (docsObj) => {
+      if (!docsObj || typeof docsObj !== "object") return false;
+      const vals = typeof docsObj.values === "function"
+        ? Array.from(docsObj.values())
+        : Object.values(docsObj);
+      return vals.some(Boolean);
+    };
+    return (
+      app?.documentsUploaded === true ||
+      app?.requiredDocumentsUploaded === true ||
+      app?.uploadedDocuments?.length > 0 ||
+      app?.documents?.length > 0 ||
+      Boolean(String(app?.gdriveLink || "").trim()) ||
+      Boolean(app?.passportFile) ||
+      Boolean(app?.passportUrl) ||
+      app?.travelers?.some((traveler) =>
+        Boolean(traveler?.passportFile) ||
+        Boolean(traveler?.passportUrl) ||
+        traveler?.documents?.length > 0 ||
+        traveler?.uploadedDocuments?.length > 0
+      ) ||
+      docsList.some((traveler) =>
+        Boolean(traveler?.passportFile) ||
+        Boolean(traveler?.passportUrl) ||
+        Boolean(String(traveler?.gdriveLink || "").trim()) ||
+        hasDocsMapValues(traveler?.documents) ||
+        traveler?.uploadedDocuments?.length > 0
+      )
+    );
+  };
+
   // -- Filter applications -----------------------------------
   const filteredBookings = bookings.filter((b) => {
     const q = searchQuery.toLowerCase();
@@ -3321,10 +3382,35 @@ const Dashboard = () => {
       txnStr.includes(q);
     const progress = getApplicationProgress(b, settingsForm);
     const resolvedStatus = resolveApplicationStatus(b, progress);
+    const travelerStatuses = (Array.isArray(b.travellerDocuments) ? b.travellerDocuments : [])
+      .map((t) => {
+        const st = String(t?.status || "").trim().toLowerCase().replace(/\s+/g, "_");
+        return st === "under_review" ? "review" : st;
+      })
+      .filter(Boolean);
     const matchStatus =
       statusFilter === "all" ||
       resolvedStatus === statusFilter ||
+      travelerStatuses.includes(statusFilter) ||
       (statusFilter === "pending_payment" && (resolvedStatus === "pending" || resolvedStatus === "drive_link_pending"));
+
+    const isPaid = isBookingPaymentCompleted(b);
+    const hasDocs = bookingHasUploadedDocs(b);
+    const matchStage =
+      applicationStageFilter === "all" ||
+      (applicationStageFilter === "paid" && isPaid) ||
+      (applicationStageFilter === "pending_payment" && !isPaid) ||
+      (applicationStageFilter === "docs_uploaded" &&
+        isPaid &&
+        (hasDocs || ["review", "submitted", "approved"].includes(resolvedStatus))) ||
+      (applicationStageFilter === "lifetime_review" &&
+        isPaid &&
+        (["review", "submitted", "approved", "rejected"].includes(resolvedStatus) ||
+          travelerStatuses.some((s) => ["review", "submitted", "approved", "rejected"].includes(s)))) ||
+      (applicationStageFilter === "lifetime_submitted" &&
+        isPaid &&
+        (["submitted", "approved", "rejected"].includes(resolvedStatus) ||
+          travelerStatuses.some((s) => ["submitted", "approved", "rejected"].includes(s))));
     
     const accountIdVal = String(b.user?.accountId || b.user?._id || b.user?.id || b.userId || b.user || "-").toLowerCase();
     const idVal = String(b.applicationId || b._id || b.id || "").toLowerCase();
@@ -3347,7 +3433,7 @@ const Dashboard = () => {
       (columnFilters.payment === "" || columnFilters.payment === undefined || paymentVal.includes(columnFilters.payment.toLowerCase())) &&
       (columnFilters.status === "" || columnFilters.status === undefined || statusVal.includes(columnFilters.status.toLowerCase()));
 
-    return matchSearch && matchStatus && matchCols;
+    return matchSearch && matchStatus && matchStage && matchCols;
   });
 
   const [geocodeCountryMatches, setGeocodeCountryMatches] = useState([]);
@@ -6547,17 +6633,6 @@ const Dashboard = () => {
 
   // -- Recalculate live analytics from current applications --
   const liveAnalytics = useMemo(() => {
-    const isPaymentCompleted = (app) => {
-      return (
-        app.paymentStatus === "paid" ||
-        app.paymentStatus === "success" ||
-        app.paymentStatus === "completed" ||
-        app.isPaid === true ||
-        app.payment?.status === "paid" ||
-        app.payment?.status === "success"
-      );
-    };
-
     const statusCounts = {
       pending: 0,
       doc_pending: 0,
@@ -6573,30 +6648,53 @@ const Dashboard = () => {
     let totalTravelers = 0;
 
     for (const booking of bookings) {
-      if (!isPaymentCompleted(booking)) continue;
+      if (!isBookingPaymentCompleted(booking)) continue;
 
       const progress = getApplicationProgress(booking, settingsForm);
       const resolvedStatus = resolveApplicationStatus(booking, progress);
-      
+      const rawAppStatus = String(booking?.status || "").trim().toLowerCase().replace(/\s+/g, "_");
+      const normalizedAppStatus = rawAppStatus === "under_review" ? "review" : rawAppStatus;
+
       const travelerDocs = booking.travellerDocuments || [];
       const numTravelers = Math.max(1, parseInt(booking.travellerCount) || travelerDocs.length);
       totalTravelers += numTravelers;
-      
+
       for (let i = 0; i < numTravelers; i++) {
         const travelerNo = i + 1;
-        const traveler = travelerDocs.find(d => d.travelerNo === travelerNo) || travelerDocs[i] || {};
-        let tStatus = traveler.status ? String(traveler.status).toLowerCase().replace(' ', '_') : resolvedStatus;
+        const traveler = travelerDocs.find(d => Number(d.travelerNo) === travelerNo) || travelerDocs[i] || {};
+        let tStatus = traveler.status ? String(traveler.status).toLowerCase().replace(/\s+/g, '_') : resolvedStatus;
         if (tStatus === 'under_review') tStatus = 'review';
-        
+        if (
+          tStatus === 'pending' &&
+          ['submitted', 'approved', 'rejected'].includes(normalizedAppStatus)
+        ) {
+          tStatus = normalizedAppStatus;
+        }
+
         if (!Object.prototype.hasOwnProperty.call(statusCounts, tStatus)) {
           tStatus = resolvedStatus; // fallback to application status if traveler status is invalid
         }
-        
+
         if (Object.prototype.hasOwnProperty.call(statusCounts, tStatus)) {
           statusCounts[tStatus] += 1;
         }
-        
-        const hasDocs = traveler.passportFile || traveler.passportUrl || (traveler.documents && Object.keys(traveler.documents).length > 0) || tStatus === 'review' || tStatus === 'approved' || tStatus === 'submitted';
+
+        const docEntries = traveler.documents && typeof traveler.documents === "object"
+          ? (typeof traveler.documents.values === "function"
+              ? Array.from(traveler.documents.values())
+              : Object.values(traveler.documents))
+          : [];
+        const hasDriveLink =
+          Boolean(String(traveler.gdriveLink || "").trim()) ||
+          (numTravelers === 1 && Boolean(String(booking.gdriveLink || "").trim()));
+        const hasDocs =
+          traveler.passportFile ||
+          traveler.passportUrl ||
+          docEntries.some(Boolean) ||
+          hasDriveLink ||
+          tStatus === 'review' ||
+          tStatus === 'approved' ||
+          tStatus === 'submitted';
         if (hasDocs) {
           statusCounts.documents_uploaded += 1;
         }
@@ -6606,42 +6704,18 @@ const Dashboard = () => {
     const total = totalTravelers;
     const approved = statusCounts.approved;
 
-    const hasRequiredDocuments = (app) => {
-      return (
-        app.documentsUploaded === true ||
-        app.requiredDocumentsUploaded === true ||
-        app.uploadedDocuments?.length > 0 ||
-        app.documents?.length > 0 ||
-        app.passportFile ||
-        app.passportUrl ||
-        app.travelers?.some(traveler =>
-          traveler.passportFile ||
-          traveler.passportUrl ||
-          traveler.documents?.length > 0 ||
-          traveler.uploadedDocuments?.length > 0
-        ) ||
-        app.travellerDocuments?.some(traveler =>
-          traveler.passportFile ||
-          traveler.passportUrl ||
-          (traveler.documents && Object.keys(traveler.documents).length > 0) ||
-          traveler.uploadedDocuments?.length > 0
-        )
-      );
-    };
-
     const pendingReviewCount = bookings
-      .filter(app => isPaymentCompleted(app) && !hasRequiredDocuments(app))
+      .filter(app => isBookingPaymentCompleted(app) && !bookingHasUploadedDocs(app))
       .reduce((sum, app) => sum + Math.max(1, parseInt(app.travellerCount) || (app.travelers || []).length || (app.travellerDocuments || []).length), 0);
 
     const pendingPaymentCount = bookings
-      .filter(app => !isPaymentCompleted(app))
+      .filter(app => !isBookingPaymentCompleted(app))
       .reduce((sum, app) => sum + Math.max(1, parseInt(app.travellerCount) || (app.travelers || []).length || (app.travellerDocuments || []).length), 0);
 
     return {
       total,
       revenue: bookings.reduce((sum, booking) => {
-        const isPaid = booking?.paymentStatus === "completed" || booking?.isPaid === true;
-        return isPaid ? sum + Number(booking?.fee || 0) : sum;
+        return isBookingPaymentCompleted(booking) ? sum + Number(booking?.fee || 0) : sum;
       }, 0),
       pending: pendingPaymentCount, // Keep existing 'pending' for backwards compat
       pendingReview: pendingReviewCount,
@@ -6806,6 +6880,26 @@ const Dashboard = () => {
     }
     setActiveControlNavKey(sectionKey);
     selectControlSection(sectionKey);
+  };
+
+  const handleAnalyticsStageNavigate = ({ section = "applications", status = "all", stage = "all" } = {}) => {
+    if (section === "applications") {
+      setSearchQuery("");
+      setColumnFilters({
+        id: "",
+        applicant: "",
+        travelers: "",
+        destination: "",
+        travelDate: "",
+        fee: "",
+        payment: "",
+        documents: "",
+        status: "",
+      });
+      setStatusFilter(status);
+      setApplicationStageFilter(stage);
+    }
+    handleLayoutSelectSection(section);
   };
 
   return (
@@ -7597,7 +7691,7 @@ const Dashboard = () => {
                               {tx.razorpayPaymentId || tx.paymentId || tx.razorpayOrderId || "N/A"}
                             </td>
                             <td className="py-3 px-4 font-medium text-text-primary">
-                              Ã¢â€šÂ¹{Number(tx.amount || 0).toLocaleString("en-IN")}
+                              ₹{Number(tx.amount || 0).toLocaleString("en-IN")}
                             </td>
                             <td className="py-3 px-4">
                               <span className={`px-2 py-1 rounded-full text-xs font-medium ${tx.status === 'success' ? 'bg-emerald-500/10 text-emerald-400' : tx.status === 'failed' ? 'bg-red-500/10 text-red-400' : tx.status === 'cancelled' ? 'bg-slate-500/10 text-slate-300' : 'bg-amber-500/10 text-amber-400'}`}>
@@ -7621,7 +7715,7 @@ const Dashboard = () => {
           {/* ======================================
               TAB 1: ANALYTICS
               ====================================== */}
-          <div className={isControlSectionVisible("analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <AnalyticsPage bookings={bookings} activeChart={activeChart} setActiveChart={setActiveChart} liveAnalytics={liveAnalytics} onNavigateSection={handleLayoutSelectSection} onRefreshStats={refreshDashboardOverview} />}</div>
+          <div className={isControlSectionVisible("analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <AnalyticsPage bookings={bookings} activeChart={activeChart} setActiveChart={setActiveChart} liveAnalytics={liveAnalytics} onNavigateSection={handleLayoutSelectSection} onNavigateStage={handleAnalyticsStageNavigate} onRefreshStats={refreshDashboardOverview} />}</div>
           <div className={isControlSectionVisible("visitor-analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <VisitorAnalyticsPage />}</div>
           <div className={isControlSectionVisible("registered-users") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <RegisteredUsersPage bookings={bookings} />}</div>
           {false && activeTab === "analytics" && (
@@ -7630,7 +7724,7 @@ const Dashboard = () => {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   { label: "Total Bookings",  value: liveAnalytics.total,           icon: FileText,   color: "text-cyan",        bg: "bg-cyan/10",          suffix: "" },
-                  { label: "Total Revenue",   value: `Ã¢â€šÂ¹${liveAnalytics.revenue}`,   icon: IndianRupee, color: "text-gold",        bg: "bg-gold/10",          suffix: "" },
+                  { label: "Total Revenue",   value: `₹${liveAnalytics.revenue}`,   icon: IndianRupee, color: "text-gold",        bg: "bg-gold/10",          suffix: "" },
                   { label: "Pending Review", value: liveAnalytics.pendingReview,          icon: Clock,      color: "text-amber-400",   bg: "bg-amber-500/10",     suffix: "" },
                   { label: "Approval Rate",   value: liveAnalytics.approvalRate,    icon: TrendingUp, color: "text-emerald-400", bg: "bg-emerald-500/10",   suffix: "%" },
                 ].map(({ label, value, icon: Icon, color, bg, suffix }, i) => (
@@ -7690,7 +7784,7 @@ const Dashboard = () => {
                       <LineChart data={MONTHLY_REVENUE}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
                         <XAxis dataKey="month" tick={{ fill: "#9ca3af", fontSize: 12 }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fill: "#9ca3af", fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={(v) => `Ã¢â€šÂ¹${v}`} />
+                        <YAxis tick={{ fill: "#9ca3af", fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}`} />
                         <Tooltip content={<CustomTooltip />} cursor={{ stroke: '#0284c7', strokeWidth: 1, strokeDasharray: '4 4' }} />
                         <Line
                           type="monotone"
@@ -7797,7 +7891,10 @@ const Dashboard = () => {
                     <ThemeSelect
                       id="admin-status-filter"
                       value={statusFilter}
-                      onChange={setStatusFilter}
+                      onChange={(val) => {
+                        setStatusFilter(val);
+                        setApplicationStageFilter("all");
+                      }}
                       icon={Filter}
                       options={[
                         { value: "all", label: "All Status" },
@@ -7809,6 +7906,31 @@ const Dashboard = () => {
                         { value: "cancelled", label: "Cancelled" },
                       ]}
                     />
+
+                    {applicationStageFilter !== "all" && (
+                      <button
+                        type="button"
+                        onClick={() => setApplicationStageFilter("all")}
+                        className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#cfe0ff] bg-[#eff4ff] px-3 py-2 text-[12px] font-semibold text-[#2563eb] hover:bg-[#dbeafe] transition-colors cursor-pointer"
+                        title="Clear stage filter"
+                      >
+                        <span>
+                          Stage:{" "}
+                          {applicationStageFilter === "paid"
+                            ? "Paid"
+                            : applicationStageFilter === "pending_payment"
+                            ? "Payment Pending"
+                            : applicationStageFilter === "docs_uploaded"
+                            ? "Docs Uploaded"
+                            : applicationStageFilter === "lifetime_review"
+                            ? "Under Review+"
+                            : applicationStageFilter === "lifetime_submitted"
+                            ? "Submitted+"
+                            : applicationStageFilter}
+                        </span>
+                        <X size={13} />
+                      </button>
+                    )}
                   </div>
 
                   {/* Google Sheets Link */}
@@ -7913,7 +8035,7 @@ const Dashboard = () => {
                                 </span>
                               </td>
                               <td className="px-3 py-3 text-[13px] font-bold text-[#0b1220] whitespace-nowrap">
-                                Ã¢â€šÂ¹{Number(b.fee || 0).toLocaleString("en-IN")}
+                                ₹{Number(b.fee || 0).toLocaleString("en-IN")}
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
                                 <div className="space-y-1">
@@ -7970,11 +8092,16 @@ const Dashboard = () => {
                                       exit={{ height: 0, overflow: "hidden" }}
                                       transition={{ duration: 0.2, ease: "easeInOut" }}
                                     >
-                                      <div className="px-6 py-4">
+                                      <div className="px-6 py-4 space-y-2.5">
+                                        {!isBookingPaymentCompleted(b) && (
+                                          <p className="text-center text-[11.5px] font-medium text-[#b45309]">
+                                            Payment pending — Analytics stages (Submitted, Under Review, Approved) include paid applications only.
+                                          </p>
+                                        )}
                                         <div className="flex flex-wrap justify-center gap-3">
                                           {Array.from({ length: Math.max(1, b.travellerCount || 1) }).map((_, i) => {
                                             const travelerNo = i + 1;
-                                            const doc = Array.isArray(b.travellerDocuments) ? b.travellerDocuments.find(d => d.travelerNo === travelerNo) : null;
+                                            const doc = Array.isArray(b.travellerDocuments) ? b.travellerDocuments.find(d => Number(d.travelerNo) === travelerNo) : null;
                                             const status = doc?.status || 'pending';
                                             let nameObj = "";
                                             if (Array.isArray(b.travelerNames) && b.travelerNames[i]) nameObj = b.travelerNames[i];

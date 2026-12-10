@@ -337,11 +337,11 @@ const Footer = () => {
           </div>
 
           {columns.map((col) => (
-            <div key={col.key}>
+            <div key={col.key} className="border-b border-[#2D2B22]/10 pb-3 md:border-b-0 md:pb-0">
               <button
                 type="button"
                 onClick={() => toggleSection(col.key)}
-                className="flex items-center justify-between w-full text-left md:pointer-events-none md:block"
+                className="flex items-center justify-between w-full py-1 text-left md:py-0 md:pointer-events-none md:block"
               >
                 <h4>{col.title}</h4>
                 <ChevronDown

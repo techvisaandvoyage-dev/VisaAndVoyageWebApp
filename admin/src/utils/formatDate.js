@@ -18,3 +18,18 @@ export const fmtDate = (iso) => {
   
   return `${getOrdinalNum(day)} ${month} ${year}`;
 };
+
+export const fmtDateTime = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+
+  const datePart = fmtDate(iso);
+  const timePart = d.toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+
+  return `${datePart} · ${timePart}`;
+};

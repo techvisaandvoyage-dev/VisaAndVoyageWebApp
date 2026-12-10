@@ -15,7 +15,7 @@ import {
   resolveSyntheticRead,
 } from "../../utils/notifications";
 
-const NotificationBell = ({ className = "" }) => {
+const NotificationBell = ({ className = "", onOpen }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
@@ -178,12 +178,101 @@ const NotificationBell = ({ className = "" }) => {
     }
   };
 
+  const notificationListBody = (
+    <div
+      className="max-h-[min(360px,calc(100vh-140px))] overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-[#dfd2bc]/50 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#607938]/45 hover:[&::-webkit-scrollbar-thumb]:bg-[#607938]/70"
+      style={{ scrollbarWidth: "thin", scrollbarColor: "color-mix(in srgb, var(--ac, #607938) 50%, transparent) transparent" }}
+    >
+      {notificationsLoading ? (
+        <div className="flex items-center justify-center px-5 py-8 text-[#607938]">
+          <Loader2 size={18} className="animate-spin" />
+        </div>
+      ) : notifications.length === 0 ? (
+        <div className="px-5 py-8 text-center">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[#dfd2bc] text-[#6E6A59] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
+            <Bell size={18} />
+          </div>
+          <p className="text-sm font-bold text-[#2D2B22]">No notifications yet</p>
+          <p className="mt-1 text-xs text-[#6E6A59]">
+            Replies, application updates, payments, and support messages will show here.
+          </p>
+        </div>
+      ) : (
+        notifications.map((notification) => {
+          const NotificationIcon = notification.icon || Bell;
+          const isUnread = !notification.read;
+          return (
+            <button
+              key={notification.id}
+              type="button"
+              onClick={() => handleNotificationClick(notification)}
+              className={`flex w-full items-start gap-3 border-b border-[#2D2B22]/10 last:border-b-0 px-4 py-3 text-left transition-colors hover:bg-[#dfd2bc]/65 active:bg-[#dfd2bc] ${
+                isUnread ? "bg-[#607938]/10" : ""
+              }`}
+            >
+              <span
+                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border shadow-[inset_1px_2px_4px_rgba(45,43,34,0.14)] ${
+                  isUnread
+                    ? "border-[#607938]/35 bg-[#dfd2bc] text-[#4e632d]"
+                    : "border-[#2D2B22]/10 bg-[#dfd2bc]/70 text-[#6E6A59]"
+                }`}
+              >
+                <NotificationIcon size={16} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span
+                    className={`truncate text-sm ${
+                      isUnread ? "font-extrabold text-[#1a1813]" : "font-semibold text-[#6E6A59]"
+                    }`}
+                  >
+                    {notification.title || "Notification"}
+                  </span>
+                  {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-[#607938]" />}
+                </span>
+                <span
+                  className={`mt-0.5 block text-xs leading-relaxed ${
+                    isUnread ? "font-semibold text-[#2D2B22]" : "font-normal text-[#6E6A59]/90"
+                  }`}
+                >
+                  {notification.subtitle || "You have a new update."}
+                </span>
+                {notification.body && (
+                  <span
+                    className={`mt-1 block line-clamp-2 text-xs ${
+                      isUnread ? "font-medium text-[#3b382c]" : "text-[#6E6A59]/75"
+                    }`}
+                  >
+                    {notification.body}
+                  </span>
+                )}
+                <span
+                  className={`mt-1.5 block text-[11px] ${
+                    isUnread ? "font-bold text-[#607938]" : "font-medium text-[#6E6A59]/65"
+                  }`}
+                >
+                  {formatNotificationTime(notification.createdAt)}
+                </span>
+              </span>
+            </button>
+          );
+        })
+      )}
+    </div>
+  );
+
   return (
     <div className={`relative ${className}`}>
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => setNotificationsOpen((prev) => !prev)}
+        onClick={() => {
+          setNotificationsOpen((prev) => {
+            const next = !prev;
+            if (next) onOpen?.();
+            return next;
+          });
+        }}
         className="ib relative"
         aria-label="Notifications"
       >
@@ -219,87 +308,7 @@ const NotificationBell = ({ className = "" }) => {
               Mark all read
             </button>
           </div>
-
-          <div
-            className="max-h-[min(360px,calc(100vh-140px))] overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-[#dfd2bc]/50 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#607938]/45 hover:[&::-webkit-scrollbar-thumb]:bg-[#607938]/70"
-            style={{ scrollbarWidth: "thin", scrollbarColor: "color-mix(in srgb, var(--ac, #607938) 50%, transparent) transparent" }}
-          >
-            {notificationsLoading ? (
-              <div className="flex items-center justify-center px-5 py-10 text-[#607938]">
-                <Loader2 size={18} className="animate-spin" />
-              </div>
-            ) : notifications.length === 0 ? (
-              <div className="px-5 py-10 text-center">
-                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#dfd2bc] text-[#6E6A59] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
-                  <Bell size={18} />
-                </div>
-                <p className="text-sm font-bold text-[#2D2B22]">No notifications yet</p>
-                <p className="mt-1 text-xs text-[#6E6A59]">
-                  Replies, application updates, payments, and support messages will show here.
-                </p>
-              </div>
-            ) : (
-              notifications.map((notification) => {
-                const NotificationIcon = notification.icon || Bell;
-                const isUnread = !notification.read;
-                return (
-                  <button
-                    key={notification.id}
-                    type="button"
-                    onClick={() => handleNotificationClick(notification)}
-                    className={`flex w-full items-start gap-3 border-b border-[#2D2B22]/10 last:border-b-0 px-5 py-4 text-left transition-colors hover:bg-[#dfd2bc]/65 active:bg-[#dfd2bc] ${
-                      isUnread ? "bg-[#607938]/10" : ""
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border shadow-[inset_1px_2px_4px_rgba(45,43,34,0.14)] ${
-                        isUnread
-                          ? "border-[#607938]/35 bg-[#dfd2bc] text-[#4e632d]"
-                          : "border-[#2D2B22]/10 bg-[#dfd2bc]/70 text-[#6E6A59]"
-                      }`}
-                    >
-                      <NotificationIcon size={18} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={`truncate text-sm ${
-                            isUnread ? "font-extrabold text-[#1a1813]" : "font-semibold text-[#6E6A59]"
-                          }`}
-                        >
-                          {notification.title || "Notification"}
-                        </span>
-                        {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-[#607938]" />}
-                      </span>
-                      <span
-                        className={`mt-1 block text-xs leading-relaxed ${
-                          isUnread ? "font-semibold text-[#2D2B22]" : "font-normal text-[#6E6A59]/90"
-                        }`}
-                      >
-                        {notification.subtitle || "You have a new update."}
-                      </span>
-                      {notification.body && (
-                        <span
-                          className={`mt-1.5 block line-clamp-2 text-xs ${
-                            isUnread ? "font-medium text-[#3b382c]" : "text-[#6E6A59]/75"
-                          }`}
-                        >
-                          {notification.body}
-                        </span>
-                      )}
-                      <span
-                        className={`mt-2 block text-[11px] ${
-                          isUnread ? "font-bold text-[#607938]" : "font-medium text-[#6E6A59]/65"
-                        }`}
-                      >
-                        {formatNotificationTime(notification.createdAt)}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })
-            )}
-          </div>
+          {notificationListBody}
         </div>,
         document.body
       )}

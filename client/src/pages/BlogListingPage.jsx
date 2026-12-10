@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowRight, Calendar, Heart, Loader2, MessageCircle, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calendar, Heart, Loader2, MessageCircle, Search } from "lucide-react";
 import Navbar from "../components/layout/Navbar";
 import { formatOrdinalDate } from "../utils/dateUtils";
 import Footer from "../components/layout/Footer";
@@ -248,7 +248,17 @@ const BlogListingPage = () => {
           <div className="absolute inset-0 bg-gradient-to-br from-[#2D2B22]/85 via-[#2D2B22]/72 to-[#4e632d]/80" />
         </div>
 
-        <div className="relative mx-auto max-w-7xl px-4 pt-28 pb-20 sm:px-6 sm:pt-36 sm:pb-24 text-center text-white">
+        <div className="relative mx-auto max-w-7xl px-4 pt-6 pb-20 sm:px-6 sm:pt-8 sm:pb-24 text-center text-white">
+          <div className="mb-8 sm:mb-10 flex justify-start">
+            <Link
+              to="/"
+              className="inline-flex h-[38px] items-center gap-2 rounded-[12px] border border-[#2D2B22]/15 bg-[#EEDFC7] pl-3 pr-4 text-[14px] font-semibold text-[#2D2B22] shadow-[2px_4px_10px_rgba(45,43,34,0.28)] transition-all hover:-translate-y-px hover:bg-[#f5ead8] active:translate-y-[1px] active:bg-[#dfd2bc]"
+            >
+              <ArrowLeft size={16} />
+              <span>Back to Home</span>
+            </Link>
+          </div>
+
           <motion.div
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}

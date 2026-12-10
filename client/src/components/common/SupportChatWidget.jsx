@@ -168,6 +168,30 @@ export default function SupportChatWidget() {
   const [chatError, setChatError] = useState("");
   const sendingRef = useRef(false);
   const lastSendAtRef = useRef(0);
+  const [hasMobileStickyBar, setHasMobileStickyBar] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+
+    const checkStickyBar = () => {
+      const isCompactViewport = window.innerWidth <= 1000;
+      const barExists = Boolean(
+        document.querySelector(
+          '[data-mobile-sticky-bar="true"], #country-details-sticky-bottom-start-application-btn'
+        )
+      );
+      setHasMobileStickyBar(isCompactViewport && barExists);
+    };
+
+    checkStickyBar();
+    const observer = new MutationObserver(checkStickyBar);
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("resize", checkStickyBar, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", checkStickyBar);
+    };
+  }, [location.pathname, location.hash]);
 
   const getActiveChatUser = () => {
     const authUser = useAuthStore.getState().user;
@@ -731,7 +755,11 @@ export default function SupportChatWidget() {
   if (!chatConfig.enabled) return null;
 
   return (
-    <div className="support-chat-widget fixed bottom-6 right-6 z-[9999] font-sans select-none antialiased">
+    <div
+      className={`support-chat-widget fixed right-6 z-[9999] font-sans select-none antialiased ${
+        hasMobileStickyBar ? "has-mobile-sticky-bar bottom-[90px] sm:bottom-6" : "bottom-6"
+      }`}
+    >
       <style dangerouslySetInnerHTML={{ __html: `
         @keyframes chatFadeIn {
           from { opacity: 0; transform: translateY(12px) scale(0.96); }
@@ -749,7 +777,11 @@ export default function SupportChatWidget() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.88, y: 45 }}
             transition={{ type: "spring", stiffness: 350, damping: 28 }}
-            className="fixed bottom-[106px] right-6 w-[calc(100vw-32px)] max-w-[360px] sm:max-w-[400px] max-h-[calc(100vh-128px)] overflow-y-auto rounded-[26px] border border-[#2D2B22]/15 bg-[#EEDFC7] text-[#2D2B22] shadow-[0_24px_64px_rgba(45,43,34,0.35)]"
+            className={`fixed left-3.5 right-3.5 sm:left-auto sm:right-6 mx-auto sm:mx-0 w-[min(calc(100vw-28px),400px)] overflow-y-auto rounded-[24px] sm:rounded-[26px] border border-[#2D2B22]/15 bg-[#EEDFC7] text-[#2D2B22] shadow-[0_24px_64px_rgba(45,43,34,0.35)] ${
+              hasMobileStickyBar
+                ? "bottom-[152px] sm:bottom-[104px] max-h-[calc(100dvh-168px)] sm:max-h-[calc(100vh-128px)]"
+                : "bottom-[78px] sm:bottom-[104px] max-h-[calc(100dvh-96px)] sm:max-h-[calc(100vh-128px)]"
+            }`}
           >
             {view === "options" && (
               <div>
@@ -782,7 +814,7 @@ export default function SupportChatWidget() {
                   </button>
                 </div>
 
-                <div className="space-y-3 max-h-[min(470px,calc(100vh-220px))] overflow-y-auto bg-[#EEDFC7] p-4.5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#607938]/35" style={{ padding: "18px" }}>
+                <div className="space-y-3 max-h-[min(470px,calc(100dvh-190px))] sm:max-h-[min(470px,calc(100vh-220px))] overflow-y-auto bg-[#EEDFC7] p-4.5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#607938]/35" style={{ padding: "18px" }}>
                   <div className="px-1 pb-0.5">
                     <p className="text-sm font-extrabold text-[#2D2B22]">
                       Hi {(registeredUser?.name || guestUser?.name || "there").split(" ")[0]}! 👋
@@ -1044,7 +1076,7 @@ export default function SupportChatWidget() {
                   )}
                 </div>
 
-                <div className="h-[min(420px,calc(100vh-230px))] overflow-y-auto bg-[#EEDFC7] p-4 space-y-3 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#607938]/35">
+                <div className="h-[min(420px,calc(100dvh-200px))] sm:h-[min(420px,calc(100vh-230px))] overflow-y-auto bg-[#EEDFC7] p-4 space-y-3 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#607938]/35">
                   {openTicket && (
                     <div className="rounded-xl border border-[#607938]/25 bg-[#607938]/10 px-3.5 py-2.5 text-[11px] font-medium text-[#2D2B22]">
                       Active ticket <span className="font-mono font-extrabold text-[#4e632d]">#{openTicket.ticketId}</span> is open. You can create a new ticket once it is resolved.
@@ -1196,7 +1228,7 @@ export default function SupportChatWidget() {
                   </div>
                 </div>
 
-                <div ref={scrollContainerRef} className="h-[min(360px,calc(100vh-290px))] overflow-y-auto bg-[#EEDFC7] p-4 space-y-3.5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#607938]/35">
+                <div ref={scrollContainerRef} className="h-[min(360px,calc(100dvh-260px))] sm:h-[min(360px,calc(100vh-290px))] overflow-y-auto bg-[#EEDFC7] p-4 space-y-3.5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#607938]/35">
                   <div className="flex justify-center">
                     <span className="rounded-full bg-[#dfd2bc] px-3 py-1 text-xs font-bold text-[#6E6A59] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.14)]">
                       Today
@@ -1459,7 +1491,7 @@ export default function SupportChatWidget() {
                             <Smile className="h-4 w-4" />
                           </button>
                           {showEmojiPicker && (
-                            <div className="absolute bottom-14 left-0 z-20 flex w-max max-w-[320px] gap-2 overflow-x-auto whitespace-nowrap rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] p-3 shadow-[0_18px_40px_rgba(45,43,34,0.25)]">
+                            <div className="absolute bottom-14 left-0 z-20 flex w-max max-w-[min(320px,calc(100vw-72px))] gap-2 overflow-x-auto whitespace-nowrap rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] p-3 shadow-[0_18px_40px_rgba(45,43,34,0.25)]">
                               {CHAT_EMOJIS.map((emoji) => (
                                 <button
                                   key={emoji}

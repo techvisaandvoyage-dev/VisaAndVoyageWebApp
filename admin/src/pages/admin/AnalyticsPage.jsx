@@ -77,6 +77,7 @@ const AnalyticsPage = ({
   liveAnalytics = {},
   bookings = [],
   onNavigateSection,
+  onNavigateStage,
   onRefreshStats,
 }) => {
   const [chartType, setChartType] = useState("Grouped"); // "Grouped" | "Stacked" | "Wave Area" | "Table"
@@ -90,8 +91,20 @@ const AnalyticsPage = ({
 
   const [visitorsList, setVisitorsList] = useState([]);
   const [registeredUsersCount, setRegisteredUsersCount] = useState(null);
+  const [allTimeOverview, setAllTimeOverview] = useState({ visitors: 0, registrations: 0 });
   const [refreshing, setRefreshing] = useState(false);
   const [isDark, setIsDark] = useState(() => isThemeDark(getStoredAdminTheme()));
+
+  const navigateStage = useCallback(
+    (target) => {
+      if (typeof onNavigateStage === "function") {
+        onNavigateStage(target);
+      } else if (target?.section) {
+        onNavigateSection?.(target.section);
+      }
+    },
+    [onNavigateStage, onNavigateSection]
+  );
 
   useEffect(() => {
     const syncTheme = (e) => {
@@ -111,9 +124,10 @@ const AnalyticsPage = ({
   );
 
   const fetchAnalyticsExtras = useCallback(async () => {
-    const [visitorsRes, usersRes] = await Promise.allSettled([
+    const [visitorsRes, usersRes, overviewRes] = await Promise.allSettled([
       api.get("/analytics/admin/visitors?period=30 Days&limit=500"),
       api.get("/analytics/admin/registered-users"),
+      api.get("/analytics/admin/overview?period=All%20Time"),
     ]);
 
     if (visitorsRes.status === "fulfilled" && visitorsRes.value?.data?.success) {
@@ -124,6 +138,14 @@ const AnalyticsPage = ({
     if (usersRes.status === "fulfilled" && usersRes.value?.data?.success) {
       const count = usersRes.value.data.totalUsers ?? usersRes.value.data.users?.length;
       if (typeof count === "number") setRegisteredUsersCount(count);
+    }
+
+    if (overviewRes.status === "fulfilled" && overviewRes.value?.data?.success) {
+      const d = overviewRes.value.data.data || {};
+      setAllTimeOverview({
+        visitors: Number(d.totalVisitors || 0),
+        registrations: Number(d.totalRegistrations || 0),
+      });
     }
   }, []);
 
@@ -236,11 +258,36 @@ const AnalyticsPage = ({
 
   const pieData = useMemo(
     () => [
-      { name: "Pending", value: liveAnalytics?.statusCounts?.pending || 0, color: "#93b4ff" },
-      { name: "Under Review", value: liveAnalytics?.statusCounts?.review || 0, color: "#2563eb" },
-      { name: "Submitted", value: liveAnalytics?.statusCounts?.submitted || 0, color: "#0ea5e9" },
-      { name: "Approved", value: liveAnalytics?.statusCounts?.approved || 0, color: "#10b981" },
-      { name: "Rejected", value: liveAnalytics?.statusCounts?.rejected || 0, color: "#ef4444" },
+      {
+        name: "Pending",
+        value: liveAnalytics?.statusCounts?.pending || 0,
+        color: "#93b4ff",
+        target: { section: "applications", status: "pending", stage: "paid" },
+      },
+      {
+        name: "Under Review",
+        value: liveAnalytics?.statusCounts?.review || 0,
+        color: "#2563eb",
+        target: { section: "applications", status: "review", stage: "all" },
+      },
+      {
+        name: "Submitted",
+        value: liveAnalytics?.statusCounts?.submitted || 0,
+        color: "#0ea5e9",
+        target: { section: "applications", status: "submitted", stage: "all" },
+      },
+      {
+        name: "Approved",
+        value: liveAnalytics?.statusCounts?.approved || 0,
+        color: "#10b981",
+        target: { section: "applications", status: "approved", stage: "all" },
+      },
+      {
+        name: "Rejected",
+        value: liveAnalytics?.statusCounts?.rejected || 0,
+        color: "#ef4444",
+        target: { section: "applications", status: "rejected", stage: "all" },
+      },
     ],
     [liveAnalytics]
   );
@@ -253,13 +300,64 @@ const AnalyticsPage = ({
       else pending += 1;
     }
     return [
-      { name: "Paid", value: paid, color: "#2563eb" },
-      { name: "Pending", value: pending, color: "#f59e0b" },
+      {
+        name: "Paid",
+        value: paid,
+        color: "#2563eb",
+        target: { section: "applications", status: "all", stage: "paid" },
+      },
+      {
+        name: "Pending",
+        value: pending,
+        color: "#f59e0b",
+        target: { section: "applications", status: "all", stage: "pending_payment" },
+      },
     ];
   }, [bookings]);
 
   const totalPie = liveAnalytics?.total || 0;
   const totalPayment = paymentData.reduce((acc, c) => acc + c.value, 0);
+
+  const uniqueBookingUsersCount = useMemo(
+    () =>
+      new Set(
+        (bookings || [])
+          .map((b) => String(b?.user?._id || b?.user?.id || b?.userId || b?.email || b?.userEmail || ""))
+          .filter(Boolean)
+      ).size,
+    [bookings]
+  );
+
+  const registrationsCount = Math.max(
+    Number(allTimeOverview.registrations || 0),
+    Number(liveAnalytics?.registrations || 0),
+    Number(registeredUsersCount ?? 0)
+  );
+
+  const rawVisitorsCount = Math.max(
+    Number(allTimeOverview.visitors || 0),
+    Number(liveAnalytics?.visitors || 0)
+  );
+  const visitorsCount =
+    rawVisitorsCount > 0
+      ? Math.max(rawVisitorsCount, registrationsCount)
+      : Math.max(registrationsCount, uniqueBookingUsersCount);
+
+  const conversionStages = useMemo(
+    () => [
+      { label: "Visitors", count: visitorsCount },
+      { label: "Registrations", count: registrationsCount },
+      { label: "Start App", count: bookings?.length || 0 },
+      { label: "Payments", count: paymentData[0]?.value || 0 },
+      { label: "Travelers", count: liveAnalytics?.total || 0 },
+      { label: "Doc Upload", count: liveAnalytics?.statusCounts?.documents_uploaded || 0 },
+      { label: "Under Review", count: liveAnalytics?.lifetimeUnderReview || 0 },
+      { label: "Submitted", count: liveAnalytics?.lifetimeSubmitted || 0 },
+      { label: "Approved", count: liveAnalytics?.statusCounts?.approved || 0 },
+      { label: "Rejected", count: liveAnalytics?.statusCounts?.rejected || 0 },
+    ],
+    [visitorsCount, registrationsCount, bookings, paymentData, liveAnalytics]
+  );
 
   const kpiCards = [
     {
@@ -267,34 +365,32 @@ const AnalyticsPage = ({
       value: (bookings?.length || 0).toLocaleString("en-IN"),
       pill: "Applications",
       icon: FileText,
-      onClick: () => onNavigateSection?.("applications"),
+      onClick: () => navigateStage({ section: "applications", status: "all", stage: "all" }),
     },
     {
       label: "TOTAL REVENUE",
       value: `₹${Number(liveAnalytics?.revenue || 0).toLocaleString("en-IN")}`,
       pill: "Collected",
       icon: IndianRupee,
+      onClick: () => navigateStage({ section: "applications", status: "all", stage: "paid" }),
     },
     {
       label: "APPROVAL RATE",
       value: `${liveAnalytics?.approvalRate ?? 0}%`,
       pill: "Approved",
       icon: Check,
+      onClick: () => navigateStage({ section: "applications", status: "approved", stage: "all" }),
     },
     {
       label: "REGISTERED USERS",
       value: (
         registeredUsersCount !== null
           ? registeredUsersCount
-          : new Set(
-              bookings
-                .map((b) => String(b?.user?._id || b?.user?.id || b?.email || b?.userEmail || ""))
-                .filter(Boolean)
-            ).size
+          : uniqueBookingUsersCount
       ).toLocaleString("en-IN"),
       pill: "Users",
       icon: Users,
-      onClick: () => onNavigateSection?.("registered-users"),
+      onClick: () => navigateStage({ section: "registered-users" }),
     },
   ];
 
@@ -669,7 +765,12 @@ const AnalyticsPage = ({
               {pieData.map((item) => {
                 const pct = totalPie > 0 ? ((item.value / totalPie) * 100).toFixed(1) : "0.0";
                 return (
-                  <div key={item.name} className="flex items-center justify-between py-2 text-[12.5px]">
+                  <button
+                    key={item.name}
+                    type="button"
+                    onClick={() => navigateStage(item.target)}
+                    className="w-full flex items-center justify-between py-2 px-1.5 -mx-1.5 rounded-lg text-[12.5px] hover:bg-[#f8fafc] transition-colors cursor-pointer text-left"
+                  >
                     <span className="flex items-center gap-2 text-[#475569]">
                       <span
                         className="w-2.5 h-2.5 rounded-full inline-block"
@@ -681,7 +782,7 @@ const AnalyticsPage = ({
                       {item.value}{" "}
                       <span className="text-[#64748b] font-normal text-[11.5px]">({pct}%)</span>
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -718,7 +819,12 @@ const AnalyticsPage = ({
               {paymentData.map((item) => {
                 const pct = totalPayment > 0 ? ((item.value / totalPayment) * 100).toFixed(1) : "0.0";
                 return (
-                  <div key={item.name} className="flex items-center justify-between py-2.5 text-[12.5px]">
+                  <button
+                    key={item.name}
+                    type="button"
+                    onClick={() => navigateStage(item.target)}
+                    className="w-full flex items-center justify-between py-2.5 px-1.5 -mx-1.5 rounded-lg text-[12.5px] hover:bg-[#f8fafc] transition-colors cursor-pointer text-left"
+                  >
                     <span className="flex items-center gap-2 text-[#475569]">
                       <span
                         className="w-2.5 h-2.5 rounded-full inline-block"
@@ -730,7 +836,7 @@ const AnalyticsPage = ({
                       {item.value}{" "}
                       <span className="text-[#64748b] font-normal text-[11.5px]">({pct}%)</span>
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -740,28 +846,22 @@ const AnalyticsPage = ({
 
       {/* ── 10-Stage Conversion Summary Strip ─────────────────── */}
       <div className="bg-white border border-[#e9edf3] rounded-[14px] p-[18px]">
-        <h4 className="text-[14.5px] font-bold text-[#0b1220] mb-3">
-          Portal Conversion Stages
-        </h4>
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h4 className="text-[14.5px] font-bold text-[#0b1220]">
+            Portal Conversion Stages
+          </h4>
+          <span className="text-[11px] font-medium text-[#64748b]">
+            All Time
+          </span>
+        </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 xl:grid-cols-10 gap-2.5">
-          {[
-            { label: "Visitors", count: liveAnalytics?.visitors || 0 },
-            { label: "Registrations", count: liveAnalytics?.registrations || 0 },
-            { label: "Start App", count: bookings?.length || 0 },
-            { label: "Payments", count: paymentData[0]?.value || 0 },
-            { label: "Travelers", count: liveAnalytics?.total || 0 },
-            { label: "Doc Upload", count: liveAnalytics?.statusCounts?.documents_uploaded || 0 },
-            { label: "Under Review", count: liveAnalytics?.lifetimeUnderReview || 0 },
-            { label: "Submitted", count: liveAnalytics?.lifetimeSubmitted || 0 },
-            { label: "Approved", count: liveAnalytics?.statusCounts?.approved || 0 },
-            { label: "Rejected", count: liveAnalytics?.statusCounts?.rejected || 0 },
-          ].map(({ label, count }) => (
+          {conversionStages.map(({ label, count }) => (
             <div
               key={label}
-              className="rounded-xl border border-[#e9edf3] bg-[#f8fafc] px-3 py-3 text-center"
+              className="rounded-xl border border-[#e9edf3] bg-[#f8fafc] px-3 py-3 text-center select-none"
             >
               <div className="text-[20px] font-extrabold text-[#0b1220] tracking-[-0.03em]">
-                {count}
+                {Number(count || 0).toLocaleString("en-IN")}
               </div>
               <div className="text-[11px] font-medium text-[#64748b] mt-0.5">{label}</div>
             </div>

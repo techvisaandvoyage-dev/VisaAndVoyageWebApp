@@ -340,5 +340,102 @@ export const getCountrySearchHint = (country, rawTerm) => {
     normalize(value).includes(term)
   );
 
-  return alias ? `Matches ${alias}` : "";
+  return alias ? `Includes ${alias}` : "";
+};
+
+export const getCountrySearchScore = (country, rawTerm) => {
+  const term = normalize(rawTerm);
+  if (!term || !country) return 0;
+
+  const name = normalize(country.name);
+  const id = normalize(country.id);
+  const slug = normalize(country.slug);
+  const continent = normalize(country.continent);
+  const visaType = normalize(country.visaType);
+  const aliases = term.length >= 2
+    ? (COUNTRY_ALIASES[country.name] || []).map(normalize)
+    : [];
+
+  if (name === term || id === term || slug === term) return 100;
+  if (name.startsWith(term) || id.startsWith(term)) return 90;
+  if (name.split(" ").some((word) => word.startsWith(term))) return 80;
+  if (aliases.some((a) => a === term)) return 75;
+  if (aliases.some((a) => a.startsWith(term))) return 70;
+  if (name.includes(term) || id.includes(term) || slug.includes(term)) return 60;
+  if (aliases.some((a) => a.includes(term))) return 50;
+  if (continent.includes(term)) return 35;
+  if (visaType.includes(term)) return 25;
+  return 0;
+};
+
+export const rankCountrySearchMatches = (countries = [], rawTerm) => {
+  const term = normalize(rawTerm);
+  if (!term) return Array.isArray(countries) ? countries : [];
+  return (Array.isArray(countries) ? countries : [])
+    .map((country) => ({ country, score: getCountrySearchScore(country, term) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return String(a.country?.name || "").localeCompare(String(b.country?.name || ""));
+    })
+    .map((item) => item.country);
+};
+
+export const getCountryTotalFeeEstimate = (country) => {
+  if (!country) return 0;
+  const serviceFee =
+    Number.isFinite(Number(country.basePrice)) && Number(country.basePrice) >= 0
+      ? Number(country.basePrice)
+      : 0;
+  const govCandidates = [
+    country.governmentFee,
+    country.governmentFeeOverride,
+    country.governmentFees,
+    country.govtFee,
+    country.govFee,
+    country.embassyFee,
+    country.visaFee,
+  ];
+  const govMatch = govCandidates.find((v) => Number.isFinite(Number(v)) && Number(v) >= 0);
+  const governmentFee = Number.isFinite(Number(govMatch)) ? Number(govMatch) : 0;
+  const gstEnabled = country.gstEnabled !== false;
+  const gstRate = Number.isFinite(Number(country.gstRate)) ? Number(country.gstRate) : 18;
+  const gstAmount = gstEnabled ? Math.round(serviceFee * (gstRate / 100)) : 0;
+  return governmentFee + serviceFee + gstAmount;
+};
+
+const RECENT_SEARCHES_KEY = "vv_recent_country_searches_v1";
+
+export const readRecentCountryIds = () => {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.map(String).filter(Boolean).slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveRecentCountryId = (routeId) => {
+  if (typeof window === "undefined" || !routeId) return [];
+  const idStr = String(routeId).trim();
+  if (!idStr) return [];
+  try {
+    const existing = readRecentCountryIds().filter((item) => item !== idStr);
+    const next = [idStr, ...existing].slice(0, 5);
+    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+    return next;
+  } catch {
+    return [];
+  }
+};
+
+export const clearRecentCountryIds = () => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(RECENT_SEARCHES_KEY);
+  } catch {
+    /* ignore */
+  }
 };

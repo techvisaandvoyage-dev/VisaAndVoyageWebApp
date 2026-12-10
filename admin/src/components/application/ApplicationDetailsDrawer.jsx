@@ -12,8 +12,8 @@ import Button from "../ui/Button";
 import { Select } from "../ui/Input";
 import { StatusBadge, StatusDropdown } from "../ui/Badge";
 import { api, SERVER_URL } from "../../store/authStore";
-import { getApplicationProgress, resolveApplicationStatus } from "../../utils/applicationProgress";
-import { fmtDate } from "../../utils/formatDate";
+import { getApplicationProgress, resolveApplicationStatus, getFurtherInfoEntries } from "../../utils/applicationProgress";
+import { fmtDate, fmtDateTime } from "../../utils/formatDate";
 import { getFileUrl } from "../../utils/fileUrl";
 import FilePreviewModal from "../ui/FilePreviewModal";
 const getTravelerNoFromDocumentPath = (path) => {
@@ -625,6 +625,10 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
       
       if (data.success) {
         setFetchedApplication(data.application);
+        if (data.application) {
+          useDataStore.getState().updateBookingDetails(data.application._id || id, data.application);
+        }
+        useDataStore.getState().fetchAllApplications?.();
         showToast(`Application updated to ${newStatus}`, "success");
       }
     } catch (error) {
@@ -646,6 +650,10 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
       
       if (data.success) {
         setFetchedApplication(data.application);
+        if (data.application) {
+          useDataStore.getState().updateBookingDetails(data.application._id || id, data.application);
+        }
+        useDataStore.getState().fetchAllApplications?.();
         showToast(`Traveler ${travelerNo} status updated to ${newStatus}`, "success");
       }
     } catch (error) {
@@ -983,20 +991,6 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                   </div>
                 ))}
               </div>
-
-              {/* ── Section: FURTHER INFORMATION (if any) ── */}
-              {String(application.applicantNotes || "").trim() && (
-                <>
-                  <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mt-5 mb-2.5">
-                    <span>Further Information</span>
-                  </div>
-                  <div className="rounded-[12px] border border-[#e9edf3] bg-[#f8fafc] p-3.5">
-                    <p className="whitespace-pre-wrap text-[13px] text-[#0b1220]">
-                      {application.applicantNotes}
-                    </p>
-                  </div>
-                </>
-              )}
 
               {/* ── Section: TRAVELERS (.sh + .tc) ── */}
               <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mt-5 mb-2.5">
@@ -1381,6 +1375,59 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
               {!hasAnyUploadedDocs && travelerDocumentCards.length === 0 && (
                 <p className="text-[12.5px] text-[#64748b] text-center py-4">No documents were uploaded.</p>
               )}
+
+              {/* ── Section: FURTHER INFORMATION ── */}
+              {(() => {
+                const furtherInfoEntries = getFurtherInfoEntries(application);
+                return (
+                  <div className="mt-4">
+                    <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mb-2.5">
+                      <span>Further Information</span>
+                      {furtherInfoEntries.length > 0 && (
+                        <span className="text-[#64748b] font-semibold tracking-normal normal-case">
+                          ({furtherInfoEntries.length})
+                        </span>
+                      )}
+                    </div>
+                    {furtherInfoEntries.length > 0 ? (
+                      <div className="space-y-2.5">
+                        {furtherInfoEntries.map((entry, idx) => (
+                          <div
+                            key={`further-info-box-${entry.version}-${idx}`}
+                            className={`rounded-[12px] border p-3.5 ${
+                              entry.isLatest
+                                ? "border-[#cfe0ff] bg-[#eff4ff]/50"
+                                : "border-[#e9edf3] bg-[#f8fafc]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
+                                  entry.isLatest
+                                    ? "bg-[#dbeafe] text-[#1d4ed8]"
+                                    : "bg-[#f1f5f9] text-[#475569]"
+                                }`}
+                              >
+                                {entry.isLatest ? "Latest" : `Previous #${entry.version}`}
+                              </span>
+                              <span className="text-[11px] font-medium text-[#64748b]">
+                                {fmtDateTime(entry.createdAt) || "Date N/A"}
+                              </span>
+                            </div>
+                            <p className="text-[13px] leading-relaxed text-[#0b1220] whitespace-pre-wrap break-words">
+                              {entry.text}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="rounded-[12px] border border-[#e9edf3] bg-[#f8fafc] px-3.5 py-2.5 text-[12.5px] text-[#64748b]">
+                        No further information provided by applicant.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* ── Send Mail Action + Custom Per-Application Note + Info Tooltip ── */}
               <div className="mt-4 rounded-[12px] border border-[#e9edf3] bg-[#f8fafc] p-3.5 space-y-3">

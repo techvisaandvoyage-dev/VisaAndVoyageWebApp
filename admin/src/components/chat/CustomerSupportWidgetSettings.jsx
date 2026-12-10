@@ -19,25 +19,34 @@ import Card from "../ui/Card";
 import Button from "../ui/Button";
 import Input, { Textarea } from "../ui/Input";
 
-const ACTION_TYPE_OPTIONS = [
-  { value: "application_status", label: "Application Status", desc: "Looks up live user applications" },
-  { value: "required_documents", label: "Required Documents", desc: "Shows document checklist" },
-  { value: "refund_policy", label: "Refund Policy", desc: "Shares refund timeline & rules" },
-  { value: "human_support", label: "Connect to Human", desc: "Escalates chat to live agent" },
-  { value: "custom_reply", label: "Custom Auto-Reply", desc: "Replies with custom bot text" },
+const BUILTIN_CHIPS = [
+  {
+    actionType: "application_status",
+    defaultLabel: "Application Status",
+    badge: "Built-in · Application Status",
+    desc: "Built-in smart flow — automatically fetches live user applications & current status.",
+  },
+  {
+    actionType: "required_documents",
+    defaultLabel: "Require Document Needed",
+    badge: "Built-in · Required Documents",
+    desc: "Built-in smart flow — automatically checks document requirements & upload status.",
+  },
+  {
+    actionType: "refund_policy",
+    defaultLabel: "Refund Related",
+    badge: "Built-in · Refund Policy",
+    desc: "Built-in smart flow — automatically shares refund rules & payment status.",
+  },
+  {
+    actionType: "human_support",
+    defaultLabel: "Talk to Human",
+    badge: "Built-in · Connect to Human",
+    desc: "Built-in smart flow — automatically escalates the conversation to a live support agent.",
+  },
 ];
 
-const DEFAULT_REPLY_HINTS = {
-  application_status:
-    "We couldn't find any visa applications under your account yet. Start an application from the home page, or connect with an executive.",
-  required_documents:
-    "Standard Visa Documents Required: Valid Passport (6+ months), Recent Photo, Bank Statement, Flight & Hotel Itinerary, Employment/Student Proof.",
-  refund_policy:
-    "Eligible refunds are processed back to your original payment method within 1-3 business days.",
-  human_support:
-    "I can connect you with one of our visa support executives right away. Click below to notify our team.",
-  custom_reply: "Enter the automatic reply shown when a user clicks this quick tab...",
-};
+const BUILTIN_CHIP_MAP = Object.fromEntries(BUILTIN_CHIPS.map((c) => [c.actionType, c]));
 
 const TEMPLATE_VARIABLES = [
   "{{userName}}",
@@ -90,10 +99,23 @@ export default function CustomerSupportWidgetSettings({
   };
 
   const addQuickTab = () => {
-    const next = [...quickTabs, { label: "New Topic", actionType: "custom_reply", replyText: "" }];
+    const next = [...quickTabs, { label: "Custom Topic", actionType: "custom_reply", replyText: "" }];
     setSettingsForm((prev) => ({ ...prev, customerChatQuickTabs: next }));
     setExpandedTabIdx(next.length - 1);
   };
+
+  const restoreBuiltinTab = (builtin) => {
+    const next = [
+      ...quickTabs,
+      { label: builtin.defaultLabel, actionType: builtin.actionType, replyText: "" },
+    ];
+    setSettingsForm((prev) => ({ ...prev, customerChatQuickTabs: next }));
+    setExpandedTabIdx(next.length - 1);
+  };
+
+  const missingBuiltins = BUILTIN_CHIPS.filter(
+    (b) => !quickTabs.some((t) => t?.actionType === b.actionType)
+  );
 
   const removeQuickTab = (idx) => {
     const next = quickTabs.filter((_, i) => i !== idx);
@@ -272,7 +294,7 @@ export default function CustomerSupportWidgetSettings({
                     <div>
                       <h3 className="text-sm font-bold text-text-primary">Quick Reply Chips</h3>
                       <p className="text-xs text-text-muted">
-                        Visitors can click these starter chips inside the chat popup. Reorder or customize replies.
+                        Built-in chips keep their fixed smart system behavior. You can reorder, rename, or add custom reply chips.
                       </p>
                     </div>
                     <Button
@@ -282,7 +304,7 @@ export default function CustomerSupportWidgetSettings({
                       leftIcon={<Plus size={14} />}
                       onClick={addQuickTab}
                     >
-                      Add Chip
+                      Add Custom Chip
                     </Button>
                   </div>
 
@@ -291,16 +313,16 @@ export default function CustomerSupportWidgetSettings({
                       <Sparkles size={22} className="mx-auto text-text-muted mb-2" />
                       <p className="text-sm font-semibold text-text-primary">No quick reply chips yet</p>
                       <p className="text-xs text-text-muted mt-1">
-                        Add quick chips like Application Status, Required Documents, or Talk to Human.
+                        Add a custom auto-reply chip or restore a built-in chip below.
                       </p>
                     </div>
                   ) : (
                     <div className="space-y-2.5">
                       {quickTabs.map((tab, idx) => {
                         const isExpanded = expandedTabIdx === idx;
-                        const actionMeta =
-                          ACTION_TYPE_OPTIONS.find((opt) => opt.value === tab.actionType) ||
-                          ACTION_TYPE_OPTIONS[4];
+                        const builtinMeta = BUILTIN_CHIP_MAP[tab.actionType] || null;
+                        const isBuiltin = Boolean(builtinMeta);
+                        const chipTypeLabel = isBuiltin ? builtinMeta.badge : "Custom Auto-Reply";
                         return (
                           <div
                             key={idx}
@@ -326,8 +348,14 @@ export default function CustomerSupportWidgetSettings({
                                 <span className="text-xs font-bold text-text-primary truncate">
                                   {tab.label || "Untitled Chip"}
                                 </span>
-                                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan/10 text-cyan border border-cyan/20 shrink-0">
-                                  {actionMeta.label}
+                                <span
+                                  className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
+                                    isBuiltin
+                                      ? "bg-surface text-text-secondary border-border"
+                                      : "bg-cyan/10 text-cyan border-cyan/20"
+                                  }`}
+                                >
+                                  {chipTypeLabel}
                                 </span>
                               </button>
 
@@ -363,69 +391,104 @@ export default function CustomerSupportWidgetSettings({
 
                             {/* Expanded Editor */}
                             {isExpanded && (
-                              <div className="px-3.5 pb-3.5 pt-2 border-t border-border/60 space-y-3">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                  <div>
-                                    <label className="block text-[11px] font-semibold text-text-secondary mb-1">
-                                      Chip Button Label
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={tab.label || ""}
-                                      placeholder="e.g. Talk to Human"
-                                      onChange={(e) => updateQuickTab(idx, { label: e.target.value })}
-                                      className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-primary focus:border-cyan focus:outline-none"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[11px] font-semibold text-text-secondary mb-1">
-                                      Action Behavior
-                                    </label>
-                                    <select
-                                      value={tab.actionType || "custom_reply"}
-                                      onChange={(e) => updateQuickTab(idx, { actionType: e.target.value })}
-                                      className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-text-primary focus:border-cyan focus:outline-none"
-                                    >
-                                      {ACTION_TYPE_OPTIONS.map((opt) => (
-                                        <option key={opt.value} value={opt.value} className="bg-surface text-text-primary">
-                                          {opt.label}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                </div>
+                              <div className="px-3.5 pb-3.5 pt-2.5 border-t border-border/60 space-y-3">
+                                {isBuiltin ? (
+                                  <>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                                      <div>
+                                        <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                                          Chip Button Label
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={tab.label || ""}
+                                          placeholder={builtinMeta.defaultLabel}
+                                          onChange={(e) => updateQuickTab(idx, { label: e.target.value })}
+                                          className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-primary focus:border-cyan focus:outline-none"
+                                        />
+                                      </div>
+                                      <div className="rounded-xl border border-border bg-surface/60 px-3 py-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="text-[11px] font-semibold text-text-secondary">
+                                            System Behavior
+                                          </span>
+                                          <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                                            Fixed
+                                          </span>
+                                        </div>
+                                        <p className="mt-1 text-[11px] text-text-muted leading-snug">
+                                          {builtinMeta.desc}
+                                        </p>
+                                      </div>
+                                    </div>
 
-                                <div>
-                                  <div className="flex items-center justify-between gap-2 mb-1">
-                                    <span className="text-[11px] font-semibold text-text-secondary">
-                                      {tab.actionType === "custom_reply"
-                                        ? "Custom Bot Reply Message"
-                                        : "Bot Reply Override (leave blank for built-in smart reply)"}
-                                    </span>
-                                    {tab.actionType !== "custom_reply" && tab.replyText && (
-                                      <button
-                                        type="button"
-                                        onClick={() => updateQuickTab(idx, { replyText: "" })}
-                                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan hover:underline cursor-pointer"
-                                      >
-                                        <RotateCcw size={10} />
-                                        Reset default
-                                      </button>
-                                    )}
-                                  </div>
-                                  <textarea
-                                    rows={tab.actionType === "required_documents" || tab.actionType === "refund_policy" ? 3 : 2}
-                                    value={tab.replyText || ""}
-                                    placeholder={DEFAULT_REPLY_HINTS[tab.actionType || "custom_reply"]}
-                                    onChange={(e) => updateQuickTab(idx, { replyText: e.target.value })}
-                                    className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-text-primary placeholder:text-text-muted/80 focus:border-cyan focus:outline-none resize-y"
-                                  />
-                                </div>
+                                    {tab.replyText ? (
+                                      <div className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface/50 px-3 py-2 text-[11px]">
+                                        <span className="text-text-muted truncate">
+                                          Custom override saved: &ldquo;{tab.replyText}&rdquo;
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => updateQuickTab(idx, { replyText: "" })}
+                                          className="inline-flex items-center gap-1 shrink-0 font-semibold text-cyan hover:underline cursor-pointer"
+                                        >
+                                          <RotateCcw size={10} />
+                                          Reset default
+                                        </button>
+                                      </div>
+                                    ) : null}
+                                  </>
+                                ) : (
+                                  <>
+                                    <div>
+                                      <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                                        Custom Chip Button Label
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={tab.label || ""}
+                                        placeholder="e.g. Visa Fee & Timeline"
+                                        onChange={(e) => updateQuickTab(idx, { label: e.target.value })}
+                                        className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-primary focus:border-cyan focus:outline-none"
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                                        Custom Auto-Reply Message
+                                      </label>
+                                      <textarea
+                                        rows={3}
+                                        value={tab.replyText || ""}
+                                        placeholder="Enter the automatic bot reply shown when a visitor clicks this custom chip..."
+                                        onChange={(e) => updateQuickTab(idx, { replyText: e.target.value })}
+                                        className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-text-primary placeholder:text-text-muted/80 focus:border-cyan focus:outline-none resize-y"
+                                      />
+                                    </div>
+                                  </>
+                                )}
                               </div>
                             )}
                           </div>
                         );
                       })}
+                    </div>
+                  )}
+
+                  {missingBuiltins.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-surface-2/25 px-3 py-2 text-[11px]">
+                      <span className="font-semibold text-text-muted">Restore built-in chips:</span>
+                      {missingBuiltins.map((builtin) => (
+                        <button
+                          key={builtin.actionType}
+                          type="button"
+                          onClick={() => restoreBuiltinTab(builtin)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-text-primary hover:border-cyan/40 transition-colors cursor-pointer"
+                        >
+                          <Plus size={11} className="text-cyan" />
+                          <span>{builtin.defaultLabel}</span>
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>

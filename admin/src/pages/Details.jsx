@@ -9,8 +9,8 @@ import Button from "../components/ui/Button";
 import { Select } from "../components/ui/Input";
 import { StatusBadge } from "../components/ui/Badge";
 import { api, SERVER_URL } from "../store/authStore";
-import { getApplicationProgress, resolveApplicationStatus } from "../utils/applicationProgress";
-import { fmtDate } from "../utils/formatDate";
+import { getApplicationProgress, resolveApplicationStatus, getFurtherInfoEntries } from "../utils/applicationProgress";
+import { fmtDate, fmtDateTime } from "../utils/formatDate";
 import { getFileUrl } from "../utils/fileUrl";
 import FilePreviewModal from "../components/ui/FilePreviewModal";
 const getTravelerNoFromDocumentPath = (path) => {
@@ -817,19 +817,53 @@ const Details = () => {
               </div>
             </Card>
 
-            {String(application.applicantNotes || "").trim() && (
-              <Card>
-                <h2 className="text-lg font-semibold text-text-primary border-b border-border pb-4 mb-4 flex items-center gap-2">
-                  <MessageSquare size={18} className="text-cyan" />
-                  Further information
-                </h2>
-                <div className="rounded-xl border border-border bg-surface-2 p-4">
-                  <p className="whitespace-pre-wrap text-sm text-text-primary">
-                    {application.applicantNotes}
-                  </p>
-                </div>
-              </Card>
-            )}
+            {(() => {
+              const furtherInfoEntries = getFurtherInfoEntries(application);
+              return (
+                <Card>
+                  <h2 className="text-lg font-semibold text-text-primary border-b border-border pb-4 mb-4 flex items-center gap-2">
+                    <MessageSquare size={18} className="text-cyan" />
+                    Further information
+                  </h2>
+                  {furtherInfoEntries.length > 0 ? (
+                    <div className="space-y-3">
+                      {furtherInfoEntries.map((entry, idx) => (
+                        <div
+                          key={`details-further-info-box-${entry.version}-${idx}`}
+                          className={`rounded-xl border p-4 ${
+                            entry.isLatest
+                              ? "border-cyan/30 bg-cyan/5"
+                              : "border-border bg-surface-2"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                            <span
+                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                entry.isLatest
+                                  ? "bg-cyan/15 text-cyan"
+                                  : "bg-surface-3 text-text-muted"
+                              }`}
+                            >
+                              {entry.isLatest ? "Latest" : `Previous #${entry.version}`}
+                            </span>
+                            <span className="text-xs text-text-muted">
+                              {fmtDateTime(entry.createdAt) || "Date N/A"}
+                            </span>
+                          </div>
+                          <p className="text-sm leading-relaxed text-text-primary whitespace-pre-wrap break-words">
+                            {entry.text}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-text-muted">
+                      No further information provided by applicant.
+                    </p>
+                  )}
+                </Card>
+              );
+            })()}
 
             <Card>
               <div className={`rounded-xl border p-4 mb-5 ${progress.allDocumentsUploaded ? "border-emerald-500/30 bg-emerald-500/5" : "border-amber-500/30 bg-amber-500/5"}`}>

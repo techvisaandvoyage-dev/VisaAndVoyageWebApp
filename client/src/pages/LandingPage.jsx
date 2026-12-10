@@ -12,12 +12,11 @@ import {
   useRef,
   useCallback,
   useMemo,
-  startTransition,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Search, MapPin, CheckCircle, Clock, Globe, Users, CreditCard, Plane, HeartHandshake, Smile,
-  ShieldCheck, FileText, Lock, Zap, X, ChevronDown, CalendarDays,
+  ShieldCheck, FileText, Lock, Zap, X,
 } from "lucide-react";
 
 const AVAILABLE_ICONS = {
@@ -26,15 +25,15 @@ const AVAILABLE_ICONS = {
 };
 import Navbar from "../components/layout/Navbar";
 import LandingCountriesGrid from "../components/landing/LandingCountriesGrid";
+import SearchResultsDropdown from "../components/search/SearchResultsDropdown";
 import { normalizeCountryFromApi, useCountries } from "../hooks/useCountries";
+import { useDestinationSuggestions } from "../hooks/useDestinationSuggestions";
 import { api, useAuthStore } from "../store/authStore";
 import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../utils/configCache";
 import { useUIStore } from "../store/uiStore";
-import { getCountryFlagEmoji, getCountrySearchHint, matchesCountrySearch } from "../utils/countrySearch";
+import { rankCountrySearchMatches } from "../utils/countrySearch";
 import { getCountryRouteId } from "../utils/countryRouting";
 
-const GEOCODE_DEBOUNCE_MS = 680;
-const GEOCODE_MIN_CHARS = 3;
 const INITIAL_COUNTRY_CARD_COUNT = 10;
 const Footer = lazy(() => import("../components/layout/Footer"));
 
@@ -153,10 +152,8 @@ const LandingPage = () => {
   const searchInputRef = useRef(null);
   const searchAnchorRef = useRef(null);
   const filterAnchorRef = useRef(null);
-  const searchFormRef = useRef(null);
-  const geocodeAbortRef = useRef(null);
+  const heroSearchContainerRef = useRef(null);
   const popularFetchStartedRef = useRef(false);
-  const geocodeReqSeq = useRef(0);
   const homeExitGuardRef = useRef(false);
   const { countries: allCountries, trendingCountries, display: countryDisplay, documentCatalog } = useCountries();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -367,10 +364,45 @@ const LandingPage = () => {
   const setSearchDestination = useUIStore((state) => state.setSearchQuery);
   const clearSearchQuery = useUIStore((state) => state.clearSearchQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  /** Full place list from Nominatim — updated in startTransition to keep typing smooth. */
-  const [geocodePlaces, setGeocodePlaces] = useState([]);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
+
+  const {
+    rankedCountries: rankedSearchCountries,
+    geocodePlaces,
+    geocodeLoading,
+    suggestionRows,
+    recentCountries,
+    popularCountries,
+    recordRecentCountry,
+    clearRecentSearches,
+  } = useDestinationSuggestions({
+    query: searchDestination,
+    countries: allCountries,
+    trendingCountries,
+    enabled: Boolean(searchDestination.trim()) || isSearchFocused,
+    maxCountryMatches: 10,
+    maxTotalRows: 18,
+  });
 
   const searchTerm = searchDestination.trim().toLowerCase();
+
+  useEffect(() => {
+    setActiveSuggestionIdx(-1);
+  }, [searchDestination, isSearchFocused]);
+
+  useEffect(() => {
+    const handleOutsideHeroSearch = (event) => {
+      if (heroSearchContainerRef.current && !heroSearchContainerRef.current.contains(event.target)) {
+        setIsSearchFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideHeroSearch);
+    document.addEventListener("touchstart", handleOutsideHeroSearch);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideHeroSearch);
+      document.removeEventListener("touchstart", handleOutsideHeroSearch);
+    };
+  }, []);
 
   // Reset visible count when search changes
   useEffect(() => {
@@ -386,27 +418,28 @@ const LandingPage = () => {
     }
   }, [location.search, setSearchDestination]);
 
+  const scrollToResultsGrid = useCallback(() => {
+    const el = document.getElementById("destinations") || document.getElementById("grid");
+    if (el?.scrollIntoView) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
+
   // Listen for search submissions triggered from Navbar
   useEffect(() => {
     const onNavbarSubmit = (e) => {
       const term = (e.detail || searchDestination).trim();
       if (!term) return;
-      const localMatches = allCountries.filter((country) => matchesCountrySearch(country, term));
-      if (localMatches.length >= 1) {
-        scrollToCountry(getCountryRouteId(localMatches[0]));
-      } else {
-        const grid = document.getElementById("grid");
-        if (grid) grid.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      setIsSearchFocused(false);
+      scrollToResultsGrid();
     };
     window.addEventListener("vb:submit-search", onNavbarSubmit);
     return () => window.removeEventListener("vb:submit-search", onNavbarSubmit);
-  }, [allCountries, searchDestination, scrollToCountry]);
+  }, [searchDestination, scrollToResultsGrid]);
 
   useEffect(() => {
     const resetHomeSearch = () => {
       clearSearchQuery();
-      setGeocodePlaces([]);
       setIsSearchFocused(false);
     };
 
@@ -417,98 +450,13 @@ const LandingPage = () => {
   useEffect(() => {
     if (!location.state?.resetSearch) return;
     clearSearchQuery();
-    setGeocodePlaces([]);
     setIsSearchFocused(false);
     window.history.replaceState(
       { ...window.history.state, usr: { ...window.history.state?.usr, resetSearch: false } },
       "",
       window.location.href
     );
-  }, [location.state]);
-
-  useEffect(() => {
-    const q = searchDestination.trim();
-    if (q.length < GEOCODE_MIN_CHARS) {
-      geocodeAbortRef.current?.abort();
-      startTransition(() => setGeocodePlaces([]));
-      return undefined;
-    }
-
-    geocodeAbortRef.current?.abort();
-    const controller = new AbortController();
-    geocodeAbortRef.current = controller;
-
-    const seq = ++geocodeReqSeq.current;
-    const timer = setTimeout(async () => {
-      try {
-        const { data } = await api.get("/geocode/places", {
-          params: { q, limit: 24 },
-          signal: controller.signal,
-        });
-        if (seq !== geocodeReqSeq.current) return;
-        if (!data?.success) {
-          startTransition(() => setGeocodePlaces([]));
-          return;
-        }
-        const nextPlaces =
-          Array.isArray(data.places) && data.places.length > 0
-            ? data.places
-            : Array.isArray(data.matches) && data.matches.length > 0
-              ? data.matches.map((m) => ({
-                  placeKey: `country-${m.id}`,
-                  primaryLabel: m.name,
-                  detailLabel: m.hint?.replace(/^Includes /, "") || m.name,
-                  countrySlug: m.id,
-                  countryName: m.name,
-                }))
-              : [];
-
-        startTransition(() => setGeocodePlaces(nextPlaces));
-      } catch (err) {
-        if (controller.signal.aborted || err?.code === "ERR_CANCELED") return;
-        if (seq === geocodeReqSeq.current) startTransition(() => setGeocodePlaces([]));
-      }
-    }, GEOCODE_DEBOUNCE_MS);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchDestination]);
-
-  const suggestionRows = useMemo(() => {
-    if (!searchTerm) return [];
-    const localList = allCountries
-      .filter((country) => matchesCountrySearch(country, searchTerm))
-      .slice(0, 10);
-    const rows = [];
-    const seenPlace = new Set();
-    for (const c of localList) {
-      rows.push({
-        kind: "country",
-        key: `local-${c.id}`,
-        country: c,
-        hint: getCountrySearchHint(c, searchTerm),
-      });
-    }
-    for (const p of geocodePlaces) {
-      const pk = p.placeKey || `${p.countrySlug}-${p.primaryLabel}`;
-      if (seenPlace.has(pk)) continue;
-      seenPlace.add(pk);
-      const country = allCountries.find(
-        (c) => c.id === p.countrySlug || c.name === p.countryName
-      );
-      if (!country) continue;
-      rows.push({
-        kind: "place",
-        key: `place-${pk}`,
-        country,
-        primaryLabel: p.primaryLabel,
-        detailLabel: p.detailLabel || p.countryName,
-      });
-    }
-    return rows.slice(0, 42);
-  }, [searchTerm, allCountries, geocodePlaces]);
+  }, [location.state, clearSearchQuery]);
 
   const filteredCountries = useMemo(() => {
     let baseList = [];
@@ -533,11 +481,13 @@ const LandingPage = () => {
         baseList = allCountries.length > 0 ? allCountries : trendingCountries;
       }
     } else {
-      const local = allCountries.filter((country) => matchesCountrySearch(country, term));
+      const local = rankedSearchCountries.length
+        ? rankedSearchCountries
+        : rankCountrySearchMatches(allCountries, term);
       const byId = new Map(local.map((c) => [getCountryRouteId(c), c]));
       for (const p of geocodePlaces) {
         const country = allCountries.find(
-          (c) => c.id === p.countrySlug || c.name === p.countryName
+          (c) => c.id === p.countrySlug || c.slug === p.countrySlug || c.name === p.countryName
         );
         const routeId = getCountryRouteId(country);
         if (country && !byId.has(routeId)) byId.set(routeId, country);
@@ -552,7 +502,7 @@ const LandingPage = () => {
     if (selectedEntryType !== "Any Entry Type") baseList = baseList.filter((c) => c.entryType === selectedEntryType);
     
     return baseList;
-  }, [searchDestination, popularCountryCards, trendingCountries, allCountries, geocodePlaces, selectedVisaType, selectedValidity, selectedLengthOfStay, selectedEntryType, popularCountriesLoading]);
+  }, [searchDestination, popularCountryCards, trendingCountries, allCountries, rankedSearchCountries, geocodePlaces, selectedVisaType, selectedValidity, selectedLengthOfStay, selectedEntryType, popularCountriesLoading]);
 
   const shouldShowPopularCountriesLoading =
     !searchDestination.trim() &&
@@ -569,65 +519,61 @@ const LandingPage = () => {
     [displayedCountries]
   );
 
-  useEffect(() => {
-    const term = searchDestination.trim();
-    if (!term || allCountries.length === 0) return;
-
-    const merged = new Map();
-    for (const c of allCountries.filter((country) => matchesCountrySearch(country, term))) {
-      merged.set(getCountryRouteId(c), c);
-    }
-    for (const p of geocodePlaces) {
-      const c = allCountries.find(
-        (x) => x.id === p.countrySlug || x.name === p.countryName
-      );
-      if (c) merged.set(getCountryRouteId(c), c);
-    }
-    const list = Array.from(merged.values());
-    if (list.length !== 1) return;
-
-    const id = getCountryRouteId(list[0]);
-    const timer = setTimeout(() => scrollToCountry(id), 240);
-    return () => clearTimeout(timer);
-  }, [searchDestination, allCountries, scrollToCountry, geocodePlaces]);
+  const handleNavigateDestination = useCallback(
+    (country) => {
+      if (!country) return;
+      recordRecentCountry(country);
+      navigate(`/destination/${encodeURIComponent(getCountryRouteId(country))}`);
+    },
+    [navigate, recordRecentCountry]
+  );
 
   const handleSuggestionRowClick = (row) => {
     setIsSearchFocused(false);
-    if (row.kind === "country") {
-      setSearchDestination(row.country.name);
-      setTimeout(() => scrollToCountry(getCountryRouteId(row.country)), 150);
-      return;
+    if (row?.country) {
+      handleNavigateDestination(row.country);
     }
-    setSearchDestination(row.primaryLabel);
-    setTimeout(() => scrollToCountry(getCountryRouteId(row.country)), 150);
   };
 
   const handleSearch = (e) => {
     e.preventDefault();
-    setIsSearchFocused(false);
-    const term = searchDestination.trim();
-    if (!term) {
+    if (activeSuggestionIdx >= 0 && suggestionRows[activeSuggestionIdx]) {
+      handleSuggestionRowClick(suggestionRows[activeSuggestionIdx]);
       return;
     }
 
-    const localMatches = allCountries.filter((country) => matchesCountrySearch(country, term));
-    if (localMatches.length >= 1) {
-      setTimeout(() => scrollToCountry(getCountryRouteId(localMatches[0])), 150);
-      return;
-    }
-    const p = geocodePlaces[0];
-    if (p) {
-      const c = allCountries.find(
-        (x) => x.id === p.countrySlug || x.name === p.countryName
-      );
-      if (c) setTimeout(() => scrollToCountry(getCountryRouteId(c)), 150);
+    setIsSearchFocused(false);
+    const term = searchDestination.trim();
+    if (!term) return;
+
+    if (filteredCountries.length === 1) {
+      scrollToCountry(getCountryRouteId(filteredCountries[0]));
+    } else {
+      scrollToResultsGrid();
     }
   };
 
-  const handleNavigateDestination = useCallback(
-    (country) => navigate(`/destination/${encodeURIComponent(getCountryRouteId(country))}`),
-    [navigate]
-  );
+  const handleHeroKeyDown = (e) => {
+    if (e.key === "Escape") {
+      setIsSearchFocused(false);
+      return;
+    }
+    if (!isSearchFocused || suggestionRows.length === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveSuggestionIdx((prev) => (prev + 1) % suggestionRows.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveSuggestionIdx((prev) =>
+        prev <= 0 ? suggestionRows.length - 1 : prev - 1
+      );
+    } else if (e.key === "Enter" && activeSuggestionIdx >= 0) {
+      e.preventDefault();
+      const targetRow = suggestionRows[activeSuggestionIdx];
+      if (targetRow) handleSuggestionRowClick(targetRow);
+    }
+  };
 
   useEffect(() => {
     const handleGlobalTyping = (event) => {
@@ -720,102 +666,84 @@ const LandingPage = () => {
 
       <section className="hero" id="hero">
         <div ref={searchAnchorRef} className="relative w-full">
-          <form
-            onSubmit={handleSearch}
-            autoComplete="off"
-            className="sbx"
-            role="search"
-            aria-label="Search visa destinations"
-          >
-            <input
-              ref={searchInputRef}
-              type="search"
+          <div ref={heroSearchContainerRef} className="relative w-full">
+            <form
+              onSubmit={handleSearch}
               autoComplete="off"
-              placeholder={heroSearchPlaceholder}
-              value={searchDestination}
-              onChange={(e) => setSearchDestination(e.target.value)}
-              onFocus={() => setIsSearchFocused(true)}
-              onBlur={(e) => {
-                const nextFocused = e.relatedTarget;
-                if (searchFormRef.current?.contains(nextFocused)) return;
-                window.setTimeout(() => setIsSearchFocused(false), 120);
-              }}
-              aria-label={heroSearchPlaceholder}
-              id="hero-destination-input"
-              autoFocus
-            />
-            {searchDestination ? (
+              className="sbx"
+              role="search"
+              aria-label="Search visa destinations"
+            >
+              <input
+                ref={searchInputRef}
+                type="search"
+                autoComplete="off"
+                placeholder={heroSearchPlaceholder}
+                value={searchDestination}
+                onChange={(e) => {
+                  setSearchDestination(e.target.value);
+                  setIsSearchFocused(true);
+                }}
+                onFocus={() => setIsSearchFocused(true)}
+                onKeyDown={handleHeroKeyDown}
+                aria-label={heroSearchPlaceholder}
+                id="hero-destination-input"
+              />
+              {searchDestination ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSearchQuery();
+                    setIsSearchFocused(true);
+                    searchInputRef.current?.focus();
+                  }}
+                  className="sbx-clear"
+                  aria-label="Clear search"
+                >
+                  <X size={18} />
+                </button>
+              ) : null}
               <button
-                type="button"
-                onClick={() => {
+                type="submit"
+                className="b rb"
+                aria-label="Search destinations"
+              >
+                <Search size={22} />
+              </button>
+            </form>
+
+            {isSearchFocused && (
+              <SearchResultsDropdown
+                query={searchDestination}
+                suggestionRows={suggestionRows}
+                totalCountryMatches={filteredCountries.length}
+                recentCountries={recentCountries}
+                popularCountries={popularCountries}
+                geocodeLoading={geocodeLoading}
+                activeIndex={activeSuggestionIdx}
+                onSelectRow={handleSuggestionRowClick}
+                onSelectCountry={(country) => {
+                  setIsSearchFocused(false);
+                  handleNavigateDestination(country);
+                }}
+                onShowAllResults={
+                  filteredCountries.length > 1
+                    ? () => {
+                        setIsSearchFocused(false);
+                        scrollToResultsGrid();
+                      }
+                    : undefined
+                }
+                onClearRecent={clearRecentSearches}
+                onClearSearch={() => {
                   clearSearchQuery();
                   searchInputRef.current?.focus();
                 }}
-                className="sbx-clear"
-                aria-label="Clear search"
-              >
-                <X size={18} />
-              </button>
-            ) : null}
-            <button
-              type="submit"
-              className="b rb"
-              aria-label="Search destinations"
-            >
-              <Search size={22} />
-            </button>
-
-            {searchTerm && isSearchFocused && (
-              <div className="absolute left-0 right-0 top-[calc(100%+14px)] z-30 text-left">
-                <div
-                  ref={searchFormRef}
-                  className="max-h-[min(70vh,520px)] overflow-hidden rounded-[var(--r)] bg-[var(--bg)] shadow-[var(--cs)]"
-                >
-                  {suggestionRows.length > 0 ? (
-                    <div className="overflow-y-auto overscroll-contain">
-                      {suggestionRows.map((row) => (
-                        <button
-                          type="button"
-                          key={row.key}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => handleSuggestionRowClick(row)}
-                          className="w-full flex items-start justify-between gap-3 px-5 py-3.5 text-sm text-[var(--ink)] hover:bg-[#607938]/10 transition-colors text-left"
-                        >
-                          <span className="flex flex-col gap-0.5 min-w-0 flex-1">
-                            {row.kind === "country" ? (
-                              <>
-                                <span className="font-semibold truncate">{row.country.name}</span>
-                                {row.hint ? (
-                                  <span className="text-xs text-[var(--mu)]">{row.hint}</span>
-                                ) : null}
-                              </>
-                            ) : (
-                              <>
-                                <span className="flex items-center gap-2 font-semibold text-[var(--ink)] min-w-0">
-                                  <MapPin size={14} className="text-[var(--ac)] flex-shrink-0 mt-0.5" />
-                                  <span className="truncate">{row.primaryLabel}</span>
-                                </span>
-                                <span className="text-xs text-[var(--mu)] pl-6 truncate">
-                                  {row.detailLabel}
-                                </span>
-                              </>
-                            )}
-                          </span>
-                          <span className="w-9 h-9 rounded-full bg-[var(--bg)] flex items-center justify-center text-lg shadow-[var(--rs)] flex-shrink-0">
-                            {getCountryFlagEmoji(row.country.name, row.country.flagEmoji)}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="px-5 py-4 text-sm text-[var(--mu)]">
-                      No matching destinations found.
-                    </div>
-                  )}
-                </div>
-              </div>
+                className="left-0 right-0 w-full top-[calc(100%+10px)]"
+                maxHeightClass="max-h-[min(60vh,420px)]"
+              />
             )}
-          </form>
+          </div>
         </div>
       </section>
 
@@ -838,6 +766,10 @@ const LandingPage = () => {
       <LandingCountriesGrid
         countryIdsKey={countryIdsKey}
         filteredCountries={displayedCountries}
+        totalMatchesCount={filteredCountries.length}
+        activeSearchQuery={searchDestination.trim()}
+        onClearSearch={clearSearchQuery}
+        popularDestinations={popularCountries.length ? popularCountries : popularCountryCards}
         countryCardRefs={countryCardRefs}
         display={countryDisplay}
         documentCatalog={documentCatalog}

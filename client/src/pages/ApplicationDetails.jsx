@@ -910,6 +910,19 @@ const ApplicationDetails = () => {
   }, [travelerCount]);
 
   const bookingApplicantNotes = String(booking?.applicantNotes ?? "");
+  const savedApplicantNoteEntries = useMemo(() => {
+    const history = Array.isArray(booking?.applicantNotesHistory)
+      ? booking.applicantNotesHistory
+          .map((entry) => String(entry?.text || "").trim())
+          .filter(Boolean)
+      : [];
+    if (history.length > 0) return history;
+    return bookingApplicantNotes
+      .trim()
+      .split(/\n{2,}/)
+      .map((chunk) => chunk.trim())
+      .filter(Boolean);
+  }, [booking?.applicantNotesHistory, bookingApplicantNotes]);
   const activeApplicantNotes = applicantNotesDraft;
   const showLegacyUploadSections = false;
   const hashRequestedUploadSection = (location.hash || "").replace(/^#/, "") === "document-upload-section";
@@ -3459,7 +3472,7 @@ const ApplicationDetails = () => {
                             {dashCopy.detailsSaveMessageButtonText || "Save message"}
                           </button>
                         </div>
-                        {String(booking.applicantNotes || "").trim() && (
+                        {savedApplicantNoteEntries.length > 0 && (
                           <div className="ad-notes-saved">
                             <div className="ad-notes-saved-h">
                               <span>
@@ -3471,15 +3484,15 @@ const ApplicationDetails = () => {
                               </span>
                             </div>
                             <div className="ad-notes-list">
-                              {String(booking.applicantNotes || "")
-                                .trim()
-                                .split(/\n+/)
-                                .filter((line) => line.trim())
-                                .map((line, idx) => (
-                                  <div key={`saved-note-${idx}`} className="ad-notes-item">
-                                    {line.trim()}
-                                  </div>
-                                ))}
+                              {savedApplicantNoteEntries.map((entryText, idx) => (
+                                <p
+                                  key={`saved-note-${idx}`}
+                                  className="ad-notes-item"
+                                  style={{ padding: "10px 14px", lineHeight: 1.6 }}
+                                >
+                                  {entryText}
+                                </p>
+                              ))}
                             </div>
                           </div>
                         )}
@@ -3493,15 +3506,15 @@ const ApplicationDetails = () => {
                           </span>
                         </div>
                         <div className="ad-notes-list">
-                          {String(booking.applicantNotes || "")
-                            .trim()
-                            .split(/\n+/)
-                            .filter((line) => line.trim())
-                            .map((line, idx) => (
-                              <div key={`readonly-note-${idx}`} className="ad-notes-item">
-                                {line.trim()}
-                              </div>
-                            ))}
+                          {savedApplicantNoteEntries.map((entryText, idx) => (
+                            <p
+                              key={`readonly-note-${idx}`}
+                              className="ad-notes-item"
+                              style={{ padding: "10px 14px", lineHeight: 1.6 }}
+                            >
+                              {entryText}
+                            </p>
+                          ))}
                         </div>
                       </div>
                     )}

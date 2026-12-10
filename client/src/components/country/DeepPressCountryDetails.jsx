@@ -6,6 +6,8 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FileCheck,
   FileText,
   Info as InfoIcon,
@@ -17,6 +19,7 @@ import {
 } from "lucide-react";
 import Navbar from "../layout/Navbar";
 import Footer from "../layout/Footer";
+import CountryFlagBadge from "../ui/CountryFlagBadge";
 import "./deepPressCountryDetails.css";
 
 const inr = (value) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
@@ -176,6 +179,8 @@ export default function DeepPressCountryDetails(props) {
   const targetTabRef = useRef(null);
   const clickTimeoutRef = useRef(null);
   const tabButtonsRef = useRef({});
+  const tabTrackRef = useRef(null);
+  const [tabScrollState, setTabScrollState] = useState({ left: false, right: false });
   const refs = useRef({});
   const heroRef = useRef(null);
   const info = (country?.visaInformation?.items || []).filter((item) => item?.enabled !== false && item?.value);
@@ -228,10 +233,17 @@ export default function DeepPressCountryDetails(props) {
       body.style.setProperty("--dp-fade-top", `${overflows ? Math.min(20, body.scrollTop) : 0}px`);
     };
 
-    const getStackBaseTop = () => (window.innerWidth >= 1200 ? 94 : 157);
+    const getStackBaseTop = () => {
+      if (window.innerWidth >= 1200) return 94;
+      if (window.innerWidth <= 640) return 124;
+      return 157;
+    };
+
+    const isDesktopStackMode = () => window.innerWidth > 1000 && !reducedMotion.matches;
 
     const measure = () => {
       const baseStackTop = getStackBaseTop();
+      const desktopStack = isDesktopStackMode();
       const bottomSpace = window.innerWidth <= 1000 ? 112 : 24;
       cards.forEach((node, index) => {
         const top = baseStackTop + index * 14;
@@ -250,8 +262,8 @@ export default function DeepPressCountryDetails(props) {
           + heading.offsetHeight + parseFloat(headingStyle.marginBottom);
         const bodyHeight = Math.max(80, available - chrome);
         body.style.height = "auto";
-        body.style.maxHeight = reducedMotion.matches ? "none" : `${bodyHeight}px`;
-        const overflow = reducedMotion.matches ? 0 : Math.max(0, inner.offsetHeight - body.clientHeight);
+        body.style.maxHeight = desktopStack ? `${bodyHeight}px` : "none";
+        const overflow = desktopStack ? Math.max(0, inner.offsetHeight - body.clientHeight) : 0;
         node.nextElementSibling.style.height = `${overflow}px`;
         node.dataset.scrollDistance = overflow;
         updateFade(body);
@@ -263,7 +275,7 @@ export default function DeepPressCountryDetails(props) {
       const rail = layout?.lastElementChild;
       const priceCard = rail?.firstElementChild;
       if (rail && last) {
-        if (window.innerWidth > 1000 && !reducedMotion.matches) {
+        if (desktopStack) {
           const priceCardHeight = priceCard ? priceCard.offsetHeight : 0;
           const minLastHeight = Math.max(0, priceCardHeight - nodes.length * 14);
           const nextLastMinHeight = minLastHeight > 0 ? `${minLastHeight}px` : "";
@@ -304,14 +316,24 @@ export default function DeepPressCountryDetails(props) {
       }));
 
       // 2. Compute active tab & scroll distances
+      const desktopStack = isDesktopStackMode();
+      const mobileFocusLine = Math.max(baseStackTop + 140, Math.round(window.innerHeight * 0.42));
       let next = tabs[0]?.[0] || "";
       const bodyScrollTargets = nodes.map((node, index) => {
         const top = baseStackTop + (index + 1) * 14;
         const start = startTops[index];
         const distance = Number(node.dataset.scrollDistance || 0);
-        if (start <= top + 24) next = node.id;
+        const threshold = desktopStack ? top + 24 : mobileFocusLine;
+        if (start <= threshold) next = node.id;
         return Math.min(distance, Math.max(0, top - start));
       });
+      if (
+        !desktopStack &&
+        nodes.length > 0 &&
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40
+      ) {
+        next = nodes[nodes.length - 1].id;
+      }
 
       const lastGeometry = geometry.get(last);
       const lastRect = lastGeometry && {
@@ -353,7 +375,7 @@ export default function DeepPressCountryDetails(props) {
       });
 
       cardPositions.forEach(({ node, offset, top: currentTop, bottom: cardBottom }, index) => {
-        if (reducedMotion.matches) {
+        if (!desktopStack) {
           if (appliedOffsets.has(node)) {
             node.style.transform = "";
             appliedOffsets.delete(node);
@@ -362,6 +384,7 @@ export default function DeepPressCountryDetails(props) {
             node.style.clipPath = "";
             appliedClips.delete(node);
           }
+          node.classList.remove("dp-card-behind");
           return;
         }
 
@@ -488,6 +511,46 @@ export default function DeepPressCountryDetails(props) {
     };
   }, [tabs]);
 
+  useEffect(() => {
+    const track = tabTrackRef.current;
+    if (!track) return undefined;
+
+    const updateTabOverflow = () => {
+      const maxScroll = track.scrollWidth - track.clientWidth;
+      setTabScrollState({
+        left: track.scrollLeft > 6,
+        right: maxScroll > 6 && track.scrollLeft < maxScroll - 6,
+      });
+    };
+
+    updateTabOverflow();
+    track.addEventListener("scroll", updateTabOverflow, { passive: true });
+    window.addEventListener("resize", updateTabOverflow, { passive: true });
+    return () => {
+      track.removeEventListener("scroll", updateTabOverflow);
+      window.removeEventListener("resize", updateTabOverflow);
+    };
+  }, [tabs]);
+
+  useEffect(() => {
+    const track = tabTrackRef.current;
+    const btn = tabButtonsRef.current?.[active];
+    if (!track || !btn || track.offsetParent === null) return;
+
+    const targetLeft = btn.offsetLeft - (track.clientWidth - btn.offsetWidth) / 2;
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    const clampedLeft = Math.max(0, Math.min(maxScroll, targetLeft));
+    if (Math.abs(track.scrollLeft - clampedLeft) > 4) {
+      track.scrollTo({ left: clampedLeft, behavior: "smooth" });
+    }
+  }, [active, tabs]);
+
+  const scrollTabsBy = (delta) => {
+    const track = tabTrackRef.current;
+    if (!track) return;
+    track.scrollBy({ left: delta, behavior: "smooth" });
+  };
+
   const visit = (id) => {
     const node = refs.current[id];
     if (!node) return;
@@ -498,15 +561,16 @@ export default function DeepPressCountryDetails(props) {
     if (clickTimeoutRef.current) clearTimeout(clickTimeoutRef.current);
     clickTimeoutRef.current = setTimeout(() => {
       targetTabRef.current = null;
-    }, 850);
+    }, window.innerWidth <= 1000 ? 450 : 850);
 
-    const btn = tabButtonsRef.current?.[id];
-    if (btn && btn.offsetParent !== null && btn.scrollIntoView) {
-      btn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-    }
-
-    const fallbackTop = window.innerWidth >= 1200 ? 94 : 157;
-    const top = parseFloat(node.style.getPropertyValue("--dp-stack-top")) || fallbackTop;
+    const fallbackTop =
+      window.innerWidth >= 1200 ? 94 : window.innerWidth <= 640 ? 120 : 148;
+    const isDesktopStack =
+      window.innerWidth > 1000 &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const top = isDesktopStack
+      ? parseFloat(node.style.getPropertyValue("--dp-stack-top")) || fallbackTop
+      : fallbackTop;
     const startEl = node.previousElementSibling;
     const targetY = window.scrollY + (startEl ? startEl.getBoundingClientRect().top : 0) - top;
 
@@ -552,18 +616,52 @@ export default function DeepPressCountryDetails(props) {
     <div className="deep-press-country">
       <Navbar centerContent={inlineTabsNav} />
       <nav className="dp-tabs" aria-label="Country detail sections">
-        <div>
-          {tabs.map(([id, label]) => (
-            <button
-              key={id}
-              ref={(el) => { tabButtonsRef.current[id] = el; }}
-              type="button"
-              className={active === id ? "is-active" : ""}
-              onClick={() => visit(id)}
-            >
-              {label}
-            </button>
-          ))}
+        <div
+          className={`dp-tabs-shell ${tabScrollState.left ? "can-scroll-left" : ""} ${
+            tabScrollState.right ? "can-scroll-right" : ""
+          }`}
+        >
+          {tabScrollState.left && (
+            <div className="dp-tabs-fade is-left">
+              <button
+                type="button"
+                className="dp-tabs-nav-btn"
+                onClick={() => scrollTabsBy(-150)}
+                aria-label="Scroll sections left"
+              >
+                <ChevronLeft size={15} />
+              </button>
+            </div>
+          )}
+
+          <div ref={tabTrackRef} className="dp-tabs-track" role="tablist">
+            {tabs.map(([id, label]) => (
+              <button
+                key={id}
+                ref={(el) => { tabButtonsRef.current[id] = el; }}
+                type="button"
+                role="tab"
+                aria-selected={active === id}
+                className={`dp-tab-pill ${active === id ? "is-active" : ""}`}
+                onClick={() => visit(id)}
+              >
+                {getInlineTabLabel(id, label)}
+              </button>
+            ))}
+          </div>
+
+          {tabScrollState.right && (
+            <div className="dp-tabs-fade is-right">
+              <button
+                type="button"
+                className="dp-tabs-nav-btn"
+                onClick={() => scrollTabsBy(150)}
+                aria-label="Scroll sections right"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
         </div>
       </nav>
 
@@ -582,8 +680,8 @@ export default function DeepPressCountryDetails(props) {
         <div className="dp-content">
           <header ref={heroRef} className="dp-hero">
             <div>
-              <span className="dp-flag" role="img" aria-label={`${country.name} flag`}>
-                {country.flagEmoji || "🌍"}
+              <span className="dp-flag">
+                <CountryFlagBadge country={country} sizeClass="h-14 w-14 sm:h-16 sm:w-16" />
               </span>
               <span className="dp-chip">
                 <BadgeCheck size={15} />100% online process
@@ -759,7 +857,7 @@ export default function DeepPressCountryDetails(props) {
           </div>
         </div>
 
-        <div className="dp-rail">
+        <div className="dp-rail" data-mobile-sticky-bar="true">
           <PriceCard
             country={country}
             travelerCount={travelerCount}
