@@ -160,17 +160,17 @@ const StatusPill = ({ children, tone = "green", onClick }) => {
 };
 
 const OverviewRow = ({ icon: Icon, label, value, valueTone = "green", onValueClick }) => (
-  <div className="flex items-center justify-between gap-4 py-3">
-    <div className="flex items-center gap-3 text-sm font-medium text-[var(--dp-muted,#6E6A59)]">
-      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-sm-inner-drop-shadow)]">
-        <Icon size={16} />
+  <div className="flex items-center justify-between gap-2.5 sm:gap-4 py-2.5 sm:py-3">
+    <div className="flex min-w-0 items-center gap-2.5 sm:gap-3 text-[13px] sm:text-sm font-medium text-[var(--dp-muted,#6E6A59)]">
+      <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-sm-inner-drop-shadow)]">
+        <Icon size={15} />
       </span>
-      <span>{label}</span>
+      <span className="truncate">{label}</span>
     </div>
     {typeof value === "string" && ["green", "blue", "amber", "zinc"].includes(valueTone) ? (
       <StatusPill tone={valueTone} onClick={onValueClick}>{value}</StatusPill>
     ) : (
-      <span className="text-sm font-bold text-[var(--dp-ink,#2D2B22)]">{value}</span>
+      <span className="shrink-0 text-[13px] sm:text-sm font-bold text-[var(--dp-ink,#2D2B22)]">{value}</span>
     )}
   </div>
 );
@@ -178,15 +178,15 @@ const OverviewRow = ({ icon: Icon, label, value, valueTone = "green", onValueCli
 const SectionShell = ({ icon: Icon, title, children, className = "" }) => (
   <Card
     padding="none"
-    className={`flex h-full flex-col overflow-visible rounded-[26px] border-0 bg-[var(--dp-bg,#EEDFC7)] ![box-shadow:var(--master-outer-drop-shadow)] ${className}`}
+    className={`flex h-full flex-col overflow-visible rounded-[22px] sm:rounded-[26px] border-0 bg-[var(--dp-bg,#EEDFC7)] ![box-shadow:var(--master-outer-drop-shadow)] ${className}`}
   >
-    <div className="flex items-center gap-3 rounded-t-[26px] border-b border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_10%,transparent)] px-7 py-5">
-      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-transparent text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-sm-inner-drop-shadow)]">
-        <Icon size={19} />
+    <div className="flex items-center gap-2.5 sm:gap-3 rounded-t-[22px] sm:rounded-t-[26px] border-b border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_10%,transparent)] px-4 py-4 sm:px-7 sm:py-5">
+      <span className="flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-transparent text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-sm-inner-drop-shadow)]">
+        <Icon size={18} />
       </span>
-      <h2 className="text-[1.3rem] font-extrabold tracking-tight text-[var(--dp-ink,#2D2B22)]">{title}</h2>
+      <h2 className="text-[1.08rem] sm:text-[1.3rem] font-extrabold tracking-tight text-[var(--dp-ink,#2D2B22)]">{title}</h2>
     </div>
-    <div className="flex flex-1 flex-col px-7 py-6">{children}</div>
+    <div className="flex flex-1 flex-col px-4 py-4 sm:px-7 sm:py-6">{children}</div>
   </Card>
 );
 
@@ -753,29 +753,29 @@ const ProfilePage = () => {
     <div className="compact-application min-h-screen bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-ink,#2D2B22)] flex flex-col">
       <Navbar />
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 px-4 py-5 pb-12 sm:px-6 lg:px-10">
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 sm:gap-5 px-3.5 pt-4 pb-24 sm:px-6 sm:py-5 sm:pb-12 lg:px-10">
         <div className="flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={handleBack}
-            className="group inline-flex h-[38px] items-center gap-2 rounded-[12px] border-0 bg-[var(--dp-bg,#EEDFC7)] pl-3 pr-4 text-[14px] font-semibold text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:text-[var(--dp-accent,#607938)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
+            className="group inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border-0 bg-[var(--dp-bg,#EEDFC7)] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:text-[var(--dp-accent,#607938)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
             aria-label="Go back"
           >
-            <ArrowLeft size={16} strokeWidth={2.2} className="group-hover:-translate-x-[3px] transition-transform duration-150" />
+            <ArrowLeft size={15} strokeWidth={2.2} className="group-hover:-translate-x-[3px] transition-transform duration-150" />
             <span>Back</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[290px_minmax(0,1fr)] items-start">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[290px_minmax(0,1fr)] items-start">
           {/* Profile Sidebar: Compact Identity Card + Navigation */}
-          <aside className="rounded-[26px] border-0 bg-[var(--dp-bg,#EEDFC7)] p-5 ![box-shadow:var(--master-outer-drop-shadow)] lg:sticky lg:top-24 space-y-5">
+          <aside className="rounded-[22px] sm:rounded-[26px] border-0 bg-[var(--dp-bg,#EEDFC7)] p-4 sm:p-5 ![box-shadow:var(--master-outer-drop-shadow)] lg:sticky lg:top-24 space-y-4 sm:space-y-5">
             <div className="flex flex-col items-center text-center">
-              <div className="relative mb-3.5">
+              <div className="relative mb-3 sm:mb-3.5">
                 <button
                   type="button"
                   onClick={handleImageClick}
                   title="Update profile photo"
-                  className="group relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-[#EEDFC7] bg-[#dfd2bc] shadow-[inset_2px_3px_8px_rgba(45,43,34,0.2),4px_4px_12px_rgba(45,43,34,0.2)]"
+                  className="group relative flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center overflow-hidden rounded-full border-4 border-[#EEDFC7] bg-[#dfd2bc] shadow-[inset_2px_3px_8px_rgba(45,43,34,0.2),4px_4px_12px_rgba(45,43,34,0.2)]"
                 >
                   {isUploading ? (
                     <Loader2 className="animate-spin text-[#607938]" size={26} />
@@ -812,29 +812,29 @@ const ProfilePage = () => {
               </div>
             </div>
 
-            <div className="border-t border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_10%,transparent)] pt-4 flex flex-row lg:flex-col gap-2">
+            <div className="border-t border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_10%,transparent)] pt-3.5 sm:pt-4 grid grid-cols-2 lg:flex lg:flex-col gap-2">
               <button
                 type="button"
                 onClick={() => setActiveSectionTab("profile")}
-                className={`flex flex-1 lg:w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-bold transition-all ${
+                className={`flex min-w-0 w-full items-center justify-center lg:justify-start gap-1.5 sm:gap-2.5 lg:gap-3 rounded-xl px-2.5 py-2.5 sm:px-4 sm:py-3 text-center lg:text-left text-[12px] sm:text-sm font-bold transition-all ${
                   activeSectionTab === "profile"
                     ? "bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-inner-drop-shadow)]"
                     : "text-[var(--dp-muted,#6E6A59)] hover:bg-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_5%,transparent)] hover:text-[var(--dp-ink,#2D2B22)]"
                 }`}
               >
-                <User size={17} className="shrink-0" />
+                <User size={15} className="shrink-0 sm:w-[17px] sm:h-[17px]" />
                 <span className="truncate">{profileCopy.profileOverviewTabText || "Profile & Overview"}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveSectionTab("security")}
-                className={`flex flex-1 lg:w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-bold transition-all ${
+                className={`flex min-w-0 w-full items-center justify-center lg:justify-start gap-1.5 sm:gap-2.5 lg:gap-3 rounded-xl px-2.5 py-2.5 sm:px-4 sm:py-3 text-center lg:text-left text-[12px] sm:text-sm font-bold transition-all ${
                   activeSectionTab === "security"
                     ? "bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-inner-drop-shadow)]"
                     : "text-[var(--dp-muted,#6E6A59)] hover:bg-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_5%,transparent)] hover:text-[var(--dp-ink,#2D2B22)]"
                 }`}
               >
-                <Shield size={17} className="shrink-0" />
+                <Shield size={15} className="shrink-0 sm:w-[17px] sm:h-[17px]" />
                 <span className="truncate">{profileCopy.securityPrivacyTabText || "Security & Privacy"}</span>
               </button>
             </div>
@@ -843,9 +843,9 @@ const ProfilePage = () => {
           {/* Active Tab Content */}
           <div className="min-w-0">
             {activeSectionTab === "profile" ? (
-              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.6fr)_340px] items-stretch">
+              <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1.6fr)_340px] items-stretch">
                 <SectionShell icon={User} title={profileCopy.personalInfoTitle || "Personal Information"}>
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:gap-6 sm:grid-cols-2">
               <Input
                 label={profileCopy.fullNameLabel || "Full Name"}
                 placeholder={profileCopy.fullNamePlaceholder || "Enter your full name"}
@@ -869,7 +869,7 @@ const ProfilePage = () => {
 
               <div className="sm:col-span-2 flex flex-col gap-1.5">
                 <label className="text-sm font-medium text-text-secondary">{profileCopy.mobileNumberLabel || "Mobile Number"}</label>
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                <div className="grid grid-cols-[112px_minmax(0,1fr)] sm:grid-cols-[150px_minmax(0,1fr)] gap-2.5 sm:gap-4">
                   <div ref={countryCodeDropdownRef} className="relative">
                     <button
                       type="button"
@@ -885,7 +885,7 @@ const ProfilePage = () => {
                         setCountryCodeOpen((prev) => !prev);
                         setCountryCodeSearch("");
                       }}
-                      className={`flex h-12 w-full items-center justify-between gap-3 rounded-xl border px-4 text-sm font-medium text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-inner-drop-shadow)] transition-all ${
+                      className={`flex h-12 w-full items-center justify-between gap-1.5 sm:gap-3 rounded-xl border px-3 sm:px-4 text-sm font-medium text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-inner-drop-shadow)] transition-all ${
                         phoneOtpSent
                           ? "cursor-default border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_12%,transparent)] bg-transparent opacity-80"
                           : phoneOtpActive
@@ -905,7 +905,7 @@ const ProfilePage = () => {
                     </button>
 
                       {countryCodeOpen && !phoneOtpSent && (
-                      <div className="absolute z-40 mt-2 w-full overflow-hidden rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] shadow-[0_18px_40px_rgba(45,43,34,0.28)]">
+                      <div className="absolute left-0 z-40 mt-2 w-[260px] sm:w-[300px] overflow-hidden rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] shadow-[0_18px_40px_rgba(45,43,34,0.28)]">
                         <div className="relative border-b border-[#2D2B22]/10 p-3">
                           <Search size={14} className="absolute left-6 top-1/2 -translate-y-1/2 text-[#6E6A59]" />
                           <input
@@ -1157,11 +1157,11 @@ const ProfilePage = () => {
             </div>
 
             {hasProfileChanges && (
-              <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_10%,transparent)] pt-5">
+              <div className="mt-5 sm:mt-6 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3 border-t border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_10%,transparent)] pt-4 sm:pt-5">
                 <button
                   type="button"
                   onClick={handleCancel}
-                  className="inline-flex items-center gap-2 rounded-xl border border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_12%,transparent)] bg-[var(--dp-bg,#EEDFC7)] px-5 py-2.5 text-sm font-bold text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
+                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_12%,transparent)] bg-[var(--dp-bg,#EEDFC7)] px-5 py-2.5 text-sm font-bold text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
                 >
                   <X size={16} />
                   {profileCopy.cancelButtonText || "Cancel"}
@@ -1170,7 +1170,7 @@ const ProfilePage = () => {
                   type="button"
                   onClick={handleSave}
                   disabled={isLoading}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[var(--dp-accent,#607938)] px-6 py-2.5 text-sm font-bold text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:opacity-60"
+                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[var(--dp-accent,#607938)] px-6 py-2.5 text-sm font-bold text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:opacity-60"
                 >
                   {isLoading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
                   {profileCopy.saveChangesButtonText || "Save Changes"}
@@ -1277,7 +1277,7 @@ const ProfilePage = () => {
                             className="rounded-xl border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_12%,transparent)] bg-transparent px-4 py-3.5 text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-inner-drop-shadow)]"
                           />
 
-                          <div className="flex gap-3">
+                          <div className="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3">
                             <Button
                               variant="ghost"
                               fullWidth

@@ -23,7 +23,6 @@ import {
   Loader2,
   MessageCircle,
   Send,
-  Share2,
   Sparkles,
   Tag as TagIcon,
   Trash2,
@@ -672,17 +671,6 @@ const BlogDetailsPage = () => {
     }
   };
 
-  const shareLinks = useMemo(() => {
-    if (typeof window === "undefined" || !post) return {};
-    const url = encodeURIComponent(window.location.href);
-    const text = encodeURIComponent(post.title || "");
-    return {
-      twitter: `https://twitter.com/intent/tweet?url=${url}&text=${text}`,
-      facebook: `https://www.facebook.com/sharer/sharer.php?u=${url}`,
-      linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${url}`,
-    };
-  }, [post]);
-
   const readingTime = useMemo(() => estimateReadingTime(post), [post]);
   const authorName =
     post?.attributedAuthor?.name ||
@@ -878,39 +866,6 @@ const BlogDetailsPage = () => {
               >
                 <LinkIcon size={15} />
               </button>
-              {shareLinks.twitter ? (
-                <a
-                  href={shareLinks.twitter}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-2 rounded-full border border-border text-text-secondary hover:text-cyan hover:border-cyan-border transition-colors"
-                  title="Share on X"
-                >
-                  <X size={15} />
-                </a>
-              ) : null}
-              {shareLinks.facebook ? (
-                <a
-                  href={shareLinks.facebook}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-2 rounded-full border border-border text-text-secondary hover:text-cyan hover:border-cyan-border transition-colors"
-                  title="Share on Facebook"
-                >
-                  <Share2 size={15} />
-                </a>
-              ) : null}
-              {shareLinks.linkedin ? (
-                <a
-                  href={shareLinks.linkedin}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-2 rounded-full border border-border text-text-secondary hover:text-cyan hover:border-cyan-border transition-colors"
-                  title="Share on LinkedIn"
-                >
-                  <Share2 size={15} />
-                </a>
-              ) : null}
             </div>
           </div>
         </div>
