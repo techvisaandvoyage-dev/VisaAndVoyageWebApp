@@ -208,8 +208,8 @@ function UploadField({
         ) : (
           <div className="ca-upload-empty-info">
             <field.Icon size={18} className="ca-file-icon" />
-            <small title={`${labelText} · max ${getUploadLimitForDocType(field.key).label}`}>
-              {labelText} · max {getUploadLimitForDocType(field.key).label}
+            <small title={`${labelText} · ${rules.displayLabel} · max ${getUploadLimitForDocType(field.key).label}`}>
+              {labelText} · {rules.displayLabel} · max {getUploadLimitForDocType(field.key).label}
             </small>
           </div>
         )}
@@ -323,6 +323,44 @@ export default function CompactApplication({
   validationAttempted = false,
 }) {
   const [open, setOpen] = useState(0);
+  const [hideMobileStickyBar, setHideMobileStickyBar] = useState(false);
+  const bottomContinueRef = useRef(null);
+  const summaryCardRef = useRef(null);
+
+  useEffect(() => {
+    const target = summaryCardRef.current;
+    if (!target || typeof window === "undefined") return undefined;
+
+    let lastHidden = false;
+    const syncStickyBar = () => {
+      if (window.innerWidth > 900) {
+        if (lastHidden) {
+          lastHidden = false;
+          setHideMobileStickyBar(false);
+        }
+        return;
+      }
+      const rect = target.getBoundingClientRect();
+      const nextHidden = rect.height > 0 && rect.top <= window.innerHeight - 140;
+      if (nextHidden !== lastHidden) {
+        lastHidden = nextHidden;
+        setHideMobileStickyBar(nextHidden);
+      }
+    };
+
+    syncStickyBar();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncStickyBar) : null;
+    ro?.observe(target);
+    if (target.parentElement) ro?.observe(target.parentElement);
+
+    window.addEventListener("scroll", syncStickyBar, { passive: true });
+    window.addEventListener("resize", syncStickyBar, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("scroll", syncStickyBar);
+      window.removeEventListener("resize", syncStickyBar);
+    };
+  }, [travelers.length, open, sharedDriveLink]);
   const [visaDropdownOpen, setVisaDropdownOpen] = useState(false);
   const visaDropdownRef = useRef(null);
   const cards = useRef([]);
@@ -430,6 +468,31 @@ export default function CompactApplication({
             <h1>{startAppCopy?.title || startAppCopy?.mainHeading || `Start your application`}</h1>
             <p>{replaceCountry(startAppCopy?.subtitle, "Fill travel details below to continue with your {country} visa process.")}</p>
           </header>
+
+          <div className="ca-mobile-trip-pill">
+            <div className="min-w-0 flex-1">
+              <div className="ca-mobile-trip-meta">
+                <span>{country?.name || "Visa"}</span>
+                <span>·</span>
+                <span>{summaryVisaType || "Tourist Visa"}</span>
+                <span>·</span>
+                <span>
+                  {travelers.length} {travelers.length === 1 ? "Traveller" : "Travellers"}
+                </span>
+              </div>
+              <div className="ca-mobile-trip-price">
+                <strong>{money(overallTotal)}</strong>
+                <span>{flowDateFrom && flowDateTo ? summaryTravelRange : "Select travel dates below"}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="ca-mobile-summary-jump"
+              onClick={() => summaryCardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            >
+              Summary
+            </button>
+          </div>
 
           <div className="ca-top-row">
             <Card title={startAppCopy?.visaTypeCardTitle || startAppCopy?.visaTypeLabel || "Which visa do you need?"} icon={FileText}>
@@ -812,7 +875,9 @@ export default function CompactApplication({
                         event.target.value = "";
                       }}
                     />
-                    <small>Max {Math.round(FINAL_UPLOAD_TARGET_BYTES / 1024)} KB each after optimization</small>
+                    <small>
+                      {getFileValidationRules(uploadSettings?.allowedFileFormats).displayLabel} · Max {Math.round(FINAL_UPLOAD_TARGET_BYTES / 1024)} KB each after optimization
+                    </small>
                     {traveler.otherDocuments?.map((file, docIndex) => (
                       <div className="ca-extra-file" key={docIndex}>
                         <span>{file.name}</span>
@@ -856,8 +921,9 @@ export default function CompactApplication({
           </div>
 
           <button
+            ref={bottomContinueRef}
             type="button"
-            className="ca-continue"
+            className="ca-continue ca-continue-desktop"
             disabled={checkoutStarting}
             onClick={onContinue}
           >
@@ -865,7 +931,7 @@ export default function CompactApplication({
           </button>
         </div>
 
-        <aside className="ca-card ca-summary">
+        <aside ref={summaryCardRef} className="ca-card ca-summary">
           <h2>{replaceCountry(startAppCopy?.applyForTitle, "Apply for {country}")}</h2>
           <div className="ca-amount">
             <small>{startAppCopy?.amountToPayLabel || "AMOUNT TO BE PAID NOW"}</small>
@@ -914,6 +980,35 @@ export default function CompactApplication({
             <span>{startAppCopy?.summarySecurityNote || "Your payment is safe and fully encrypted."}</span>
           </p>
         </aside>
+
+        <button
+          type="button"
+          className="ca-continue ca-continue-mobile"
+          disabled={checkoutStarting}
+          onClick={onContinue}
+        >
+          {checkoutStarting ? "Continuing…" : (startAppCopy?.proceedButtonText || "Proceed to Summary")}
+        </button>
+      </div>
+
+      <div
+        className={`ca-mobile-sticky-cta ${hideMobileStickyBar ? "is-hidden" : ""}`}
+        data-mobile-sticky-bar={hideMobileStickyBar ? "false" : "true"}
+      >
+        <div className="ca-mobile-sticky-bar">
+          <div className="ca-mobile-sticky-total">
+            <small>Total to pay · {travelers.length} {travelers.length === 1 ? "traveller" : "travellers"}</small>
+            <strong>{money(overallTotal)}</strong>
+          </div>
+          <button
+            type="button"
+            className="ca-mobile-sticky-btn"
+            disabled={checkoutStarting}
+            onClick={onContinue}
+          >
+            {checkoutStarting ? "Continuing…" : "Continue"}
+          </button>
+        </div>
       </div>
     </main>
   );

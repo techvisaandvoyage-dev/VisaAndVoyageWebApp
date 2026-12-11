@@ -72,11 +72,14 @@ function App() {
   });
 
   useEffect(() => {
+    let lastPreloadAt = Date.now();
     preloadClientConfigs();
     const handleRefresh = () => {
-      if (document.visibilityState !== "hidden") {
-        preloadClientConfigs();
-      }
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastPreloadAt < 60000) return;
+      lastPreloadAt = now;
+      preloadClientConfigs();
     };
     window.addEventListener("focus", handleRefresh);
     document.addEventListener("visibilitychange", handleRefresh);

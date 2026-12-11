@@ -11,7 +11,7 @@ import {
   UserPlus,
   UserCheck,
   UserX,
-  Info,
+  ArrowLeft,
   ArrowRight,
   RefreshCw,
 } from "lucide-react";
@@ -28,7 +28,7 @@ const PERIOD_OPTIONS = [
   { label: "All Time", value: "All Time" },
 ];
 
-const VisitorAnalyticsPage = () => {
+const VisitorAnalyticsPage = ({ showBackToAnalytics = true, onBackToAnalytics } = {}) => {
   const [period, setPeriod] = useState("30 Days");
   const [overviewData, setOverviewData] = useState(null);
   const [acquisitionFunnel, setAcquisitionFunnel] = useState([]);
@@ -104,6 +104,19 @@ const VisitorAnalyticsPage = () => {
 
   return (
     <div className="space-y-4">
+      {showBackToAnalytics && onBackToAnalytics && (
+        <div>
+          <button
+            type="button"
+            onClick={onBackToAnalytics}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#e9edf3] bg-white px-3 py-1.5 text-[12.5px] font-bold text-[#0b1220] hover:bg-[#f8fafc] transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} />
+            <span>Back to Analytics</span>
+          </button>
+        </div>
+      )}
+
       {/* ── Page Header + Period Switcher ──────────────────────── */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -147,24 +160,6 @@ const VisitorAnalyticsPage = () => {
 
       {overviewData && (
         <>
-          {/* ── Plain-English Executive Insight Callout ───────────── */}
-          <div className="rounded-[12px] border border-[#cfe0ff] bg-[#eff4ff] px-4 py-3 flex items-start gap-3">
-            <div className="w-7 h-7 rounded-lg bg-[#2563eb] text-white grid place-items-center flex-shrink-0 mt-0.5">
-              <Info size={15} />
-            </div>
-            <div className="text-[12.5px] text-[#0b1220] leading-relaxed">
-              <strong className="font-bold">Summary ({period}): </strong>
-              <strong>{totalVisitors}</strong> visitor{totalVisitors === 1 ? "" : "s"} active on the site —{" "}
-              <strong>{newSignups}</strong> new account signup{newSignups === 1 ? "" : "s"}, while{" "}
-              <strong>{returningUsers}</strong> returning registered user{returningUsers === 1 ? "" : "s"} (from{" "}
-              {totalUsersAllTime} total accounts) &amp; visitors created{" "}
-              <strong>{appsCreated} application{appsCreated === 1 ? "" : "s"}</strong>, completed{" "}
-              <strong>{paidApps} payment{paidApps === 1 ? "" : "s"}</strong>, and received{" "}
-              <strong>{approvedApps} visa approval{approvedApps === 1 ? "" : "s"}</strong> (
-              <strong>₹{Number(overviewData.totalRevenue || 0).toLocaleString("en-IN")}</strong>).
-            </div>
-          </div>
-
           {/* ── Primary 4 KPI Cards (Business-Readable) ──────────── */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
             <div className="bg-white border border-[#e9edf3] rounded-[14px] p-[18px]">

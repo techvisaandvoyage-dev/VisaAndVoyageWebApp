@@ -85,6 +85,7 @@ function PriceCard({
   totalServiceFeeTotal,
   finalTotal,
   onStart,
+  buttonId = "country-details-start-application-btn",
 }) {
   const baseServiceFee = serviceFeeTotal ?? (totalServiceFeeTotal - (gstTotal || 0));
 
@@ -113,7 +114,7 @@ function PriceCard({
       />
       <button
         type="button"
-        id="country-details-start-application-btn"
+        id={buttonId}
         className="dp-primary"
         onClick={onStart}
       >
@@ -172,6 +173,7 @@ export default function DeepPressCountryDetails(props) {
 
   const [active, setActive] = useState("info");
   const [openFaqs, setOpenFaqs] = useState({});
+  const [inlinePriceVisible, setInlinePriceVisible] = useState(false);
   const toggleFaq = (faqKey) => {
     setOpenFaqs((prev) => ({ ...prev, [faqKey]: !prev[faqKey] }));
   };
@@ -180,6 +182,7 @@ export default function DeepPressCountryDetails(props) {
   const clickTimeoutRef = useRef(null);
   const tabButtonsRef = useRef({});
   const tabTrackRef = useRef(null);
+  const mobileInlinePriceCardRef = useRef(null);
   const [tabScrollState, setTabScrollState] = useState({ left: false, right: false });
   const refs = useRef({});
   const heroRef = useRef(null);
@@ -545,6 +548,44 @@ export default function DeepPressCountryDetails(props) {
     }
   }, [active, tabs]);
 
+  useEffect(() => {
+    const target = mobileInlinePriceCardRef.current;
+    if (!target || typeof window === "undefined") return undefined;
+
+    let lastVisible = false;
+    const syncInlinePriceState = () => {
+      if (window.innerWidth > 1000) {
+        if (lastVisible) {
+          lastVisible = false;
+          setInlinePriceVisible(false);
+        }
+        return;
+      }
+
+      const rect = target.getBoundingClientRect();
+      const handoffY = window.innerHeight - 135;
+      const nextVisible = rect.height > 0 && rect.top <= handoffY && rect.bottom >= 85;
+      if (nextVisible !== lastVisible) {
+        lastVisible = nextVisible;
+        setInlinePriceVisible(nextVisible);
+      }
+    };
+
+    syncInlinePriceState();
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncInlinePriceState) : null;
+    resizeObserver?.observe(target);
+    if (target.parentElement) resizeObserver?.observe(target.parentElement);
+
+    window.addEventListener("scroll", syncInlinePriceState, { passive: true });
+    window.addEventListener("resize", syncInlinePriceState, { passive: true });
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener("scroll", syncInlinePriceState);
+      window.removeEventListener("resize", syncInlinePriceState);
+    };
+  }, [tabs, openFaqs]);
+
   const scrollTabsBy = (delta) => {
     const track = tabTrackRef.current;
     if (!track) return;
@@ -855,9 +896,29 @@ export default function DeepPressCountryDetails(props) {
               </Section>
             )}
           </div>
+
+          <div ref={mobileInlinePriceCardRef} className="dp-mobile-inline-price">
+            <PriceCard
+              country={country}
+              travelerCount={travelerCount}
+              onIncrement={onIncrementTraveler}
+              onDecrement={onDecrementTraveler}
+              governmentFeeTotal={governmentFeeTotal}
+              serviceFeeTotal={serviceFeeTotal}
+              gstTotal={gstTotal}
+              effectiveGstEnabled={effectiveGstEnabled}
+              totalServiceFeeTotal={totalServiceFeeTotal}
+              finalTotal={finalTotal}
+              onStart={onStartApplication}
+              buttonId="country-details-mobile-inline-start-application-btn"
+            />
+          </div>
         </div>
 
-        <div className="dp-rail" data-mobile-sticky-bar="true">
+        <div
+          className={`dp-rail ${inlinePriceVisible ? "is-hidden-mobile" : ""}`}
+          data-mobile-sticky-bar={inlinePriceVisible ? "false" : "true"}
+        >
           <PriceCard
             country={country}
             travelerCount={travelerCount}

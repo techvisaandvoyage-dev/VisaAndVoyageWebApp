@@ -206,8 +206,10 @@ const NotificationBell = ({ className = "", onOpen }) => {
               key={notification.id}
               type="button"
               onClick={() => handleNotificationClick(notification)}
-              className={`flex w-full items-start gap-3 border-b border-[#2D2B22]/10 last:border-b-0 px-4 py-3 text-left transition-colors hover:bg-[#dfd2bc]/65 active:bg-[#dfd2bc] ${
-                isUnread ? "bg-[#607938]/10" : ""
+              className={`flex w-full items-start gap-3 border-b border-[#2D2B22]/10 last:border-b-0 px-4 py-3 text-left transition-colors hover:bg-[#e5d4b7] active:bg-[#dfd2bc] ${
+                isUnread
+                  ? "bg-[#f6ebda] shadow-[inset_3px_0_0_#607938]"
+                  : "bg-[#EEDFC7]"
               }`}
             >
               <span
@@ -290,7 +292,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
           className="fixed z-[300] w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-[20px] border border-[#2D2B22]/15 bg-[#EEDFC7] text-[#2D2B22] shadow-[0_22px_54px_rgba(45,43,34,0.3),0_4px_12px_rgba(45,43,34,0.14)]"
           style={{ top: dropdownPosition.top, right: dropdownPosition.right }}
         >
-          <div className="flex items-center justify-between border-b border-[#2D2B22]/12 bg-[#e8d7bc]/60 px-5 py-4">
+          <div className="flex items-center justify-between border-b border-[#2D2B22]/12 bg-[#EEDFC7] px-5 py-4">
             <div>
               <h3 className="text-base font-extrabold text-[#2D2B22]">Notifications</h3>
               <p className="text-xs font-medium text-[#6E6A59]">

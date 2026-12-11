@@ -33,10 +33,11 @@ const ContactVerificationModal = ({
 }) => {
   const {
     user,
-    updateProfile,
     refreshUserFromServer,
     requestProfilePhoneOtp,
     verifyProfilePhoneOtp,
+    requestProfileEmailOtp,
+    verifyProfileEmailOtp,
     isLoading,
   } = useAuthStore();
   const { showToast } = useUIStore();
@@ -52,6 +53,11 @@ const ContactVerificationModal = ({
   const [phoneOtpLength, setPhoneOtpLength] = useState(6);
   const [phoneOtpChannel, setPhoneOtpChannel] = useState("");
   const [phoneDevOtp, setPhoneDevOtp] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [emailOtpSent, setEmailOtpSent] = useState(false);
+  const [emailOtpDigits, setEmailOtpDigits] = useState(createEmptyOtp(6));
+  const [emailOtpLength, setEmailOtpLength] = useState(6);
+  const [emailDevOtp, setEmailDevOtp] = useState("");
 
   useEffect(() => {
     let mounted = true;
@@ -81,6 +87,11 @@ const ContactVerificationModal = ({
       setPhoneDevOtp("");
     } else {
       setValue(String(user?.email || "").trim());
+      setEmailError("");
+      setEmailOtpSent(false);
+      setEmailOtpDigits(createEmptyOtp(6));
+      setEmailOtpLength(6);
+      setEmailDevOtp("");
     }
   }, [isOpen, mode, phoneCountryOptions, user?.phone, user?.email]);
 
@@ -156,19 +167,55 @@ const ContactVerificationModal = ({
     onClose?.();
   };
 
-  const handleSaveEmail = async () => {
+  const resetEmailOtp = () => {
+    setEmailOtpSent(false);
+    setEmailOtpDigits(createEmptyOtp(emailOtpLength));
+    setEmailDevOtp("");
+  };
+
+  const handleSendEmailOtp = async () => {
     const em = String(value || "").trim().toLowerCase();
     if (!isValidEmail(em)) {
-      showToast("Enter a valid email address.", "error");
+      const msg = "Enter a valid email address.";
+      setEmailError(msg);
+      showToast(msg, "error");
       return;
     }
-    const { success, message } = await updateProfile({ email: em });
+    setEmailError("");
+    const { success, message, devOtp, otpLength } = await requestProfileEmailOtp(em);
     if (!success) {
-      showToast(message || "Could not save email.", "error");
+      showToast(message || "Could not send OTP.", "error");
+      return;
+    }
+    const nextLength = otpLength === 4 ? 4 : 6;
+    const nextDevOtp = devOtp != null ? String(devOtp).slice(0, nextLength) : "";
+    setEmailOtpSent(true);
+    setEmailOtpLength(nextLength);
+    setEmailOtpDigits(nextDevOtp ? nextDevOtp.split("").slice(0, nextLength) : createEmptyOtp(nextLength));
+    setEmailDevOtp(nextDevOtp);
+    showToast(nextDevOtp ? "Testing OTP filled automatically." : `OTP sent to ${em}.`, "success");
+  };
+
+  const handleVerifyEmailOtp = async () => {
+    const em = String(value || "").trim().toLowerCase();
+    if (!isValidEmail(em)) {
+      const msg = "Enter a valid email address.";
+      setEmailError(msg);
+      showToast(msg, "error");
+      return;
+    }
+    const otp = emailOtpDigits.join("");
+    if (otp.length !== emailOtpLength) {
+      showToast(`Please enter the ${emailOtpLength}-digit OTP.`, "error");
+      return;
+    }
+    const { success, message } = await verifyProfileEmailOtp(em, otp);
+    if (!success) {
+      showToast(message || "Invalid OTP.", "error");
       return;
     }
     await refreshUserFromServer();
-    showToast("Email saved.", "success");
+    showToast("Email address verified and saved.", "success");
     onCompleted?.();
     onClose?.();
   };
@@ -177,8 +224,22 @@ const ContactVerificationModal = ({
 
   const filteredCountryOptions = filterPhoneCountryOptions(countryCodeSearch, phoneCountryOptions);
   const selectedCountryOption = findPhoneCountryOption(phoneCountryCode, phoneCountryOptions);
-  const footerActionLabel = mode === "phone" ? (phoneOtpSent ? "Verify & continue" : "Send OTP") : "Save & continue";
-  const footerAction = mode === "phone" ? (phoneOtpSent ? handleVerifyPhoneOtp : handleSendPhoneOtp) : handleSaveEmail;
+  const footerActionLabel =
+    mode === "phone"
+      ? phoneOtpSent
+        ? "Verify & continue"
+        : "Send OTP"
+      : emailOtpSent
+        ? "Verify & continue"
+        : "Send OTP";
+  const footerAction =
+    mode === "phone"
+      ? phoneOtpSent
+        ? handleVerifyPhoneOtp
+        : handleSendPhoneOtp
+      : emailOtpSent
+        ? handleVerifyEmailOtp
+        : handleSendEmailOtp;
 
   return (
     <Modal
@@ -357,15 +418,49 @@ const ContactVerificationModal = ({
           )}
         </div>
       ) : (
-        <Input
-          label="Email"
-          type="email"
-          autoComplete="email"
-          placeholder="you@example.com"
-          value={value}
-          className="h-[48px] rounded-xl border border-[#2D2B22]/15 bg-[var(--bg,#EEDFC7)] px-4 text-[15px] font-medium text-[#2D2B22] placeholder:text-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none focus:ring-2 focus:ring-[#607938]/25 focus:border-[#607938]"
-          onChange={(e) => setValue(e.target.value)}
-        />
+        <div className="space-y-4">
+          <Input
+            label="Email address"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={value}
+            error={emailError}
+            helper="We'll send a verification code to confirm your email."
+            className="h-[48px] rounded-xl border border-[#2D2B22]/15 bg-[var(--bg,#EEDFC7)] px-4 text-[15px] font-medium text-[#2D2B22] placeholder:text-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none focus:ring-2 focus:ring-[#607938]/25 focus:border-[#607938]"
+            onChange={(e) => {
+              setValue(e.target.value);
+              if (emailError) setEmailError("");
+              if (emailOtpSent) resetEmailOtp();
+            }}
+          />
+
+          {emailOtpSent && (
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-[#6E6A59]">
+                  Enter the {emailOtpLength}-digit OTP sent to{" "}
+                  <span className="font-bold text-[#2D2B22]">{String(value || "").trim().toLowerCase()}</span>.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSendEmailOtp}
+                  disabled={isLoading}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#607938] hover:text-[#4e632d] disabled:opacity-50"
+                >
+                  <RefreshCw size={13} />
+                  Resend
+                </button>
+              </div>
+              {emailDevOtp && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
+                  Test OTP: <span className="font-mono font-bold tracking-widest text-amber-900">{emailDevOtp}</span>
+                </div>
+              )}
+              <OtpInput value={emailOtpDigits} onChange={setEmailOtpDigits} disabled={isLoading} length={emailOtpLength} />
+            </div>
+          )}
+        </div>
       )}
     </Modal>
   );

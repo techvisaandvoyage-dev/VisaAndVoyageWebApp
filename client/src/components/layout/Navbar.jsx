@@ -10,7 +10,7 @@ import { useDestinationSuggestions } from "../../hooks/useDestinationSuggestions
 import { getCountryRouteId } from "../../utils/countryRouting";
 import { getFileUrl } from "../../utils/fileUrl";
 import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../../utils/configCache";
-import NotificationBell from "./NotificationBell";
+const NotificationBell = lazy(() => import("./NotificationBell"));
 import SearchResultsDropdown from "../search/SearchResultsDropdown";
 import brandLogo from "../../assets/visa-voyage-logo.webp";
 
@@ -358,9 +358,10 @@ const Navbar = ({ centerContent = null }) => {
                 onClose?.();
                 setAuthModalOpen(true);
               }}
-              className="b rb w-full"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#607938] px-4 py-2.5 text-sm font-bold text-white shadow-[2px_3px_8px_rgba(45,43,34,0.2)] transition-all hover:brightness-95 active:translate-y-[1px]"
             >
-              Sign In
+              <User size={16} />
+              <span>Sign In</span>
             </button>
           </div>
         </div>
@@ -726,7 +727,9 @@ const Navbar = ({ centerContent = null }) => {
 
               {isAuthenticated ? (
                 <div className="flex items-center gap-3">
-                  <NotificationBell />
+                  <Suspense fallback={null}>
+                    <NotificationBell />
+                  </Suspense>
 
                   <div className="relative" ref={dropdownRef}>
                     <button
@@ -789,12 +792,14 @@ const Navbar = ({ centerContent = null }) => {
               )}
 
               {isAuthenticated && (
-                <NotificationBell
-                  onOpen={() => {
-                    closeMobileMenu();
-                    setMobileHeaderSearchOpen(false);
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <NotificationBell
+                    onOpen={() => {
+                      closeMobileMenu();
+                      setMobileHeaderSearchOpen(false);
+                    }}
+                  />
+                </Suspense>
               )}
 
               <div className="relative" ref={mobileMenuRef}>
@@ -805,10 +810,10 @@ const Navbar = ({ centerContent = null }) => {
                     toggleMobileMenu();
                   }}
                   className="ib"
-                  aria-label="Toggle mobile menu"
+                  aria-label={isAuthenticated ? "Toggle mobile menu" : "Account & menu"}
                   aria-expanded={mobileMenuOpen}
                 >
-                  {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+                  {mobileMenuOpen ? <X size={20} /> : <User size={19} />}
                 </button>
 
                 <div

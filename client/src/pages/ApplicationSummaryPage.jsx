@@ -1442,6 +1442,14 @@ const ApplicationSummaryPage = () => {
   };
 
   const handlePay = async () => {
+    if (application?.paymentStatus === "completed") {
+      const targetId = application._id || application.id;
+      showToast("This application is already paid.", "info");
+      if (targetId) {
+        navigate(`/dashboard/application/${encodeURIComponent(targetId)}`, { replace: true });
+      }
+      return;
+    }
     if (!termsAccepted) {
       showToast("Please accept the terms and conditions.", "error");
       return;
@@ -1464,6 +1472,13 @@ const ApplicationSummaryPage = () => {
         description: `${app.countryName || "Visa"} — total payment`,
         applicantName: user?.name || "Applicant",
         applicantEmail: user?.email || "",
+        onAlreadyPaid: (data) => {
+          try {
+            localStorage.removeItem("exitIntentPendingContext");
+          } catch {}
+          showToast(data?.message || "This application is already paid.", "info");
+          navigate(`/dashboard/application/${encodeURIComponent(appId)}`, { replace: true });
+        },
         onSuccess: () => {
           try {
             localStorage.removeItem("exitIntentPendingContext");
@@ -1868,16 +1883,35 @@ const ApplicationSummaryPage = () => {
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={!termsAccepted || !razorpayReady || paying}
-              onClick={handlePay}
-              className="flex w-full h-12 items-center justify-center gap-2 rounded-xl bg-[var(--ac)] text-[15px] font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:cursor-not-allowed disabled:opacity-55"
-              style={{ boxShadow: "var(--master-btn-outer-drop-shadow)" }}
-            >
-              {paying ? <Loader2 size={18} className="animate-spin" /> : <CreditCard size={18} />}
-              <span>{paying ? "Processing..." : "Proceed to Payment"}</span>
-            </button>
+            {application?.paymentStatus === "completed" ? (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    `/dashboard/application/${encodeURIComponent(
+                      application._id || application.id
+                    )}`,
+                    { replace: true }
+                  )
+                }
+                className="flex w-full h-12 items-center justify-center gap-2 rounded-xl bg-[var(--ac)] text-[15px] font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px]"
+                style={{ boxShadow: "var(--master-btn-outer-drop-shadow)" }}
+              >
+                <ShieldCheck size={18} />
+                <span>Payment Completed — View Application</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!termsAccepted || !razorpayReady || paying}
+                onClick={handlePay}
+                className="flex w-full h-12 items-center justify-center gap-2 rounded-xl bg-[var(--ac)] text-[15px] font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:cursor-not-allowed disabled:opacity-55"
+                style={{ boxShadow: "var(--master-btn-outer-drop-shadow)" }}
+              >
+                {paying ? <Loader2 size={18} className="animate-spin" /> : <CreditCard size={18} />}
+                <span>{paying ? "Processing..." : "Proceed to Payment"}</span>
+              </button>
+            )}
 
             <p className="flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-[#6E6A59] text-center">
               <ShieldCheck size={14} className="text-[#607938]" />

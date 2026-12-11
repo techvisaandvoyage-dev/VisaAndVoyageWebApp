@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import {
+  ArrowLeft,
   Search,
   RefreshCw,
   Loader2,
@@ -21,7 +22,12 @@ const isBookingPaid = (b) =>
   b?.payment?.status === "paid" ||
   b?.payment?.status === "success";
 
-const RegisteredUsersPage = ({ bookings = [], onTotalUsersLoaded }) => {
+const RegisteredUsersPage = ({
+  bookings = [],
+  onTotalUsersLoaded,
+  showBackToAnalytics = true,
+  onBackToAnalytics,
+}) => {
   const [users, setUsers] = useState([]);
   const [loadedFromApi, setLoadedFromApi] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -29,7 +35,24 @@ const RegisteredUsersPage = ({ bookings = [], onTotalUsersLoaded }) => {
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("all"); // "all" | "with_apps" | "paid"
   const [selectedUser, setSelectedUser] = useState(null);
-  const [selectedAppId, setSelectedAppId] = useState(null);
+  const [selectedAppId, setSelectedAppIdState] = useState(() => {
+    try {
+      return localStorage.getItem("admin_registered_users_app_id") || null;
+    } catch {
+      return null;
+    }
+  });
+  const setSelectedAppId = (nextId) => {
+    const resolvedId = nextId || null;
+    setSelectedAppIdState(resolvedId);
+    try {
+      if (resolvedId) {
+        localStorage.setItem("admin_registered_users_app_id", String(resolvedId));
+      } else {
+        localStorage.removeItem("admin_registered_users_app_id");
+      }
+    } catch {}
+  };
 
   const fetchUsers = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -148,6 +171,19 @@ const RegisteredUsersPage = ({ bookings = [], onTotalUsersLoaded }) => {
 
   return (
     <div className="space-y-4">
+      {showBackToAnalytics && onBackToAnalytics && (
+        <div>
+          <button
+            type="button"
+            onClick={onBackToAnalytics}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#e9edf3] bg-white px-3 py-1.5 text-[12.5px] font-bold text-[#0b1220] hover:bg-[#f8fafc] transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={14} />
+            <span>Back to Analytics</span>
+          </button>
+        </div>
+      )}
+
       {/* ── Page Header ───────────────────────────────────────── */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

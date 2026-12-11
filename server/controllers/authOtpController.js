@@ -10,6 +10,7 @@ const {
 } = require('../services/otpAuthService');
 const { publicAuthControlsFromSettings } = require('./authSettingsController');
 const { mergeVisitorOnLogin } = require('../utils/visitorMerge');
+const { validateEmailWithDomain } = require('../utils/emailDomainValidator');
 
 const generateToken = (id) => jwt.sign({ id: String(id), role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' });
 
@@ -201,10 +202,17 @@ const verifyOtp = async (req, res) => {
     let user = await findUserForIdentifier(parsed);
     if (user) {
       user.isVerified = true;
+      const otpProv = parsed.type === 'phone' ? 'phoneOtp' : 'emailOtp';
       if (parsed.type === 'phone') user.phone = parsed.key;
-      if (!user.authProvider) user.authProvider = parsed.type === 'phone' ? 'phoneOtp' : 'emailOtp';
-      await user.save();
-      
+      if (!user.authProvider) user.authProvider = otpProv;
+      const providers = Array.isArray(user.linkedProviders) ? user.linkedProviders : [];
+      if (!providers.includes(otpProv)) {
+        user.linkedProviders = [...providers, otpProv];
+      }
+      if (user.isModified()) {
+        await user.save();
+      }
+
       // Existing user -> we definitely want to consume now
       await verifyStoredOtp({
         rawIdentifier,
@@ -212,18 +220,18 @@ const verifyOtp = async (req, res) => {
         purpose: req.body.purpose || 'auth',
         consume: true,
       }).catch(() => {});
-      
+
       let resolvedVisitorId = req.body.visitorId;
       if (req.body.visitorId && user) {
         resolvedVisitorId = await mergeVisitorOnLogin(req.body.visitorId, user);
       }
 
-      const safe = await User.findById(user._id).lean();
+      const plainSafe = typeof user.toObject === 'function' ? user.toObject() : user;
       return res.json({
         success: true,
         userExists: true,
         token: generateToken(user._id),
-        user: safeUserPayload(safe),
+        user: safeUserPayload(plainSafe),
         visitorId: resolvedVisitorId
       });
     }
@@ -253,6 +261,16 @@ const verifyOtp = async (req, res) => {
     }
 
     const emailToCheck = parsed.type === 'email' ? parsed.key : email;
+    if (emailToCheck) {
+      const emailDomainCheck = await validateEmailWithDomain(emailToCheck);
+      if (!emailDomainCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: 'Enter valid email',
+          field: 'email',
+        });
+      }
+    }
     const phoneToCheck = parsed.type === 'phone' ? parsed.key : (req.body.phone || req.body.profile?.phone);
     const dup = await checkDuplicateUser(emailToCheck, phoneToCheck);
     if (dup) {
@@ -282,6 +300,7 @@ const verifyOtp = async (req, res) => {
         )
       );
 
+    const authProv = password ? 'password' : parsed.type === 'phone' ? 'phoneOtp' : 'emailOtp';
     user = await User.create({
       name,
       ...(parsed.type === 'email' ? { email: parsed.key } : {}),
@@ -290,7 +309,8 @@ const verifyOtp = async (req, res) => {
       ...(password ? { password, passwordManuallySet: true } : {}),
       firstName: nameParts.firstName || undefined,
       lastName: nameParts.lastName || undefined,
-      authProvider: password ? 'password' : parsed.type === 'phone' ? 'phoneOtp' : 'emailOtp',
+      authProvider: authProv,
+      linkedProviders: [authProv],
       profileCompleted,
       isVerified: true,
     });
@@ -300,12 +320,12 @@ const verifyOtp = async (req, res) => {
       resolvedVisitorId = await mergeVisitorOnLogin(req.body.visitorId, user);
     }
 
-    const safe = await User.findById(user._id).lean();
+    const plainSafe = typeof user.toObject === 'function' ? user.toObject() : user;
     return res.json({
       success: true,
       userExists: false,
       token: generateToken(user._id),
-      user: safeUserPayload(safe),
+      user: safeUserPayload(plainSafe),
       visitorId: resolvedVisitorId
     });
   } catch (error) {

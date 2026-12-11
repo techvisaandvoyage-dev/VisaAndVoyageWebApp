@@ -21,6 +21,20 @@ const BlogDetailsPage     = lazy(() => import("../pages/BlogDetailsPage"));
 const MaintenancePage     = lazy(() => import("../pages/MaintenancePage"));
 const SupportChatWidget = lazy(() => import("../components/common/SupportChatWidget"));
 
+const scheduleAfterPaint = (callback) => {
+  if (typeof window === "undefined") return undefined;
+  const frame = window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(callback, { timeout: 1800 });
+      } else {
+        window.setTimeout(callback, 600);
+      }
+    });
+  });
+  return () => window.cancelAnimationFrame(frame);
+};
+
 // ── Fallback Loader ────────────────────────────────────────
 const PageLoader = () => <AtlasLoader />;
 
@@ -58,8 +72,14 @@ const NotFound = () => (
 const AppRoutes = () => {
   const location = useLocation();
   const shouldShowChat = !location.pathname.startsWith("/admin");
+  const [loadChatWidget, setLoadChatWidget] = useState(false);
   const [siteStateLoading, setSiteStateLoading] = useState(false);
   const [maintenanceModeEnabled, setMaintenanceModeEnabled] = useState(false);
+
+  useEffect(() => {
+    if (!shouldShowChat || loadChatWidget) return undefined;
+    return scheduleAfterPaint(() => setLoadChatWidget(true));
+  }, [shouldShowChat, loadChatWidget]);
 
   useEffect(() => {
     let cancelled = false;
@@ -198,7 +218,11 @@ const AppRoutes = () => {
             </Routes>
           </main>
         </div>
-      {shouldShowChat && <SupportChatWidget />}
+      {shouldShowChat && loadChatWidget && (
+        <Suspense fallback={null}>
+          <SupportChatWidget />
+        </Suspense>
+      )}
     </Suspense>
   );
 };

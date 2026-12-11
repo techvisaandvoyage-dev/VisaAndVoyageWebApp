@@ -6,7 +6,15 @@ const {
 } = require('./parseFirebaseServiceAccountJson');
 
 const FIREBASE_ADMIN_APP_NAME = 'visa-voyage-admin';
+const CONFIG_CACHE_TTL_MS = 60 * 1000;
 let firebaseAdminConfigSignature = '';
+let lastConfigCheckAt = 0;
+let cachedAdminApp = null;
+let pendingInitPromise = null;
+
+const invalidateFirebaseAdminCache = () => {
+  lastConfigCheckAt = 0;
+};
 
 const normalizeStorageBucket = (value) => {
   const raw = String(value || '').trim();
@@ -22,53 +30,69 @@ const normalizeStorageBucket = (value) => {
 
 /**
  * Initialize and return the Firebase Admin app.
- * Re-initializes if the configuration (projectId, storageBucket, or service account) changes.
+ * Caches Settings projection for 60s and deduplicates concurrent initialization.
  */
 const getFirebaseAdminApp = async () => {
-  const settings = await Settings.findOne({ singleton: 'global' }).lean();
-  const projectId = String(settings?.firebaseProjectId || process.env.FIREBASE_PROJECT_ID || '').trim();
-  const storageBucket = normalizeStorageBucket(
-    settings?.firebaseStorageBucket || process.env.FIREBASE_STORAGE_BUCKET || ''
-  );
-  
-  const { parsed: parsedAccount, rawUsed } = loadServiceAccountSources({
-    rawFromDb: settings?.firebaseServiceAccountJson,
-  });
-  
-  const configSignature = `${projectId}:${storageBucket}:${rawUsed}`;
-  const { getApps } = require('firebase-admin/app');
-  const existingApp = getApps().find((app) => app.name === FIREBASE_ADMIN_APP_NAME);
-
-  if (existingApp && firebaseAdminConfigSignature === configSignature) {
-    return existingApp;
+  const now = Date.now();
+  if (cachedAdminApp && now - lastConfigCheckAt < CONFIG_CACHE_TTL_MS) {
+    return cachedAdminApp;
   }
 
-  if (existingApp) {
-    await existingApp.delete();
+  if (pendingInitPromise) {
+    return pendingInitPromise;
   }
 
-  const config = {
-    projectId: projectId || undefined,
-    storageBucket: storageBucket || undefined,
-  };
+  pendingInitPromise = (async () => {
+    const settings = await Settings.findOne({ singleton: 'global' })
+      .select('firebaseProjectId firebaseStorageBucket firebaseServiceAccountJson')
+      .lean();
+    const projectId = String(settings?.firebaseProjectId || process.env.FIREBASE_PROJECT_ID || '').trim();
+    const storageBucket = normalizeStorageBucket(
+      settings?.firebaseStorageBucket || process.env.FIREBASE_STORAGE_BUCKET || ''
+    );
 
-  const { cert, applicationDefault } = require('firebase-admin/app');
-  if (parsedAccount && typeof parsedAccount === 'object') {
-    const serviceAccount = normalizePrivateKeyNewlines(parsedAccount);
-    config.credential = cert(serviceAccount);
-    if (serviceAccount.project_id) config.projectId = serviceAccount.project_id;
-  } else {
-    config.credential = applicationDefault();
+    const { parsed: parsedAccount, rawUsed } = loadServiceAccountSources({
+      rawFromDb: settings?.firebaseServiceAccountJson,
+    });
+
+    const configSignature = `${projectId}:${storageBucket}:${rawUsed}`;
+    const { getApps, initializeApp, cert, applicationDefault } = require('firebase-admin/app');
+    const existingApp = getApps().find((app) => app.name === FIREBASE_ADMIN_APP_NAME);
+
+    if (existingApp && firebaseAdminConfigSignature === configSignature) {
+      cachedAdminApp = existingApp;
+      lastConfigCheckAt = Date.now();
+      return existingApp;
+    }
+
+    if (existingApp) {
+      await existingApp.delete();
+    }
+
+    const config = {
+      projectId: projectId || undefined,
+      storageBucket: storageBucket || undefined,
+    };
+
+    if (parsedAccount && typeof parsedAccount === 'object') {
+      const serviceAccount = normalizePrivateKeyNewlines(parsedAccount);
+      config.credential = cert(serviceAccount);
+      if (serviceAccount.project_id) config.projectId = serviceAccount.project_id;
+    } else {
+      config.credential = applicationDefault();
+    }
+
+    firebaseAdminConfigSignature = configSignature;
+    cachedAdminApp = initializeApp(config, FIREBASE_ADMIN_APP_NAME);
+    lastConfigCheckAt = Date.now();
+    return cachedAdminApp;
+  })();
+
+  try {
+    return await pendingInitPromise;
+  } finally {
+    pendingInitPromise = null;
   }
-
-  if (!config.projectId) {
-    // If we're missing project ID, we can't initialize.
-    // However, we'll try to let it fail during initializeApp if it's really needed.
-  }
-
-  const { initializeApp } = require('firebase-admin/app');
-  firebaseAdminConfigSignature = configSignature;
-  return initializeApp(config, FIREBASE_ADMIN_APP_NAME);
 };
 
-module.exports = { getFirebaseAdminApp };
+module.exports = { getFirebaseAdminApp, invalidateFirebaseAdminCache };

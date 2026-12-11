@@ -49,12 +49,16 @@ const mergeVisitorOnLogin = async (currentVisitorId, user) => {
         // Delete the new temporary visitor to keep DB clean
         await Visitor.deleteOne({ visitorId: currentVisitorId });
         
-        // Instead of deleting the orphaned row from Google Sheets, rename it to the original visitorId
-        await googleSheetsService.renameVisitorIdInSheet(
-          currentVisitorId,
-          resolvedVisitorId,
-          process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o'
-        );
+        // Instead of deleting the orphaned row from Google Sheets, rename it to the original visitorId (non-blocking)
+        googleSheetsService
+          .renameVisitorIdInSheet(
+            currentVisitorId,
+            resolvedVisitorId,
+            process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o'
+          )
+          .catch((sheetErr) => {
+            console.warn('[VisitorMerge] Sheet rename skipped:', sheetErr?.message || sheetErr);
+          });
       }
     } else if (currentVisitorId) {
       // No older visitor found, or it's the same one. Just link it.

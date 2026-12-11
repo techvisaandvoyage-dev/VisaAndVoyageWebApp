@@ -8,12 +8,16 @@ const {
   sendLoginOtp,
   firebaseAuthLogin,
   firebaseGoogleLogin,
+  checkIdentifierExists,
+  checkLoginMethod,
   loginUser,
   getUserProfile,
   updateUserProfile,
   completeUserProfile,
   requestProfilePhoneOtp,
   verifyProfilePhoneOtp,
+  requestProfileEmailOtp,
+  verifyProfileEmailOtp,
   uploadProfileImage,
   removeProfileImage,
   resetPasswordRequest,
@@ -41,7 +45,7 @@ const {
   getUserApplications,
   downloadTravelerVisaFile,
 } = require('../controllers/applicationController');
-const { createOrder, verifyPayment, cancelPayment, failPayment, getMyTransactions, downloadApplicationReceipt } = require('../controllers/paymentController');
+const { createOrder, verifyPayment, cancelPayment, failPayment, reconcilePayment, getMyTransactions, downloadApplicationReceipt } = require('../controllers/paymentController');
 
 const handleDocumentUploadMiddleware = (req, res, next) => {
   uploadOptimizer.array('documents', 25)(req, res, (error) => {
@@ -59,36 +63,59 @@ const handleDocumentUploadMiddleware = (req, res, next) => {
   });
 };
 
+const rateLimit = require('express-rate-limit');
+
+const otpSendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many OTP requests. Please wait a few minutes and try again.' },
+});
+
+const authVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many authentication attempts. Please try again later.' },
+});
+
 // Auth routes
-router.post('/signup', signupUser);
-router.post('/verify-otp', verifyOtp);
-router.post('/send-login-otp', sendLoginOtp);
-router.post('/verify-login-otp', verifyLoginOtp);
-router.post('/firebase-auth', firebaseAuthLogin);
-router.post('/firebase-google', firebaseGoogleLogin);
-router.post('/login', loginUser);
-router.post('/forgot-password/request-otp', requestForgotPasswordOtp);
-router.post('/forgot-password/reset', resetForgotPassword);
-router.post('/popup/request-otp', popupRequestOtp);
-router.post('/popup/verify-otp', popupVerifyOtp);
-router.post('/popup/complete-signup', popupCompleteSignup);
+router.post('/signup', otpSendLimiter, signupUser);
+router.post('/verify-otp', authVerifyLimiter, verifyOtp);
+router.post('/send-login-otp', otpSendLimiter, sendLoginOtp);
+router.post('/verify-login-otp', authVerifyLimiter, verifyLoginOtp);
+router.post('/firebase-auth', authVerifyLimiter, firebaseAuthLogin);
+router.post('/firebase-google', authVerifyLimiter, firebaseGoogleLogin);
+router.post('/check-identifier', authVerifyLimiter, checkIdentifierExists);
+router.post('/check-login-method', authVerifyLimiter, checkLoginMethod);
+router.post('/login', authVerifyLimiter, loginUser);
+router.post('/forgot-password/request-otp', otpSendLimiter, requestForgotPasswordOtp);
+router.post('/forgot-password/reset', authVerifyLimiter, resetForgotPassword);
+router.post('/popup/request-otp', otpSendLimiter, popupRequestOtp);
+router.post('/popup/verify-otp', authVerifyLimiter, popupVerifyOtp);
+router.post('/popup/complete-signup', authVerifyLimiter, popupCompleteSignup);
 
 // Profile routes
 router.get('/profile', protect, getUserProfile);
 router.put('/profile/update', protect, updateUserProfile);
 router.put('/profile/complete', protect, completeUserProfile);
-router.post('/profile/phone/request-otp', protect, requestProfilePhoneOtp);
-router.post('/profile/phone/verify-otp', protect, verifyProfilePhoneOtp);
+router.post('/profile/phone/request-otp', protect, otpSendLimiter, requestProfilePhoneOtp);
+router.post('/profile/phone/verify-otp', protect, authVerifyLimiter, verifyProfilePhoneOtp);
+router.post('/profile/email/request-otp', protect, otpSendLimiter, requestProfileEmailOtp);
+router.post('/profile/email/verify-otp', protect, authVerifyLimiter, verifyProfileEmailOtp);
 router.post('/profile/upload-image', protect, upload.single('profileImage'), uploadProfileImage);
 router.delete('/profile/remove-image', protect, removeProfileImage);
-router.post('/profile/reset-request', protect, resetPasswordRequest);
-router.put('/change-password', protect, changePassword);
+router.post('/profile/reset-request', protect, otpSendLimiter, resetPasswordRequest);
+router.put('/change-password', protect, authVerifyLimiter, changePassword);
 
 // Delete Account routes
-const rateLimit = require('express-rate-limit');
 const deleteAccountLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 30, // limit each IP to 30 requests per windowMs
+  standardHeaders: true,
+  legacyHeaders: false,
   message: { success: false, message: 'Too many requests, please try again later.' }
 });
 
@@ -117,6 +144,7 @@ router.get('/applications', protect, getUserApplications);
 // Payment Routes
 router.post('/payments/create-order', protect, createOrder);
 router.post('/payments/verify', protect, verifyPayment);
+router.post('/payments/reconcile', protect, reconcilePayment);
 router.post('/payments/cancel', protect, cancelPayment);
 router.post('/payments/fail', protect, failPayment);
 router.get('/payments/my-transactions', protect, getMyTransactions);

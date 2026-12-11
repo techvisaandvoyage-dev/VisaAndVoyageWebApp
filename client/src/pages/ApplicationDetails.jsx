@@ -514,6 +514,8 @@ const ApplicationDetails = () => {
   const [dateUpdating, setDateUpdating] = useState(false);
   const [removingTravelerNo, setRemovingTravelerNo] = useState(null);
   const [downloadingReceipt, setDownloadingReceipt] = useState(false);
+  const [showMobileStickyPay, setShowMobileStickyPay] = useState(false);
+  const inlinePayCardRef = useRef(null);
   const autoUploadTimersRef = useRef({});
   const bookingRef = useRef(null);
   const docFieldsRef = useRef([]);
@@ -696,6 +698,38 @@ const ApplicationDetails = () => {
   }, [termsModalOpen, termsPage]);
 
   const booking = liveBooking || storeBooking;
+
+  useEffect(() => {
+    const target = inlinePayCardRef.current;
+    if (!target || typeof window === "undefined") {
+      setShowMobileStickyPay(false);
+      return undefined;
+    }
+
+    const updateVisibility = () => {
+      if (window.innerWidth > 1000) {
+        setShowMobileStickyPay(false);
+        return;
+      }
+      const rect = target.getBoundingClientRect();
+      setShowMobileStickyPay(rect.bottom < 72);
+    };
+
+    const observer = new IntersectionObserver(updateVisibility, {
+      threshold: [0, 0.1],
+      rootMargin: "-72px 0px 0px 0px",
+    });
+    observer.observe(target);
+    window.addEventListener("scroll", updateVisibility, { passive: true });
+    window.addEventListener("resize", updateVisibility, { passive: true });
+    updateVisibility();
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", updateVisibility);
+      window.removeEventListener("resize", updateVisibility);
+    };
+  }, [loading, booking?._id, booking?.paymentStatus]);
 
   const getSharedDriveLink = () => {
     const root = String(booking?.gdriveLink || "").trim();
@@ -2409,7 +2443,7 @@ const ApplicationDetails = () => {
               )}
 
               {!isPaymentDone && (
-                <div className="flex flex-col gap-2.5">
+                <div ref={inlinePayCardRef} className="flex flex-col gap-2.5">
                   <label className="ad-terms">
                     <input
                       type="checkbox"
@@ -2934,15 +2968,23 @@ const ApplicationDetails = () => {
                                   >
                                     {dashCopy.detailsReuploadButtonText || "Re-upload"}
                                   </label>
+                                  <span className="ad-pass-hint">
+                                    {getFileValidationRules(uploadSettings?.allowedFileFormats).displayLabel} · max 300 KB
+                                  </span>
                                 </>
                               ) : !hasSuccessfulUpload && canUploadDocuments ? (
-                                <label
-                                  htmlFor={`passport-input-${travelerNoStr}`}
-                                  className="ad-btn pri sm"
-                                >
-                                  <Upload size={14} />
-                                  {dashCopy.detailsUploadPassportText || "Upload passport"}
-                                </label>
+                                <>
+                                  <label
+                                    htmlFor={`passport-input-${travelerNoStr}`}
+                                    className="ad-btn pri sm"
+                                  >
+                                    <Upload size={14} />
+                                    {dashCopy.detailsUploadPassportText || "Upload passport"}
+                                  </label>
+                                  <span className="ad-pass-hint">
+                                    {getFileValidationRules(uploadSettings?.allowedFileFormats).displayLabel} · max 300 KB
+                                  </span>
+                                </>
                               ) : null}
                             </>
                           )}
@@ -3032,7 +3074,7 @@ const ApplicationDetails = () => {
                                               ? fieldSelectedFile.name
                                               : fieldSaved
                                                 ? "Uploaded"
-                                                : "JPG, JPEG, PNG - max 300 KB"}
+                                                : `${getFileValidationRules(uploadSettings?.allowedFileFormats).displayLabel} - max 300 KB`}
                                           </span>
                                         </div>
                                         {fieldSaved && (
@@ -3650,6 +3692,47 @@ const ApplicationDetails = () => {
           type: documentPreview.type || documentPreview.mimeType
         } : null}
       />
+
+      {!isPaymentDone && showMobileStickyPay && (
+        <div
+          className="ad-mobile-pay-bar lg:hidden"
+          data-mobile-sticky-bar="true"
+          role="region"
+          aria-label="Sticky payment bar"
+        >
+          <div className="ad-mobile-pay-amount">
+            <span>{dashCopy.detailsAmountDueLabel || "Amount due"}</span>
+            <strong>
+              {"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}
+            </strong>
+          </div>
+          <button
+            type="button"
+            className="ad-btn pri ad-mobile-pay-cta"
+            disabled={summarySyncing || paying || docUploading}
+            onClick={() => {
+              if (!termsAccepted) {
+                showToast("Please accept Terms & Conditions to proceed.", "info");
+                inlinePayCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                return;
+              }
+              handleProceedToPaymentSummary();
+            }}
+          >
+            {summarySyncing || paying ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <CreditCard size={16} />
+            )}
+            <span>
+              {summarySyncing || paying
+                ? "Processing..."
+                : (dashCopy.detailsProceedToPaymentText || "Proceed to Payment")}
+            </span>
+          </button>
+        </div>
+      )}
+
       <Footer />
     </div>
   );

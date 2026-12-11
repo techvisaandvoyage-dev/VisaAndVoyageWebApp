@@ -44,6 +44,7 @@ const isBookingPaid = (b) =>
   b?.payment?.status === "success";
 
 const toLocalDayKey = (dateInput) => {
+  if (!dateInput) return null;
   const d = new Date(dateInput);
   if (Number.isNaN(d.getTime())) return null;
   const y = d.getFullYear();
@@ -52,21 +53,31 @@ const toLocalDayKey = (dateInput) => {
   return `${y}-${m}-${day}`;
 };
 
-const ChartTooltip = ({ active, payload, label }) => {
+const ChartTooltip = ({ active, payload, label, isDark = false }) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white border border-[#e9edf3] rounded-xl px-3.5 py-2.5 shadow-lg text-xs">
-      <p className="font-bold text-[#0b1220] mb-1.5">{label}</p>
+    <div
+      className={`pointer-events-none rounded-xl px-3.5 py-2.5 shadow-lg text-xs border ${
+        isDark
+          ? "bg-[#1e2229] border-[#3c4043] text-[#e8eaed]"
+          : "bg-white border-[#e9edf3] text-[#0b1220]"
+      }`}
+    >
+      <p className={`font-bold mb-1.5 ${isDark ? "text-[#e8eaed]" : "text-[#0b1220]"}`}>
+        {label}
+      </p>
       {payload.map((entry) => (
         <div key={entry.dataKey} className="flex items-center justify-between gap-4 py-0.5">
-          <span className="flex items-center gap-1.5 text-[#475569]">
+          <span className={`flex items-center gap-1.5 ${isDark ? "text-[#9aa0a6]" : "text-[#475569]"}`}>
             <span
               className="w-2 h-2 rounded-full inline-block"
               style={{ backgroundColor: entry.color }}
             />
             {entry.name}
           </span>
-          <span className="font-bold text-[#0b1220]">{entry.value}</span>
+          <span className={`font-bold tabular-nums ${isDark ? "text-[#e8eaed]" : "text-[#0b1220]"}`}>
+            {entry.value}
+          </span>
         </div>
       ))}
     </div>
@@ -185,18 +196,24 @@ const AnalyticsPage = ({
     }
 
     for (const v of visitorsList) {
-      const key = toLocalDayKey(v?.firstVisitAt || v?.createdAt || v?.lastActiveAt);
+      const key = toLocalDayKey(v?.lastActiveAt || v?.updatedAt || v?.firstVisitAt || v?.createdAt);
       const target = key ? bucketMap.get(key) : null;
       if (target) target.Visitors += 1;
     }
 
     for (const b of bookings) {
-      const key = toLocalDayKey(b?.createdAt);
-      const target = key ? bucketMap.get(key) : null;
-      if (target) {
-        target.Applications += 1;
-        if (isBookingPaid(b)) {
-          target.Payments += 1;
+      const appKey = toLocalDayKey(b?.createdAt);
+      const appTarget = appKey ? bucketMap.get(appKey) : null;
+      if (appTarget) {
+        appTarget.Applications += 1;
+      }
+      if (isBookingPaid(b)) {
+        const payKey = toLocalDayKey(
+          b?.paidAt || b?.payment?.paidAt || b?.paymentDate || b?.updatedAt || b?.createdAt
+        );
+        const payTarget = payKey ? bucketMap.get(payKey) : null;
+        if (payTarget) {
+          payTarget.Payments += 1;
         }
       }
     }
@@ -372,7 +389,6 @@ const AnalyticsPage = ({
       value: `₹${Number(liveAnalytics?.revenue || 0).toLocaleString("en-IN")}`,
       pill: "Collected",
       icon: IndianRupee,
-      onClick: () => navigateStage({ section: "applications", status: "all", stage: "paid" }),
     },
     {
       label: "APPROVAL RATE",
@@ -678,7 +694,11 @@ const AnalyticsPage = ({
                   tickLine={false}
                   allowDecimals={false}
                 />
-                <Tooltip content={<ChartTooltip />} />
+                <Tooltip
+                  content={<ChartTooltip isDark={isDark} />}
+                  isAnimationActive={false}
+                  wrapperStyle={{ pointerEvents: "none", transition: "none", zIndex: 30 }}
+                />
                 {visibleSeries.map((s) => (
                   <Area
                     key={s.key}
@@ -712,8 +732,13 @@ const AnalyticsPage = ({
                   allowDecimals={false}
                 />
                 <Tooltip
-                  content={<ChartTooltip />}
-                  cursor={{ fill: isDark ? "rgba(138, 180, 248, 0.08)" : "#f8fafc" }}
+                  content={<ChartTooltip isDark={isDark} />}
+                  isAnimationActive={false}
+                  wrapperStyle={{ pointerEvents: "none", transition: "none", zIndex: 30 }}
+                  cursor={{
+                    fill: isDark ? "rgba(138, 180, 248, 0.1)" : "rgba(37, 99, 235, 0.06)",
+                    radius: 6,
+                  }}
                 />
                 {visibleSeries.map((s) => (
                   <Bar
@@ -757,7 +782,11 @@ const AnalyticsPage = ({
                       <Cell key={idx} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip content={<ChartTooltip />} />
+                  <Tooltip
+                  content={<ChartTooltip isDark={isDark} />}
+                  isAnimationActive={false}
+                  wrapperStyle={{ pointerEvents: "none", transition: "none", zIndex: 30 }}
+                />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -811,7 +840,11 @@ const AnalyticsPage = ({
                       <Cell key={idx} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip content={<ChartTooltip />} />
+                  <Tooltip
+                  content={<ChartTooltip isDark={isDark} />}
+                  isAnimationActive={false}
+                  wrapperStyle={{ pointerEvents: "none", transition: "none", zIndex: 30 }}
+                />
                 </PieChart>
               </ResponsiveContainer>
             </div>

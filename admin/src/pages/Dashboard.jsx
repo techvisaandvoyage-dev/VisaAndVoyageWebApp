@@ -5,7 +5,7 @@
 //  2. Applications management table (search, filter, status update)
 //  3. Country Manager (add/edit countries via modal)
 // ============================================================
-import { useState, useRef, useEffect, useMemo, Fragment } from "react";
+import { useState, useRef, useEffect, useMemo, Fragment, lazy, Suspense } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
   BarChart2, TrendingUp, DollarSign, Clock, CheckCircle, CheckCheck, Smile, Send, MoreVertical,
@@ -14,7 +14,7 @@ import {
   ExternalLink, GalleryVertical, BadgeCheck, ShieldCheck, ListChecks, ScrollText, CalendarDays, MessageSquare, RotateCcw,
   Briefcase, Banknote, GraduationCap, Stethoscope, Stamp, Receipt, Home, Car, HeartHandshake, Plane, Building2, Zap, Lock,
   Mail, Youtube, Linkedin, Link as LinkIcon, MessageCircle, Trash2, Loader2, ChevronRight, PanelBottom, LayoutTemplate,
-  Info, ArrowUp, ArrowDown, Type, Eye, Tag, Bell, User, Check,
+  Info, ArrowLeft, ArrowUp, ArrowDown, Type, Eye, Tag, Bell, User, Check,
 } from "lucide-react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -26,31 +26,31 @@ import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import Modal from "../components/ui/Modal";
 import Input, { Select, Textarea } from "../components/ui/Input";
-import StaticPagesManager from "../components/cms/StaticPagesManager";
-import BlogAdminPanel from "../components/blog/BlogAdminPanel";
-import SeoManagerPanel from "../components/admin/SeoManagerPanel";
-import AuthorizedAdminsManager from "../components/admin/AuthorizedAdminsManager";
-import DatabaseBackupManager from "../components/admin/DatabaseBackupManager";
-import AdminThemePanel from "../components/admin/AdminThemePanel";
-import UserProfileEditor from "../components/admin/UserProfileEditor";
-import UserDashboardEditor from "../components/admin/UserDashboardEditor";
+const StaticPagesManager = lazy(() => import("../components/cms/StaticPagesManager"));
+const BlogAdminPanel = lazy(() => import("../components/blog/BlogAdminPanel"));
+const SeoManagerPanel = lazy(() => import("../components/admin/SeoManagerPanel"));
+const AuthorizedAdminsManager = lazy(() => import("../components/admin/AuthorizedAdminsManager"));
+const DatabaseBackupManager = lazy(() => import("../components/admin/DatabaseBackupManager"));
+const AdminThemePanel = lazy(() => import("../components/admin/AdminThemePanel"));
+const UserProfileEditor = lazy(() => import("../components/admin/UserProfileEditor"));
+const UserDashboardEditor = lazy(() => import("../components/admin/UserDashboardEditor"));
 import ApplicationsTable from "../components/application/ApplicationsTable";
 import ThemeSelect from "../components/ui/ThemeSelect";
-import ApplicationDetailsDrawer from "../components/application/ApplicationDetailsDrawer";
-import AnalyticsPage from "./admin/AnalyticsPage";
-import VisitorAnalyticsPage from "./admin/VisitorAnalyticsPage";
-import RegisteredUsersPage from "./admin/RegisteredUsersPage";
-import PaymentsPage from "./admin/PaymentsPage";
-import VisaTypesManager from "../components/controls/VisaTypesManager";
+const ApplicationDetailsDrawer = lazy(() => import("../components/application/ApplicationDetailsDrawer"));
+const AnalyticsPage = lazy(() => import("./admin/AnalyticsPage"));
+const VisitorAnalyticsPage = lazy(() => import("./admin/VisitorAnalyticsPage"));
+const RegisteredUsersPage = lazy(() => import("./admin/RegisteredUsersPage"));
+const PaymentsPage = lazy(() => import("./admin/PaymentsPage"));
+const VisaTypesManager = lazy(() => import("../components/controls/VisaTypesManager"));
 import CountryVisibilitySelector from "../components/controls/CountryVisibilitySelector";
-import VisaInformationPageSections from "../components/controls/VisaInformationPageSections";
-import FooterAdminSections from "../components/controls/FooterAdminSections";
-import SupportChatWorkspace from "../components/chat/SupportChatWorkspace";
-import CustomerSupportWidgetSettings from "../components/chat/CustomerSupportWidgetSettings";
-import SiteMaintenanceSettings from "../components/admin/SiteMaintenanceSettings";
-import WebsiteThemeSettings from "../components/admin/WebsiteThemeSettings";
-import FeeUpdateManager from "../components/controls/FeeUpdateManager";
-import VisaDetailsTable from "../components/controls/VisaDetailsTable";
+const VisaInformationPageSections = lazy(() => import("../components/controls/VisaInformationPageSections"));
+const FooterAdminSections = lazy(() => import("../components/controls/FooterAdminSections"));
+const SupportChatWorkspace = lazy(() => import("../components/chat/SupportChatWorkspace"));
+const CustomerSupportWidgetSettings = lazy(() => import("../components/chat/CustomerSupportWidgetSettings"));
+const SiteMaintenanceSettings = lazy(() => import("../components/admin/SiteMaintenanceSettings"));
+const WebsiteThemeSettings = lazy(() => import("../components/admin/WebsiteThemeSettings"));
+const FeeUpdateManager = lazy(() => import("../components/controls/FeeUpdateManager"));
+const VisaDetailsTable = lazy(() => import("../components/controls/VisaDetailsTable"));
 import FeeScopeConfigSection from "../components/controls/FeeScopeConfigSection";
 import VisaTypeScopeConfigSection from "../components/controls/VisaTypeScopeConfigSection";
 import AdminLayout from "../layouts/AdminLayout";
@@ -1861,7 +1861,24 @@ const Dashboard = () => {
   const activeTab      = tabParam || "activity";
   const [searchParams] = useSearchParams();
   const isControlsTab = ["controls", "header", "body", "footer", "settings", "activity", "chat"].includes(activeTab);
-  const [selectedAppId, setSelectedAppId] = useState(null);
+  const [selectedAppId, setSelectedAppIdState] = useState(() => {
+    try {
+      return localStorage.getItem("admin_selected_app_id") || null;
+    } catch {
+      return null;
+    }
+  });
+  const setSelectedAppId = (nextId) => {
+    const resolvedId = nextId || null;
+    setSelectedAppIdState(resolvedId);
+    try {
+      if (resolvedId) {
+        localStorage.setItem("admin_selected_app_id", String(resolvedId));
+      } else {
+        localStorage.removeItem("admin_selected_app_id");
+      }
+    } catch {}
+  };
   const [expandedRows, setExpandedRows] = useState({});
 
   const toggleRow = (id, e) => {
@@ -3365,7 +3382,7 @@ const Dashboard = () => {
   };
 
   // -- Filter applications -----------------------------------
-  const filteredBookings = bookings.filter((b) => {
+  const filteredBookings = useMemo(() => bookings.filter((b) => {
     const q = searchQuery.toLowerCase();
     const idStr = String(b.applicationId || b._id || b.id || "").toLowerCase();
     const txnStr = String(b.transactionId || "").toLowerCase();
@@ -3434,7 +3451,34 @@ const Dashboard = () => {
       (columnFilters.status === "" || columnFilters.status === undefined || statusVal.includes(columnFilters.status.toLowerCase()));
 
     return matchSearch && matchStatus && matchStage && matchCols;
-  });
+  }), [bookings, searchQuery, statusFilter, applicationStageFilter, columnFilters, settingsForm]);
+
+  const APPS_PAGE_SIZE = 10;
+  const [visibleAppsCount, setVisibleAppsCount] = useState(APPS_PAGE_SIZE);
+  const appsLoadMoreRef = useRef(null);
+  const visibleBookings = useMemo(
+    () => filteredBookings.slice(0, visibleAppsCount),
+    [filteredBookings, visibleAppsCount]
+  );
+
+  useEffect(() => {
+    setVisibleAppsCount(APPS_PAGE_SIZE);
+  }, [searchQuery, statusFilter, applicationStageFilter, columnFilters]);
+
+  useEffect(() => {
+    const sentinel = appsLoadMoreRef.current;
+    if (!sentinel || visibleBookings.length >= filteredBookings.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleAppsCount((prev) => Math.min(prev + APPS_PAGE_SIZE, filteredBookings.length));
+        }
+      },
+      { rootMargin: "120px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [visibleBookings.length, filteredBookings.length]);
 
   const [geocodeCountryMatches, setGeocodeCountryMatches] = useState([]);
   const geocodeCountryReqSeq = useRef(0);
@@ -6839,11 +6883,15 @@ const Dashboard = () => {
   const layoutActiveSectionKey =
     activeControlGroupKey === "body" ? activeBodySidebarItem.key : activeControlSection;
 
+  const [analyticsReturnSection, setAnalyticsReturnSection] = useState(null);
+
   const handleLayoutSelectGroup = (groupKey) => {
+    setAnalyticsReturnSection(null);
     selectControlGroup(groupKey);
   };
 
-  const handleLayoutSelectSection = (sectionKey) => {
+  const handleLayoutSelectSection = (sectionKey, { fromAnalytics = false } = {}) => {
+    setAnalyticsReturnSection(fromAnalytics ? sectionKey : null);
     if (activeControlGroupKey === "body") {
       const cardGroupMatch = BODY_SIDEBAR_CONFIG.cards.find((item) => item.key === sectionKey);
       if (cardGroupMatch) {
@@ -6899,7 +6947,12 @@ const Dashboard = () => {
       setStatusFilter(status);
       setApplicationStageFilter(stage);
     }
-    handleLayoutSelectSection(section);
+    handleLayoutSelectSection(section, { fromAnalytics: true });
+  };
+
+  const handleBackToAnalytics = () => {
+    setAnalyticsReturnSection(null);
+    handleLayoutSelectSection("analytics");
   };
 
   return (
@@ -7654,7 +7707,13 @@ const Dashboard = () => {
                   {/* ======================================
               TAB: TRANSACTIONS
               ====================================== */}
-          <div className={isControlSectionVisible("transactions") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <PaymentsPage transactions={transactions} />}</div>
+          <div className={isControlSectionVisible("transactions") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+            {isControlSectionVisible("transactions") && (
+              <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading payments...</div>}>
+                <PaymentsPage transactions={transactions} />
+              </Suspense>
+            )}
+          </div>
           {false && activeTab === "transactions" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
               <Card>
@@ -7708,16 +7767,42 @@ const Dashboard = () => {
             </motion.div>
           )}
 
-          {activeTab === "pages" && <StaticPagesManager />}
+          {activeTab === "pages" && (
+            <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading pages...</div>}>
+              <StaticPagesManager />
+            </Suspense>
+          )}
 
-          {activeTab === "blogs" && <BlogAdminPanel />}
+          {activeTab === "blogs" && (
+            <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading blogs...</div>}>
+              <BlogAdminPanel />
+            </Suspense>
+          )}
 
           {/* ======================================
               TAB 1: ANALYTICS
               ====================================== */}
-          <div className={isControlSectionVisible("analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <AnalyticsPage bookings={bookings} activeChart={activeChart} setActiveChart={setActiveChart} liveAnalytics={liveAnalytics} onNavigateSection={handleLayoutSelectSection} onNavigateStage={handleAnalyticsStageNavigate} onRefreshStats={refreshDashboardOverview} />}</div>
-          <div className={isControlSectionVisible("visitor-analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <VisitorAnalyticsPage />}</div>
-          <div className={isControlSectionVisible("registered-users") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && <RegisteredUsersPage bookings={bookings} />}</div>
+          <div className={isControlSectionVisible("analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+            {isControlSectionVisible("analytics") && (
+              <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading analytics...</div>}>
+                <AnalyticsPage bookings={bookings} activeChart={activeChart} setActiveChart={setActiveChart} liveAnalytics={liveAnalytics} onNavigateSection={handleLayoutSelectSection} onNavigateStage={handleAnalyticsStageNavigate} onRefreshStats={refreshDashboardOverview} />
+              </Suspense>
+            )}
+          </div>
+          <div className={isControlSectionVisible("visitor-analytics") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+            {isControlSectionVisible("visitor-analytics") && (
+              <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading visitor analytics...</div>}>
+                <VisitorAnalyticsPage onBackToAnalytics={handleBackToAnalytics} />
+              </Suspense>
+            )}
+          </div>
+          <div className={isControlSectionVisible("registered-users") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+            {isControlSectionVisible("registered-users") && (
+              <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading registered users...</div>}>
+                <RegisteredUsersPage bookings={bookings} showBackToAnalytics onBackToAnalytics={handleBackToAnalytics} />
+              </Suspense>
+            )}
+          </div>
           {false && activeTab === "analytics" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
               {/* Stat cards */}
@@ -7855,8 +7940,19 @@ const Dashboard = () => {
           {/* ======================================
               TAB 2: APPLICATIONS TABLE
               ====================================== */}
-          <div className={isControlSectionVisible("applications") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{true && (
+          <div className={isControlSectionVisible("applications") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{isControlSectionVisible("applications") && (
             <div className="space-y-4">
+              <div>
+                <button
+                  type="button"
+                  onClick={handleBackToAnalytics}
+                  className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#e9edf3] bg-white px-3 py-1.5 text-[12.5px] font-bold text-[#0b1220] hover:bg-[#f8fafc] transition-colors cursor-pointer"
+                >
+                  <ArrowLeft size={14} />
+                  <span>Back to Analytics</span>
+                </button>
+              </div>
+
               {/* Page Header */}
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -7975,7 +8071,7 @@ const Dashboard = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e9edf3]">
-                      {filteredBookings.map((b) => {
+                      {visibleBookings.map((b) => {
                         const progress = getApplicationProgress(b, settingsForm);
                         const transactionId =
                           b.transactionId && b.transactionId !== "pending" ? b.transactionId : "";
@@ -8142,28 +8238,33 @@ const Dashboard = () => {
                       <p>No applications match your search. Clear the search or filter.</p>
                     </div>
                   )}
+
+                  {visibleBookings.length < filteredBookings.length && (
+                    <div ref={appsLoadMoreRef} className="py-3 text-center text-[12px] text-[#64748b]">
+                      Scroll down to load more applications...
+                    </div>
+                  )}
                 </div>
 
-                {/* Footer count & pagination */}
+                {/* Footer count */}
                 <div className="flex items-center justify-between pt-3 border-t border-[#e9edf3]">
                   <p className="text-[12px] text-[#64748b]">
-                    Showing {filteredBookings.length} of {bookings.length} applications
+                    {visibleBookings.length < filteredBookings.length
+                      ? `Loaded ${visibleBookings.length} of ${filteredBookings.length} applications — scroll for more`
+                      : `All ${filteredBookings.length} applications`}
                   </p>
-                  <div className="flex gap-2">
-                    <button className="px-3 py-1.5 text-[12px] font-semibold rounded-[9px] border border-[#e9edf3] bg-white text-[#64748b] hover:text-[#0b1220] transition-colors" id="admin-prev-page">Prev</button>
-                    <button className="px-3 py-1.5 text-[12px] font-bold rounded-[9px] bg-[#2563eb] text-white" id="admin-page-1">1</button>
-                    <button className="px-3 py-1.5 text-[12px] font-semibold rounded-[9px] border border-[#e9edf3] bg-white text-[#64748b] hover:text-[#0b1220] transition-colors" id="admin-next-page">Next</button>
-                  </div>
                 </div>
               </div>
 
               {/* Drawer for Application Details */}
-              <ApplicationDetailsDrawer
-                appId={selectedAppId}
-                applications={filteredBookings}
-                onSelectApp={(nextId) => setSelectedAppId(nextId)}
-                onClose={() => setSelectedAppId(null)}
-              />
+              <Suspense fallback={null}>
+                <ApplicationDetailsDrawer
+                  appId={selectedAppId}
+                  applications={filteredBookings}
+                  onSelectApp={(nextId) => setSelectedAppId(nextId)}
+                  onClose={() => setSelectedAppId(null)}
+                />
+              </Suspense>
             </div>
           )}</div>
 
@@ -8486,11 +8587,13 @@ const Dashboard = () => {
                   ========================================================== */}
               {isControlSectionVisible("fee-update-manager") ? (
                 <div className="w-full max-w-none flex-1">
-                  <FeeUpdateManager
-                    isActive={isControlSectionVisible("fee-update-manager")}
-                    showToast={showToast}
-                    onFeesUpdated={fetchCountries}
-                  />
+                  <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading fee manager...</div>}>
+                    <FeeUpdateManager
+                      isActive={isControlSectionVisible("fee-update-manager")}
+                      showToast={showToast}
+                      onFeesUpdated={fetchCountries}
+                    />
+                  </Suspense>
                 </div>
               ) : null}
 
@@ -10397,33 +10500,6 @@ const Dashboard = () => {
                             <div className="overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-xs">
                               {/* Blue Banner */}
                               <div className="relative bg-[linear-gradient(135deg,#0f3ecf_0%,#214cf2_38%,#3d7bff_100%)] p-4 text-white">
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="flex items-center gap-2.5">
-                                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/20 backdrop-blur">
-                                      <FileText size={15} />
-                                    </span>
-                                    <div>
-                                      <p className="text-xs font-bold leading-tight">
-                                        {settingsForm.startApplicationPageCopy?.travelSummaryBadge || "Travel Summary"}
-                                      </p>
-                                      <p className="text-[8px] uppercase tracking-wider text-white/70">
-                                        {settingsForm.startApplicationPageCopy?.travellerDetailsSubtitle || "TRAVELLER DETAILS"}
-                                      </p>
-                                    </div>
-                                  </div>
-                                  <div className="rounded-xl bg-white/10 border border-white/20 px-2.5 py-1 text-center backdrop-blur">
-                                    <p className="text-[8px] uppercase tracking-wider text-white/70">
-                                      {settingsForm.startApplicationPageCopy?.travellersCountLabel || "TRAVELLERS"}
-                                    </p>
-                                    <p className="text-sm font-bold leading-none mt-0.5">1</p>
-                                  </div>
-                                </div>
-                                <div className="mt-3 text-center">
-                                  <p className="text-[9px] uppercase tracking-wider text-white/70">
-                                    {settingsForm.startApplicationPageCopy?.amountToPayLabel || "AMOUNT TO BE PAID NOW"}
-                                  </p>
-                                  <p className="text-2xl font-black tracking-tight mt-0.5">₹9,605</p>
-                                </div>
                               </div>
 
                               {/* Summary Details */}
@@ -11470,7 +11546,11 @@ const Dashboard = () => {
                     : "hidden"
                 }
               >
-                <BlogAdminPanel />
+                {isControlSectionVisible("blog-manager") && (
+                  <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading blog manager...</div>}>
+                    <BlogAdminPanel />
+                  </Suspense>
+                )}
               </div>
 
               <div
@@ -11480,7 +11560,11 @@ const Dashboard = () => {
                     : "hidden"
                 }
               >
-                <UserProfileEditor showToast={showToast} />
+                {isControlSectionVisible("profile-manager") && (
+                  <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading profile editor...</div>}>
+                    <UserProfileEditor showToast={showToast} />
+                  </Suspense>
+                )}
               </div>
 
               <div
@@ -11490,7 +11574,11 @@ const Dashboard = () => {
                     : "hidden"
                 }
               >
-                <UserDashboardEditor showToast={showToast} />
+                {isControlSectionVisible("dashboard-manager") && (
+                  <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading dashboard editor...</div>}>
+                    <UserDashboardEditor showToast={showToast} />
+                  </Suspense>
+                )}
               </div>
 
               <div
@@ -12619,10 +12707,15 @@ const Dashboard = () => {
               </div>
 
               <div className={isControlSectionVisible("static-pages") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <StaticPagesManager />
+                {isControlSectionVisible("static-pages") && (
+                  <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading pages...</div>}>
+                    <StaticPagesManager />
+                  </Suspense>
+                )}
               </div>
 
-              <FooterAdminSections
+              <Suspense fallback={null}>
+                <FooterAdminSections
                 isControlSectionVisible={isControlSectionVisible}
                 onSelectSection={handleLayoutSelectSection}
                 settingsForm={settingsForm}
@@ -12651,72 +12744,106 @@ const Dashboard = () => {
                 footerSocialIconErrors={footerSocialIconErrors}
                 setFooterSocialIconErrors={setFooterSocialIconErrors}
                 savingFooterSocialIcon={savingFooterSocialIcon}
-                submitFooterSocialIcon={submitFooterSocialIcon}
-              />
+                  submitFooterSocialIcon={submitFooterSocialIcon}
+                />
+              </Suspense>
 
               <div className={(isControlSectionVisible("admin-access") || isControlSectionVisible("password-update")) ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <Card>
-                  <AuthorizedAdminsManager showToast={showToast} />
-                </Card>
+                {(isControlSectionVisible("admin-access") || isControlSectionVisible("password-update")) && (
+                  <Card>
+                    <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading...</div>}>
+                      <AuthorizedAdminsManager showToast={showToast} />
+                    </Suspense>
+                  </Card>
+                )}
               </div>
 
               <div className={isControlSectionVisible("seo-manager") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <SeoManagerPanel
-                  settings={settingsForm}
-                  setSettings={setSettingsForm}
-                  saveSettingsPartial={saveSettingsPartial}
-                  savingSettingsKey={savingSettingsKey}
-                  showToast={showToast}
-                />
+                {isControlSectionVisible("seo-manager") && (
+                  <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading SEO manager...</div>}>
+                    <SeoManagerPanel
+                      settings={settingsForm}
+                      setSettings={setSettingsForm}
+                      saveSettingsPartial={saveSettingsPartial}
+                      savingSettingsKey={savingSettingsKey}
+                      showToast={showToast}
+                    />
+                  </Suspense>
+                )}
               </div>
 
               <div className={isControlSectionVisible("database-backup") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <Card>
-                  <DatabaseBackupManager showToast={showToast} />
-                </Card>
+                {isControlSectionVisible("database-backup") && (
+                  <Card>
+                    <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading backup manager...</div>}>
+                      <DatabaseBackupManager showToast={showToast} />
+                    </Suspense>
+                  </Card>
+                )}
               </div>
 
               <div className={isControlSectionVisible("maintenance-mode") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <SiteMaintenanceSettings
-                  displayToggles={displayToggles}
-                  togglingDisplayKey={togglingDisplayKey}
-                  runToggleDisplay={runToggleDisplay}
-                  DisplayToggle={DisplayToggle}
-                />
+                {isControlSectionVisible("maintenance-mode") && (
+                  <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading...</div>}>
+                    <SiteMaintenanceSettings
+                      displayToggles={displayToggles}
+                      togglingDisplayKey={togglingDisplayKey}
+                      runToggleDisplay={runToggleDisplay}
+                      DisplayToggle={DisplayToggle}
+                    />
+                  </Suspense>
+                )}
               </div>
 
               <div className={isControlSectionVisible("admin-theme-settings") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <Card>
-                  <AdminThemePanel showToast={showToast} />
-                </Card>
+                {isControlSectionVisible("admin-theme-settings") && (
+                  <Card>
+                    <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading...</div>}>
+                      <AdminThemePanel showToast={showToast} />
+                    </Suspense>
+                  </Card>
+                )}
               </div>
 
               <div className={isControlSectionVisible("theme-settings") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <WebsiteThemeSettings
-                  settingsForm={settingsForm}
-                  setSettingsForm={setSettingsForm}
-                  newThemePresetName={newThemePresetName}
-                  setNewThemePresetName={setNewThemePresetName}
-                  savingSettingsKey={savingSettingsKey}
-                  saveSettingsPartial={saveSettingsPartial}
-                />
+                {isControlSectionVisible("theme-settings") && (
+                  <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading...</div>}>
+                    <WebsiteThemeSettings
+                      settingsForm={settingsForm}
+                      setSettingsForm={setSettingsForm}
+                      newThemePresetName={newThemePresetName}
+                      setNewThemePresetName={setNewThemePresetName}
+                      savingSettingsKey={savingSettingsKey}
+                      saveSettingsPartial={saveSettingsPartial}
+                    />
+                  </Suspense>
+                )}
               </div>
 
               <div className={isControlSectionVisible("customer-support") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
-                <CustomerSupportWidgetSettings
-                  settingsForm={settingsForm}
-                  setSettingsForm={setSettingsForm}
-                  savingSettingsKey={savingSettingsKey}
-                  saveSettingsPartial={saveSettingsPartial}
-                  DisplayToggle={DisplayToggle}
-                />
+                {isControlSectionVisible("customer-support") && (
+                  <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading...</div>}>
+                    <CustomerSupportWidgetSettings
+                      settingsForm={settingsForm}
+                      setSettingsForm={setSettingsForm}
+                      savingSettingsKey={savingSettingsKey}
+                      saveSettingsPartial={saveSettingsPartial}
+                      DisplayToggle={DisplayToggle}
+                    />
+                  </Suspense>
+                )}
               </div>
 
             <div className={isControlSectionVisible("chat-support") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch flex overflow-hidden" : "hidden"}>
-                <SupportChatWorkspace />
+                {isControlSectionVisible("chat-support") && (
+                  <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading chat support...</div>}>
+                    <SupportChatWorkspace />
+                  </Suspense>
+                )}
               </div>
 
-              <VisaInformationPageSections
+              <Suspense fallback={null}>
+                <VisaInformationPageSections
                 isControlSectionVisible={isControlSectionVisible}
                 settingsForm={settingsForm}
                 setSettingsForm={setSettingsForm}
@@ -12736,11 +12863,16 @@ const Dashboard = () => {
                 openIconPicker={openIconPicker}
                 onEditCountryDocuments={() => handleLayoutSelectSection("visa-details-table")}
                 DisplayToggle={DisplayToggle}
-                IconPickerPreviewButton={IconPickerPreviewButton}
-              />
+                  IconPickerPreviewButton={IconPickerPreviewButton}
+                />
+              </Suspense>
 
               <div className={isControlSectionVisible("visa-details-table") ? "" : "hidden"}>
-                <VisaDetailsTable />
+                {isControlSectionVisible("visa-details-table") && (
+                  <Suspense fallback={<div className="py-8 text-center text-sm text-[#64748b]">Loading visa details...</div>}>
+                    <VisaDetailsTable />
+                  </Suspense>
+                )}
               </div>
             </motion.div>
           )}

@@ -239,7 +239,7 @@ const UserDetailsDrawer = ({
                               <ShieldCheck size={11} />
                               {user.isVerified ? "Verified" : "Unverified"}
                             </span>
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white border border-[#e9edf3] text-[#475569]">
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f1f5f9] border border-[#e9edf3] text-[#0b1220]">
                               {user.authProvider || "Email / OTP"}
                             </span>
                           </div>

@@ -212,6 +212,48 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
   const [completionErrors, setCompletionErrors] = useState({});
   const [fieldErrors, setFieldErrors] = useState({});
   const [pendingSocialToken, setPendingSocialToken] = useState(null);
+  const [socialLoading, setSocialLoading] = useState(null);
+  const [existingAccountMsg, setExistingAccountMsg] = useState("");
+
+  useEffect(() => {
+    if (step !== 1) {
+      setExistingAccountMsg("");
+      return undefined;
+    }
+    const trimmed = String(identifier || "").trim();
+    const digits = trimmed.replace(/\D/g, "");
+    const shouldCheck = trimmed.includes("@")
+      ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)
+      : digits.length === 10;
+
+    if (!shouldCheck) {
+      setExistingAccountMsg("");
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const contactVal = trimmed.includes("@")
+          ? trimmed.toLowerCase()
+          : buildAuthIdentifierValue(trimmed, phoneCountryCode);
+        const { data } = await api.post("/users/check-identifier", { identifier: contactVal });
+        if (cancelled) return;
+        if (data?.exists) {
+          setExistingAccountMsg(data.message || "This email already exists. Please login.");
+        } else {
+          setExistingAccountMsg("");
+        }
+      } catch {
+        if (!cancelled) setExistingAccountMsg("");
+      }
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [identifier, phoneCountryCode, step]);
 
   const { timeLeft, start: startTimer, canResend } = useResendTimer(30);
 
@@ -295,10 +337,28 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
   };
 
   const handleGoogleSignup = async () => {
-    if (!authControls.googleEnabled) return;
+    if (!authControls.googleEnabled || socialLoading) return;
     clearError();
+    setSocialLoading("google");
     try {
       const { idToken, user: firebaseUser } = await signInWithGooglePopup();
+      const existingRes = await loginWithFirebaseGoogle(idToken, { createIfMissing: false });
+      if (existingRes?.success && existingRes.user && !existingRes.isNewUser) {
+        if (!needsProfileCompletion(existingRes.user, "google")) {
+          showToast("Signed in to your existing account with Google.");
+          finishRegisterAuth();
+          return;
+        }
+        continueAfterRegisterAuth({
+          provider: "google",
+          user: existingRes.user,
+          isNewUser: false,
+          fallbackName: existingRes.user?.name || firebaseUser?.displayName || "",
+          email: existingRes.user?.email || firebaseUser?.email || "",
+          phone: existingRes.user?.phone || firebaseUser?.phoneNumber || "",
+        });
+        return;
+      }
       setPendingSocialToken(idToken);
       openProfileCompletion({
         provider: "google",
@@ -309,14 +369,34 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
       });
     } catch (err) {
       showToast(err.message || "Google signup failed", "error");
+    } finally {
+      setSocialLoading(null);
     }
   };
 
   const handleFacebookSignup = async () => {
-    if (!authControls.facebookEnabled) return;
+    if (!authControls.facebookEnabled || socialLoading) return;
     clearError();
+    setSocialLoading("facebook");
     try {
       const { idToken, user: firebaseUser } = await signInWithFacebookPopup();
+      const existingRes = await loginWithFirebaseFacebook(idToken, { createIfMissing: false });
+      if (existingRes?.success && existingRes.user && !existingRes.isNewUser) {
+        if (!needsProfileCompletion(existingRes.user, "facebook")) {
+          showToast("Signed in to your existing account with Facebook.");
+          finishRegisterAuth();
+          return;
+        }
+        continueAfterRegisterAuth({
+          provider: "facebook",
+          user: existingRes.user,
+          isNewUser: false,
+          fallbackName: existingRes.user?.name || firebaseUser?.displayName || "",
+          email: existingRes.user?.email || firebaseUser?.email || "",
+          phone: existingRes.user?.phone || firebaseUser?.phoneNumber || "",
+        });
+        return;
+      }
       setPendingSocialToken(idToken);
       openProfileCompletion({
         provider: "facebook",
@@ -327,6 +407,8 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
       });
     } catch (err) {
       showToast(err.message || "Facebook signup failed", "error");
+    } finally {
+      setSocialLoading(null);
     }
   };
 
@@ -602,27 +684,35 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                   <button
                     type="button"
                     onClick={handleGoogleSignup}
-                    disabled={isLoading}
-                    className="w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-60 flex items-center justify-center gap-3"
+                    disabled={isLoading || Boolean(socialLoading)}
+                    className="w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-70 flex items-center justify-center gap-3"
                   >
-                    <GoogleMark />
-                    Continue with Google
+                    {socialLoading === "google" ? (
+                      <Loader2 size={18} className="animate-spin text-[#607938]" />
+                    ) : (
+                      <GoogleMark />
+                    )}
+                    {socialLoading === "google" ? "Connecting to Google..." : "Continue with Google"}
                   </button>
                 )}
                 {authControls.facebookEnabled && (
                   <button
                     type="button"
                     onClick={handleFacebookSignup}
-                    disabled={isLoading}
-                    className="w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-60 flex items-center justify-center gap-3"
+                    disabled={isLoading || Boolean(socialLoading)}
+                    className="w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-70 flex items-center justify-center gap-3"
                   >
-                    <FacebookMark />
-                    Continue with Facebook
+                    {socialLoading === "facebook" ? (
+                      <Loader2 size={18} className="animate-spin text-[#607938]" />
+                    ) : (
+                      <FacebookMark />
+                    )}
+                    {socialLoading === "facebook" ? "Connecting to Facebook..." : "Continue with Facebook"}
                   </button>
                 )}
 
                 {otpAuthEnabled && (
-                <div className="rounded-3xl border-0 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-outer-drop-shadow)] overflow-hidden transition-all">
+                <div className="rounded-3xl border-0 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-btn-outer-drop-shadow)] overflow-hidden transition-all">
                   <button
                     type="button"
                     onClick={() => {
@@ -686,8 +776,8 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                                 <p
                                   className={`px-4 text-[12px] leading-snug ${
                                     (otpPhonePreview && otpPhoneEnabled) || (otpEmailPreview && otpEmailEnabled)
-                                      ? "text-emerald-600 dark:text-emerald-400"
-                                      : "text-amber-600 dark:text-amber-400"
+                                      ? "text-[#3f571d] font-semibold"
+                                      : "text-[#9a3412] font-semibold"
                                   }`}
                                 >
                                   {otpPhonePreview && otpPhoneEnabled
@@ -768,6 +858,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                     onChange={(e) => {
                       setIdentifier(sanitizeAuthIdentifierInput(e.target.value));
                       setFieldErrors({});
+                      setExistingAccountMsg("");
                       clearError();
                     }}
                     error={fieldErrors.email || fieldErrors.phone || fieldErrors.both}
@@ -775,12 +866,23 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                     leftIcon={otpPhoneEnabled ? <span className="font-medium text-text-primary ml-1.5">{phoneCountryCode}</span> : null}
                     required
                   />
-                  {identifier.trim() && (
+                  {identifier.trim() && existingAccountMsg ? (
+                    <p className="px-4 text-[12px] font-semibold leading-snug text-[#9a3412]">
+                      {existingAccountMsg}{" "}
+                      <button
+                        type="button"
+                        onClick={() => (embedded && onSwitchToLogin ? onSwitchToLogin() : navigate("/login"))}
+                        className="underline underline-offset-2 font-bold text-[#607938] bg-transparent border-0 p-0 cursor-pointer"
+                      >
+                        Login
+                      </button>
+                    </p>
+                  ) : identifier.trim() && (
                     <p
                       className={`px-4 text-[12px] leading-snug ${
                         contactParsedPreview
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-amber-600 dark:text-amber-400"
+                          ? "text-[#3f571d] font-semibold"
+                          : "text-[#9a3412] font-semibold"
                       }`}
                     >
                       {contactParsedPreview
@@ -1020,16 +1122,6 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
 
         </AnimatePresence>
       </div>
-
-      {!embedded && <div className="absolute z-10 bottom-6 w-full text-center text-[12px] text-text-muted flex justify-center gap-3">
-        <a href="#" className="hover:text-text-primary transition-colors">
-          Terms of Use
-        </a>
-        <span>|</span>
-        <a href="#" className="hover:text-text-primary transition-colors">
-          Privacy Policy
-        </a>
-      </div>}
     </div>
   );
 };

@@ -170,9 +170,16 @@ export const useAuthStore = create(
           set({ isLoading: false });
           return { success: false, role: null };
         } catch (error) {
-          const message = error.response?.data?.message || "Login failed";
+          const respData = error.response?.data || {};
+          const message = respData.message || "Login failed";
           set({ error: message, isLoading: false });
-          return { success: false, role: null };
+          return {
+            success: false,
+            role: null,
+            code: respData.code || null,
+            provider: respData.provider || null,
+            message,
+          };
         }
       },
 
@@ -625,6 +632,51 @@ export const useAuthStore = create(
           return { success: false, message: data.message || "Could not update mobile number" };
         } catch (error) {
           const message = error.response?.data?.message || "Could not update mobile number";
+          set({ isLoading: false, error: message });
+          return { success: false, message };
+        }
+      },
+
+      /**
+       * requestProfileEmailOtp() - Trigger OTP before saving profile email
+       */
+      requestProfileEmailOtp: async (email) => {
+        set({ isLoading: true, error: null });
+        try {
+          const { data } = await api.post("/users/profile/email/request-otp", {
+            email,
+          });
+          set({ isLoading: false });
+          return {
+            success: !!data.success,
+            message: data.message,
+            devOtp: data.devOtp != null ? String(data.devOtp) : undefined,
+            channel: data.channel,
+            otpLength: data.otpLength,
+          };
+        } catch (error) {
+          const message = error.response?.data?.message || "Failed to send OTP";
+          set({ isLoading: false, error: message });
+          return { success: false, message };
+        }
+      },
+
+      verifyProfileEmailOtp: async (email, otp) => {
+        set({ isLoading: true, error: null });
+        try {
+          const { data } = await api.post("/users/profile/email/verify-otp", {
+            email,
+            otp,
+          });
+          if (data.success && data.user) {
+            const mapped = mapProfileUserToAuthState(data.user);
+            set({ user: { ...get().user, ...mapped }, isLoading: false });
+            return { success: true };
+          }
+          set({ isLoading: false });
+          return { success: false, message: data.message || "Could not verify email address" };
+        } catch (error) {
+          const message = error.response?.data?.message || "Could not verify email address";
           set({ isLoading: false, error: message });
           return { success: false, message };
         }

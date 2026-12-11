@@ -1324,6 +1324,9 @@ section.grid, #grid.grid {
 }
 
 @media (max-width: 1000px) {
+  .support-chat-widget .fab {
+    transition: bottom 0.24s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s, filter 0.2s;
+  }
   .support-chat-widget.has-mobile-sticky-bar .fab,
   body:has([data-mobile-sticky-bar="true"]) .support-chat-widget .fab,
   body:has(#country-details-sticky-bottom-start-application-btn) .support-chat-widget .fab {

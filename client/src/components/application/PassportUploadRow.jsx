@@ -54,7 +54,7 @@ const PassportUploadRow = ({
             onPreview?.();
           }
         } : undefined}
-        className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18),inset_0_1px_2px_rgba(45,43,34,0.1)] transition-all ${
+        className={`flex flex-wrap sm:flex-nowrap items-center gap-2.5 rounded-xl border px-3 py-2.5 shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18),inset_0_1px_2px_rgba(45,43,34,0.1)] transition-all ${
           error
             ? "border-[#b91c1c]/60 bg-[#dfd2bc]"
             : saved
@@ -63,7 +63,7 @@ const PassportUploadRow = ({
         } ${canPreview ? "cursor-pointer hover:border-[#607938]/60 focus:outline-none focus:ring-2 focus:ring-[#607938]/25" : ""}`}
       >
         <div
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg"
+          className="flex min-w-[160px] flex-1 items-center gap-2.5 rounded-lg"
         >
           <span
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#607938]/20 bg-[#EEDFC7] text-[#607938] shadow-[1px_2px_4px_rgba(45,43,34,0.12)]"
@@ -81,7 +81,7 @@ const PassportUploadRow = ({
           </div>
         </div>
         {saved ? (
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center justify-end gap-1.5 shrink-0 max-sm:w-full max-sm:border-t max-sm:border-[#2D2B22]/10 max-sm:pt-2">
             <span className="flex items-center gap-1 shrink-0 rounded-full bg-[#607938] px-2.5 py-1 text-[10.5px] font-bold text-white shadow-sm">
               <CheckCircle size={11} /> Uploaded
             </span>
@@ -124,7 +124,7 @@ const PassportUploadRow = ({
             Uploading…
           </div>
         ) : (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-2 shrink-0 max-sm:w-full max-sm:border-t max-sm:border-[#2D2B22]/10 max-sm:pt-2">
             {onRemove && file && !disabled && (
               <button
                 type="button"

@@ -33,7 +33,7 @@ export const needsPhoneContactGate = (sessionAuthMethod, user) => {
 export const needsEmailContactGate = (sessionAuthMethod, user) => {
   if (!user) return false;
   if (hasValidEmailOnUser(user)) return false;
-  if (sessionAuthMethod === "otp") return true;
+  if (sessionAuthMethod === "otp" || user.authProvider === "phoneOtp") return true;
   if (!sessionAuthMethod && hasValidIndiaPhone10(user)) return true;
   return false;
 };

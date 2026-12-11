@@ -8,9 +8,11 @@ import {
   RefreshCw,
   Smartphone,
   Loader2,
+  AlertTriangle,
+  Check,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useAuthStore } from "../store/authStore";
+import { api, useAuthStore } from "../store/authStore";
 import { useUIStore } from "../store/uiStore";
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
@@ -208,6 +210,8 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
   const [forgotStep, setForgotStep] = useState(1);
   const [firebaseEmail, setFirebaseEmail] = useState("");
   const [firebasePassword, setFirebasePassword] = useState("");
+  const [socialLoading, setSocialLoading] = useState(null);
+  const [oauthNotice, setOauthNotice] = useState(null);
   const [firebaseShowPass, setFirebaseShowPass] = useState(false);
   const [phoneCountryCode, setPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE);
   const [otpAuthMode, setOtpAuthMode] = useState("login");
@@ -215,6 +219,42 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
   const [completionValues, setCompletionValues] = useState({ firstName: "", lastName: "", email: "" });
   const [completionErrors, setCompletionErrors] = useState({});
   const [pendingSocialToken, setPendingSocialToken] = useState(null);
+
+  useEffect(() => {
+    if (loginMethod !== "password") {
+      setOauthNotice(null);
+      return undefined;
+    }
+    const trimmed = String(identifier || "").trim();
+    const digits = trimmed.replace(/\D/g, "");
+    const shouldCheck = isValidEmail(trimmed) || digits.length === 10;
+    if (!shouldCheck) {
+      setOauthNotice(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const contactVal = isValidEmail(trimmed)
+          ? trimmed.toLowerCase()
+          : buildAuthIdentifierValue(trimmed, phoneCountryCode);
+        const { data } = await api.post("/users/check-login-method", { identifier: contactVal });
+        if (cancelled) return;
+        if (data?.hasPassword === false && (data?.provider === "google" || data?.provider === "facebook")) {
+          setOauthNotice(data.provider);
+          clearError();
+        } else {
+          setOauthNotice(null);
+        }
+      } catch {
+        if (!cancelled) setOauthNotice(null);
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [identifier, loginMethod, phoneCountryCode, clearError]);
 
   const { timeLeft, start: startTimer, canResend } = useResendTimer(30);
   const {
@@ -317,8 +357,9 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
   };
 
   const handleGoogleLogin = async () => {
-    if (!authControls.googleEnabled) return;
+    if (!authControls.googleEnabled || socialLoading) return;
     clearError();
+    setSocialLoading("google");
     try {
       const { idToken, user: firebaseUser } = await signInWithGooglePopup();
       const res = await loginWithFirebaseGoogle(idToken, { createIfMissing: false });
@@ -337,12 +378,15 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
       }
     } catch (err) {
       showToast(err.message || "Google login failed", "error");
+    } finally {
+      setSocialLoading(null);
     }
   };
 
   const handleFacebookLogin = async () => {
-    if (!authControls.facebookEnabled) return;
+    if (!authControls.facebookEnabled || socialLoading) return;
     clearError();
+    setSocialLoading("facebook");
     try {
       const { idToken, user: firebaseUser } = await signInWithFacebookPopup();
       const res = await loginWithFirebaseFacebook(idToken, { createIfMissing: false });
@@ -361,6 +405,8 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
       }
     } catch (err) {
       showToast(err.message || "Facebook login failed", "error");
+    } finally {
+      setSocialLoading(null);
     }
   };
 
@@ -368,10 +414,19 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
     e.preventDefault();
     if (!authControls.passwordEnabled) return;
     clearError();
-    const { success } = await login(buildAuthIdentifierValue(identifier, phoneCountryCode), password);
-    if (success) {
+    const res = await login(buildAuthIdentifierValue(identifier, phoneCountryCode), password);
+    if (res?.success) {
+      setOauthNotice(null);
       showToast("Welcome back! You're now logged in.");
       finishLogin();
+      return;
+    }
+    if (res?.code === "OAUTH_USE_GOOGLE" || res?.provider === "google") {
+      setOauthNotice("google");
+      clearError();
+    } else if (res?.code === "OAUTH_USE_FACEBOOK" || res?.provider === "facebook") {
+      setOauthNotice("facebook");
+      clearError();
     }
   };
 
@@ -689,7 +744,7 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
               </div>
 
               <AnimatePresence>
-                {error && (
+                {error && !oauthNotice && (
                   <motion.div
                     key="login-error"
                     initial={{ opacity: 0, height: 0 }}
@@ -708,11 +763,15 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                     <button
                       type="button"
                       onClick={handleGoogleLogin}
-                      disabled={isLoading}
-                      className="w-full h-[52px] rounded-full border-0 bg-[var(--bg,#EEDFC7)] text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] flex items-center justify-center gap-3 transition-all"
+                      disabled={isLoading || Boolean(socialLoading)}
+                      className="w-full h-[52px] rounded-full border-0 bg-[var(--bg,#EEDFC7)] text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-70 flex items-center justify-center gap-3 transition-all"
                     >
-                      <GoogleMark />
-                      Continue with Google
+                      {socialLoading === "google" ? (
+                        <Loader2 size={18} className="animate-spin text-[#607938]" />
+                      ) : (
+                        <GoogleMark />
+                      )}
+                      {socialLoading === "google" ? "Signing in with Google..." : "Continue with Google"}
                     </button>
                   )}
 
@@ -720,17 +779,21 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                     <button
                       type="button"
                       onClick={handleFacebookLogin}
-                      disabled={isLoading}
+                      disabled={isLoading || Boolean(socialLoading)}
                       className="w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-60 flex items-center justify-center gap-3"
                     >
-                      <FacebookMark />
-                      Continue with Facebook
+                      {socialLoading === "facebook" ? (
+                        <Loader2 size={18} className="animate-spin text-[#607938]" />
+                      ) : (
+                        <FacebookMark />
+                      )}
+                      {socialLoading === "facebook" ? "Signing in with Facebook..." : "Continue with Facebook"}
                     </button>
                   )}
 
                   {/* OTP Login Accordion */}
                   {otpAuthEnabled && (
-                  <div className="rounded-3xl border-0 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-outer-drop-shadow)] overflow-hidden transition-all">
+                  <div className="rounded-3xl border-0 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-btn-outer-drop-shadow)] overflow-hidden transition-all">
                     <button
                       type="button"
                       onClick={() => {
@@ -771,7 +834,7 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                                 required
                               />
                               {otpIdentifier.trim() && (
-                                <p className={`px-4 text-[12px] leading-snug ${(otpPhonePreview && otpPhoneEnabled) || (otpEmailPreview && otpEmailEnabled) ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+                                <p className={`px-4 text-[12px] leading-snug ${(otpPhonePreview && otpPhoneEnabled) || (otpEmailPreview && otpEmailEnabled) ? "text-[#3f571d] font-semibold" : "text-[#9a3412] font-semibold"}`}>
                                   {otpPhonePreview && otpPhoneEnabled
                                     ? `We'll send a code via ${phoneStr} ...${otpPhonePreview.value.slice(-4)}`
                                     : otpEmailPreview && otpEmailEnabled
@@ -802,7 +865,7 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
 
                   {/* Email Login Accordion */}
                   {authControls.passwordEnabled && (
-                  <div className="rounded-3xl border-0 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-outer-drop-shadow)] overflow-hidden transition-all">
+                  <div className="rounded-3xl border-0 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-btn-outer-drop-shadow)] overflow-hidden transition-all">
                     <button
                       type="button"
                       onClick={() => {
@@ -835,7 +898,11 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                                       : `Enter ${phoneNoStr}`
                                 }
                                 value={identifier}
-                                onChange={(e) => setIdentifier(sanitizeAuthIdentifierInput(e.target.value))}
+                                onChange={(e) => {
+                                  setIdentifier(sanitizeAuthIdentifierInput(e.target.value));
+                                  setOauthNotice(null);
+                                  clearError();
+                                }}
                                 autoComplete="username"
                                 className={`h-[52px] w-full rounded-2xl border border-[color:color-mix(in_srgb,var(--ink,#2D2B22)_12%,transparent)] bg-[var(--bg,#EEDFC7)] pr-5 text-[15px] font-medium text-[var(--ink,#2D2B22)] placeholder:text-[var(--mu,#6E6A59)] ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none focus:ring-2 focus:ring-[#607938]/25 focus:border-[var(--ac,#607938)] ${otpPhoneEnabled ? "pl-14" : "pl-5"}`}
                                 leftIcon={otpPhoneEnabled ? <span className="font-medium text-text-primary ml-1.5">{phoneCountryCode}</span> : null}
@@ -860,6 +927,57 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                                 }
                                 required
                               />
+
+                              {oauthNotice && (
+                                <div className="rounded-2xl border border-[#2D2B22]/15 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-left text-[13px] text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-inner-drop-shadow)]">
+                                  <div className="flex items-center gap-2 font-bold text-[#9a3412] mb-2">
+                                    <AlertTriangle size={16} className="shrink-0 text-[#b45309]" />
+                                    <span>
+                                      {oauthNotice === "facebook"
+                                        ? "This account is registered with Facebook"
+                                        : "This account is registered with Google"}
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1.5 text-[12.5px] leading-relaxed text-[#4f4c3f]">
+                                    <p className="flex items-start gap-2">
+                                      <Check size={14} className="mt-0.5 shrink-0 text-[var(--ac,#607938)]" />
+                                      <span>
+                                        Click{" "}
+                                        <strong className="text-[var(--ink,#2D2B22)]">
+                                          {oauthNotice === "facebook" ? "Continue with Facebook" : "Continue with Google"}
+                                        </strong>{" "}
+                                        above to log in directly.
+                                      </span>
+                                    </p>
+                                    {otpAuthEnabled && (
+                                      <p className="flex items-start gap-2">
+                                        <Check size={14} className="mt-0.5 shrink-0 text-[var(--ac,#607938)]" />
+                                        <span>
+                                          Or click{" "}
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOtpIdentifier(identifier);
+                                              setLoginMethod("otp");
+                                              setOauthNotice(null);
+                                              clearError();
+                                            }}
+                                            className="font-bold text-[var(--ac,#607938)] underline underline-offset-2 hover:brightness-90 cursor-pointer bg-transparent border-0 p-0"
+                                          >
+                                            Use OTP to Login
+                                          </button>{" "}
+                                          below to log in via verification code.
+                                        </span>
+                                      </p>
+                                    )}
+                                  </div>
+                                  <div className="mt-2.5 border-t border-[#2D2B22]/12 pt-2 text-[12px] text-[#6E6A59]">
+                                    • Want to log in with a password in future? Go to{" "}
+                                    <strong className="text-[var(--ink,#2D2B22)]">Profile &rsaquo; Security &amp; Password</strong>{" "}
+                                    after logging in to create one.
+                                  </div>
+                                </div>
+                              )}
                               <div className="flex justify-end -mt-2">
                                 <button
                                   type="button"
@@ -933,8 +1051,8 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                           <p
                             className={`px-1 text-[12px] leading-snug ${
                               forgotContactPreview
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-amber-600 dark:text-amber-400"
+                                ? "text-[#3f571d] font-semibold"
+                                : "text-[#9a3412] font-semibold"
                             }`}
                           >
                             {forgotContactPreview
@@ -1158,16 +1276,6 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
           ) : null}
         </AnimatePresence>
       </div>
-
-      {!embedded && <div className="absolute z-10 bottom-6 w-full text-center text-[12px] text-text-muted flex justify-center gap-3">
-        <a href="#" className="hover:text-text-primary transition-colors">
-          Terms of Use
-        </a>
-        <span>|</span>
-        <a href="#" className="hover:text-text-primary transition-colors">
-          Privacy Policy
-        </a>
-      </div>}
     </div>
   );
 };

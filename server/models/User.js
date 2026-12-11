@@ -103,6 +103,11 @@ const UserSchema = new mongoose.Schema({
     type: String,
     enum: ['password', 'google', 'facebook', 'phoneOtp', 'emailOtp', 'firebase'],
   },
+  linkedProviders: {
+    type: [String],
+    enum: ['password', 'google', 'facebook', 'phoneOtp', 'emailOtp', 'firebase'],
+    default: [],
+  },
   profileCompleted: {
     type: Boolean,
     default: false

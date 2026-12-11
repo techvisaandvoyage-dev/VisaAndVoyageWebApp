@@ -185,7 +185,12 @@ export default function SupportChatWidget() {
 
     checkStickyBar();
     const observer = new MutationObserver(checkStickyBar);
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-mobile-sticky-bar"],
+    });
     window.addEventListener("resize", checkStickyBar, { passive: true });
     return () => {
       observer.disconnect();

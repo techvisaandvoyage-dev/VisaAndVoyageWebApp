@@ -5,6 +5,7 @@ const Settings = require('../models/Settings');
 const User = require('../models/User');
 const sendEmail = require('../utils/sendEmail');
 const { sendLoginOtpSms } = require('./smsService');
+const { validateEmailWithDomain } = require('../utils/emailDomainValidator');
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const CHANNELS = ['whatsapp', 'sms', 'email'];
@@ -78,6 +79,7 @@ const channelConfigured = (settings, channel) => {
     );
   }
   if (channel === 'email') {
+    const resendReady = Boolean(String(process.env.RESEND_API_KEY || '').trim());
     const provider = String(settings?.emailOtpProvider || '').trim().toLowerCase();
     const smtpReady = Boolean(
       String(settings?.smtpEmailUser || process.env.EMAIL_USER || process.env.BREVO_SMTP_USER || '').trim() &&
@@ -93,7 +95,7 @@ const channelConfigured = (settings, channel) => {
       String(settings?.emailOtpApiKey || '').trim() &&
       String(settings?.emailOtpSenderEmail || settings?.smtpFromEmail || '').trim()
     );
-    return Boolean(settings?.emailOtpEnabled && (smtpReady || brevoReady || msg91Ready));
+    return Boolean(settings?.emailOtpEnabled && (resendReady || smtpReady || brevoReady || msg91Ready));
   }
   return false;
 };
@@ -264,6 +266,27 @@ const sendEmailOtp = async (email, otp, settings) => {
     return { sent: false, skipped: true, message: 'Email OTP is not configured' };
   }
   const senderName = String(settings?.emailOtpSenderName || 'Visa & Voyage Security').trim();
+
+  // Always prefer Resend (via sendEmail -> sendViaResend) whenever RESEND_API_KEY is configured
+  if (String(process.env.RESEND_API_KEY || '').trim()) {
+    const ok = await sendEmail({
+      email,
+      fromName: senderName,
+      subject: 'Visa & Voyage - OTP Verification',
+      html: `
+        <div style="font-family:Arial,sans-serif;padding:24px;background:#f7fbff;color:#0f172a">
+          <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #dbe5f4;border-radius:20px;padding:28px">
+            <p style="margin:0 0 8px;color:#2563eb;font-weight:700">${senderName}</p>
+            <h1 style="margin:0 0 12px;font-size:28px">Your OTP Code</h1>
+            <p style="margin:0 0 24px;color:#475569">Use this code to continue. It expires in 10 minutes.</p>
+            <div style="font-size:36px;letter-spacing:10px;font-weight:800;color:#0757f9">${otp}</div>
+          </div>
+        </div>
+      `,
+    });
+    if (ok) return { sent: true };
+  }
+
   const provider = String(settings?.emailOtpProvider || '').trim().toLowerCase();
   const brevoKey = String(settings?.emailOtpApiKey || '').trim();
   const msg91Key = String(settings?.emailOtpApiKey || '').trim();
@@ -448,6 +471,14 @@ const sendConfiguredOtp = async ({ rawIdentifier, requestedChannel = 'auto', pur
     err.statusCode = 400;
     throw err;
   }
+  if (identifier.type === 'email') {
+    const emailDomainCheck = await validateEmailWithDomain(identifier.key);
+    if (!emailDomainCheck.valid) {
+      const err = new Error('Enter valid email');
+      err.statusCode = 400;
+      throw err;
+    }
+  }
 
   const rate = checkOtpRateLimit(`${identifier.type}:${identifier.key}:${purpose}`);
   if (!rate.allowed) {
@@ -550,6 +581,14 @@ const verifyStoredOtp = async ({ rawIdentifier, otp, purpose = 'auth', consume =
     err.statusCode = 400;
     throw err;
   }
+  if (identifier.type === 'email') {
+    const emailDomainCheck = await validateEmailWithDomain(identifier.key);
+    if (!emailDomainCheck.valid) {
+      const err = new Error('Enter valid email');
+      err.statusCode = 400;
+      throw err;
+    }
+  }
   const record = await Otp.findOne({ identifier: identifier.key, purpose }).sort({ createdAt: -1 });
   if (!record) {
     const err = new Error('Invalid OTP');
@@ -567,6 +606,14 @@ const verifyStoredOtp = async ({ rawIdentifier, otp, purpose = 'auth', consume =
     ? await bcrypt.compare(input, record.otpHash)
     : input === String(record.otp || '').trim();
   if (!ok) {
+    const nextAttempts = (record.attempts || 0) + 1;
+    if (nextAttempts >= 5) {
+      await Otp.deleteOne({ _id: record._id });
+      const err = new Error('Too many invalid OTP attempts. Please request a new OTP.');
+      err.statusCode = 429;
+      throw err;
+    }
+    await Otp.updateOne({ _id: record._id }, { $inc: { attempts: 1 } });
     const err = new Error('Invalid OTP');
     err.statusCode = 400;
     throw err;

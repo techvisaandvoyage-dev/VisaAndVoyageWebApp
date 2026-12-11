@@ -739,8 +739,8 @@ const BlogDetailsPage = () => {
           <div className="absolute inset-0 bg-gradient-to-t from-[#141510]/95 via-[#1b1c15]/75 to-[#141510]/35" />
         </div>
 
-        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 pt-24 sm:pt-28 pb-24 sm:pb-32 text-white">
-          <div className="mb-5">
+        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 pt-16 sm:pt-28 pb-16 sm:pb-32 text-white">
+          <div className="mb-4 sm:mb-5">
             <button
               type="button"
               onClick={() => {
@@ -750,15 +750,15 @@ const BlogDetailsPage = () => {
                   navigate("/blog");
                 }
               }}
-              className="inline-flex h-[38px] items-center gap-2 rounded-[12px] border border-[#2D2B22]/15 bg-[#EEDFC7] pl-3 pr-4 text-[14px] font-semibold text-[#2D2B22] shadow-[2px_4px_10px_rgba(45,43,34,0.28)] transition-all hover:-translate-y-px hover:bg-[#f5ead8] active:translate-y-[1px] active:bg-[#dfd2bc]"
+              className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border border-[#2D2B22]/15 bg-[#EEDFC7] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] shadow-[2px_4px_10px_rgba(45,43,34,0.28)] transition-all hover:-translate-y-px hover:bg-[#f5ead8] active:translate-y-[1px] active:bg-[#dfd2bc]"
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size={15} />
               Back
             </button>
           </div>
 
           {/* Breadcrumb */}
-          <nav className="flex items-center gap-1.5 text-xs sm:text-sm text-white/75 mb-5">
+          <nav className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-white/75 mb-4 sm:mb-5">
             <Link to="/" className="hover:text-white transition-colors">
               Home
             </Link>
@@ -793,7 +793,7 @@ const BlogDetailsPage = () => {
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, ease: "easeOut" }}
-            className="text-3xl sm:text-5xl lg:text-6xl font-bold mt-4 leading-tight max-w-4xl tracking-tight"
+            className="text-[26px] sm:text-5xl lg:text-6xl font-bold mt-3.5 sm:mt-4 leading-[1.2] sm:leading-tight max-w-4xl tracking-tight"
           >
             {post.title}
           </motion.h1>
@@ -803,14 +803,14 @@ const BlogDetailsPage = () => {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.1 }}
-              className="mt-5 max-w-3xl text-sm sm:text-lg text-white/85 leading-relaxed"
+              className="mt-3.5 sm:mt-5 max-w-3xl text-[13.5px] sm:text-lg text-white/85 leading-relaxed"
             >
               {post.shortDescription}
             </motion.p>
           ) : null}
 
           {/* Author + meta row */}
-          <div className="mt-8 flex flex-wrap items-center gap-4 sm:gap-6 text-sm">
+          <div className="mt-5 sm:mt-8 flex flex-wrap items-center gap-3 sm:gap-6 text-xs sm:text-sm">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-full bg-white/20 backdrop-blur border-2 border-white/30 flex items-center justify-center font-bold text-base">
                 {authorInitial}
@@ -843,14 +843,14 @@ const BlogDetailsPage = () => {
         </div>
 
         {/* Wave separator — same flavor as the listing hero */}
-        <div className="absolute -bottom-px left-0 right-0 h-10 bg-background [clip-path:polygon(0_70%,25%_30%,50%_70%,75%_30%,100%_70%,100%_100%,0_100%)]" />
+        <div className="absolute -bottom-px left-0 right-0 h-6 sm:h-10 bg-background [clip-path:polygon(0_70%,25%_30%,50%_70%,75%_30%,100%_70%,100%_100%,0_100%)]" />
       </section>
 
       {/* ── Body ─────────────────────────────────────────────── */}
       <main className="flex-1">
         {/* Floating action bar — lifts above the hero / article seam */}
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 -mt-12 relative z-10">
-          <div className="bg-surface rounded-2xl shadow-modal border border-border-light px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 -mt-8 sm:-mt-12 relative z-10">
+          <div className="bg-surface rounded-xl sm:rounded-2xl shadow-modal border border-border-light px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <Link
               to="/blog"
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-text-secondary hover:text-cyan transition-colors"
@@ -915,8 +915,8 @@ const BlogDetailsPage = () => {
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 lg:pt-12 pb-16 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8 lg:gap-12">
-          <article className="bg-surface rounded-3xl shadow-card border border-border-light overflow-hidden">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 lg:pt-12 pb-10 sm:pb-16 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 lg:gap-12">
+          <article className="bg-surface rounded-2xl sm:rounded-3xl shadow-card border border-border-light overflow-hidden">
             {/* Featured image inside article body — uses card thumbnail when set so both images render distinctly */}
             <div className="relative">
               <img
@@ -926,16 +926,16 @@ const BlogDetailsPage = () => {
                 loading="eager"
               />
               {dateBadge.day ? (
-                <div className="absolute top-4 left-4 bg-gold text-white rounded-2xl shadow-lg w-14 h-16 flex flex-col items-center justify-center leading-none">
-                  <span className="text-xl font-bold">{dateBadge.day}</span>
-                  <span className="text-[10px] font-semibold tracking-widest">
+                <div className="absolute top-3 left-3 sm:top-4 sm:left-4 bg-gold text-white rounded-xl sm:rounded-2xl shadow-lg w-12 h-13 sm:w-14 sm:h-16 flex flex-col items-center justify-center leading-none">
+                  <span className="text-lg sm:text-xl font-bold">{dateBadge.day}</span>
+                  <span className="text-[9px] sm:text-[10px] font-semibold tracking-widest">
                     {dateBadge.month}
                   </span>
                 </div>
               ) : null}
             </div>
 
-            <div className="p-6 sm:p-10 lg:p-12">
+            <div className="p-4 sm:p-10 lg:p-12">
               {(post.sections || []).length === 0 ? (
                 <p className="text-text-muted italic">This article has no body content yet.</p>
               ) : (
@@ -978,19 +978,19 @@ const BlogDetailsPage = () => {
               ) : null}
 
               {/* Inline like CTA at the bottom of the article */}
-              <div className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/75 p-5 shadow-[inset_1px_2px_5px_rgba(45,43,34,0.14)]">
+              <div className="mt-7 sm:mt-10 flex flex-wrap items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/75 p-4 sm:p-5 shadow-[inset_1px_2px_5px_rgba(45,43,34,0.14)]">
                 <div>
                   <h3 className="text-base font-extrabold text-[#2D2B22]">
                     Found this helpful?
                   </h3>
-                  <p className="mt-1 text-sm text-[#6E6A59]">
+                  <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-[#6E6A59]">
                     Show some love so we know what to write next.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleToggleLike}
-                  className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all active:translate-y-[1px] ${
+                  className={`w-full sm:w-auto justify-center inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all active:translate-y-[1px] ${
                     liked
                       ? "bg-[#607938] text-white shadow-[2px_3px_8px_rgba(45,43,34,0.22)] hover:bg-[#536930]"
                       : "border border-[#607938]/30 bg-[#EEDFC7] text-[#4e632d] shadow-[2px_3px_6px_rgba(45,43,34,0.12)] hover:bg-[#607938]/15"
@@ -1100,17 +1100,17 @@ const BlogDetailsPage = () => {
         </div>
 
         {/* ── Comments ───────────────────────────────────────── */}
-        <section className="max-w-4xl mx-auto px-4 sm:px-6 pb-20">
-          <div className="rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] p-6 sm:p-10 shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
-            <div className="mb-7 flex items-start gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#607938] text-white shadow-[2px_3px_8px_rgba(45,43,34,0.2)]">
-                <MessageCircle size={18} />
+        <section className="max-w-4xl mx-auto px-4 sm:px-6 pb-24 sm:pb-20">
+          <div className="rounded-[20px] sm:rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] p-4 sm:p-10 shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
+            <div className="mb-5 sm:mb-7 flex items-start gap-3">
+              <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#607938] text-white shadow-[2px_3px_8px_rgba(45,43,34,0.2)]">
+                <MessageCircle size={17} />
               </div>
               <div>
-                <h2 className="text-xl font-extrabold text-[#2D2B22] sm:text-2xl">
+                <h2 className="text-lg sm:text-2xl font-extrabold text-[#2D2B22]">
                   Join the discussion
                 </h2>
-                <p className="mt-1 text-sm text-[#6E6A59]">
+                <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-[#6E6A59]">
                   {commentPagination.total || 0}{" "}
                   {commentPagination.total === 1 ? "comment" : "comments"} · Use{" "}
                   <span className="font-mono font-semibold text-[#607938]">@username</span> to mention someone.
@@ -1121,10 +1121,10 @@ const BlogDetailsPage = () => {
             {isAuthenticated ? (
               <form
                 onSubmit={handleSubmitComment}
-                className="mb-8 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/55 p-4"
+                className="mb-6 sm:mb-8 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/55 p-3 sm:p-4"
               >
                 <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#dfd2bc] font-extrabold text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.18)]">
+                  <div className="hidden sm:flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#dfd2bc] font-extrabold text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.18)]">
                     {(user?.name || "?").charAt(0).toUpperCase()}
                   </div>
                   <textarea
@@ -1132,10 +1132,10 @@ const BlogDetailsPage = () => {
                     value={commentDraft}
                     onChange={(e) => setCommentDraft(e.target.value)}
                     placeholder={`Comment as ${user?.name || "you"}…`}
-                    className="flex-1 resize-none rounded-2xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-4 py-3 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18)] transition-colors focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
+                    className="flex-1 resize-none rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18)] transition-colors focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
                   />
                 </div>
-                <div className="mt-3 flex items-center justify-between pl-[3.25rem]">
+                <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-2 sm:pl-[3.25rem]">
                   <p className="pl-1 text-xs text-[#6E6A59]">
                     Be kind. We moderate spam and abuse.
                   </p>

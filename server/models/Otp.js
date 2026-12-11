@@ -22,8 +22,12 @@ const OtpSchema = new mongoose.Schema({
   },
   purpose: {
     type: String,
-    enum: ['signup', 'login', 'password_reset', 'popup-auth', 'auth', 'profile-phone', 'delete_account'],
+    enum: ['signup', 'login', 'password_reset', 'popup-auth', 'auth', 'profile-phone', 'profile-email', 'delete_account'],
     default: 'signup'
+  },
+  attempts: {
+    type: Number,
+    default: 0
   },
   createdAt: {
     type: Date,
@@ -32,5 +36,7 @@ const OtpSchema = new mongoose.Schema({
     expires: 600
   }
 });
+
+OtpSchema.index({ identifier: 1, purpose: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Otp', OtpSchema);

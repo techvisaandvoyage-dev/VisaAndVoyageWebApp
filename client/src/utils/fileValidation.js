@@ -41,20 +41,17 @@ export const getFileValidationRules = (allowedFormats) => {
       if (!file) return false;
       const type = String(file.type || "").toLowerCase().trim();
       const name = String(file.name || "").toLowerCase().trim();
-      
-      // Check MIME type first
-      if (allowedMimes.has(type)) {
-        return true;
-      }
-      
-      // Fallback: check file extension if MIME is obscure/blank
+
+      // Check file extension first when present so .jpg and .jpeg (which share image/jpeg MIME)
+      // can be independently allowed or blocked based on admin settings.
       const dotIndex = name.lastIndexOf(".");
       if (dotIndex !== -1) {
         const ext = name.substring(dotIndex);
         return allowedExtensions.includes(ext);
       }
-      
-      return false;
+
+      // Fallback: check MIME type if filename has no extension
+      return allowedMimes.has(type);
     }
   };
 };
