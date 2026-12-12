@@ -11,7 +11,7 @@ import { getCountryRouteId } from "../../utils/countryRouting";
 import { getFileUrl } from "../../utils/fileUrl";
 import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../../utils/configCache";
 const NotificationBell = lazy(() => import("./NotificationBell"));
-import SearchResultsDropdown from "../search/SearchResultsDropdown";
+const SearchResultsDropdown = lazy(() => import("../search/SearchResultsDropdown"));
 import brandLogo from "../../assets/visa-voyage-logo.webp";
 
 const AuthPageModal = lazy(() => import("../auth/AuthPageModal"));
@@ -295,27 +295,29 @@ const Navbar = ({ centerContent = null }) => {
     }
 
     return (
-      <SearchResultsDropdown
-        query={searchQuery}
-        suggestionRows={suggestionRows}
-        totalCountryMatches={matchingCountries.length}
-        recentCountries={recentCountries}
-        popularCountries={popularCountries}
-        geocodeLoading={geocodeLoading}
-        activeIndex={activeSuggestionIdx}
-        onSelectRow={handleSelectSuggestionRow}
-        onSelectCountry={handleSelectCountry}
-        onShowAllResults={matchingCountries.length > 1 ? handleNavbarShowAllResults : undefined}
-        onClearRecent={clearRecentSearches}
-        onClearSearch={() => {
-          clearSearchQuery();
-          if (placement === "mobile") {
-            mobileStickyInputRef.current?.focus();
-          }
-        }}
-        className={positionClasses}
-        maxHeightClass={placement === "mobile" ? "max-h-[calc(100vh-110px)]" : "max-h-[min(65vh,420px)]"}
-      />
+      <Suspense fallback={null}>
+        <SearchResultsDropdown
+          query={searchQuery}
+          suggestionRows={suggestionRows}
+          totalCountryMatches={matchingCountries.length}
+          recentCountries={recentCountries}
+          popularCountries={popularCountries}
+          geocodeLoading={geocodeLoading}
+          activeIndex={activeSuggestionIdx}
+          onSelectRow={handleSelectSuggestionRow}
+          onSelectCountry={handleSelectCountry}
+          onShowAllResults={matchingCountries.length > 1 ? handleNavbarShowAllResults : undefined}
+          onClearRecent={clearRecentSearches}
+          onClearSearch={() => {
+            clearSearchQuery();
+            if (placement === "mobile") {
+              mobileStickyInputRef.current?.focus();
+            }
+          }}
+          className={positionClasses}
+          maxHeightClass={placement === "mobile" ? "max-h-[calc(100vh-110px)]" : "max-h-[min(65vh,420px)]"}
+        />
+      </Suspense>
     );
   };
 

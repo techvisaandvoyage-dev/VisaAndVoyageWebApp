@@ -1350,3 +1350,48 @@
 .deep-press-country .drp-done-btn:hover {
   text-decoration: underline !important;
 }
+
+.country-details-page :is(
+  .text-text-secondary,
+  .text-text-muted,
+  .text-slate-400,
+  .text-slate-500,
+  .text-slate-600,
+  .text-gray-500,
+  .text-gray-600
+) {
+  color: #334155 !important;
+}
+
+.country-details-page :is(
+  .text-slate-700,
+  .text-text-primary,
+  .text-slate-800,
+  .text-slate-900,
+  .text-slate-950
+) {
+  color: #0f172a !important;
+}
+
+.country-details-page :is(
+  .text-cyan,
+  .text-sky-600,
+  .text-sky-700,
+  .text-blue-600,
+  .text-violet-700
+) {
+  color: #0369a1 !important;
+}
+
+.country-details-page :is(
+  .text-white\/60,
+  .text-white\/70,
+  .text-white\/72,
+  .text-white\/80
+) {
+  color: rgba(255, 255, 255, 0.92) !important;
+}
+
+.country-details-page :is(.text-white, .text-background) {
+  color: #ffffff !important;
+}

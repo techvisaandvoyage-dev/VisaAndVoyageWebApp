@@ -559,7 +559,23 @@ export function useCountries() {
     // Sync in case shared state updated before effect attached
     setState(getSharedCountriesState());
 
-    fetchSharedCountries(false);
+    let cancelDeferred = null;
+    const isLandingPath =
+      typeof window !== "undefined" && window.location.pathname === "/";
+
+    if (isLandingPath && sharedCountriesLastFetchedAt === 0 && !sharedCountriesInFlight) {
+      if ("requestIdleCallback" in window) {
+        const idleId = window.requestIdleCallback(() => fetchSharedCountries(false), {
+          timeout: 1800,
+        });
+        cancelDeferred = () => window.cancelIdleCallback(idleId);
+      } else {
+        const timerId = window.setTimeout(() => fetchSharedCountries(false), 900);
+        cancelDeferred = () => window.clearTimeout(timerId);
+      }
+    } else {
+      fetchSharedCountries(false);
+    }
 
     const handleFocus = () => {
       fetchSharedCountries(false);
@@ -568,6 +584,7 @@ export function useCountries() {
     window.addEventListener("focus", handleFocus);
 
     return () => {
+      cancelDeferred?.();
       sharedCountriesListeners.delete(setState);
       window.removeEventListener("focus", handleFocus);
     };

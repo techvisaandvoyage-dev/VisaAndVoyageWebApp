@@ -4,7 +4,6 @@
 // ============================================================
 import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, useLocation } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Toast from "./components/ui/Toast";
 import ClientErrorBoundary from "./components/ClientErrorBoundary";
 import AppRoutes from "./routes/AppRoutes";
@@ -55,16 +54,6 @@ const VisitorTracking = () => {
   return null;
 };
 
-// ── React Query client (for future API calls) ──────────────
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 5 * 60 * 1000,  // 5 minutes
-      retry: 1,
-    },
-  },
-});
-
 function App() {
   const hasGoogleOAuthRedirect =
     typeof window !== "undefined" &&
@@ -99,26 +88,24 @@ function App() {
   }, [loadDeferredShell]);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <ScrollToTop />
-        <VisitorTracking />
-        <SiteSeoManager />
-        <SiteThemeManager />
-        {/* Both components render null — Suspense fallback is null so no flash */}
-        {loadDeferredShell ? (
-          <Suspense fallback={null}>
-            {hasGoogleOAuthRedirect ? <FirebaseGoogleRedirectHandler /> : null}
-            <ExitIntentBanner />
-          </Suspense>
-        ) : null}
-        {/* Global toast notification */}
-        <Toast />
-        <ClientErrorBoundary>
-          <AppRoutes />
-        </ClientErrorBoundary>
-      </BrowserRouter>
-    </QueryClientProvider>
+    <BrowserRouter>
+      <ScrollToTop />
+      <VisitorTracking />
+      <SiteSeoManager />
+      <SiteThemeManager />
+      {/* Both components render null — Suspense fallback is null so no flash */}
+      {loadDeferredShell ? (
+        <Suspense fallback={null}>
+          {hasGoogleOAuthRedirect ? <FirebaseGoogleRedirectHandler /> : null}
+          <ExitIntentBanner />
+        </Suspense>
+      ) : null}
+      {/* Global toast notification */}
+      <Toast />
+      <ClientErrorBoundary>
+        <AppRoutes />
+      </ClientErrorBoundary>
+    </BrowserRouter>
   );
 }
 

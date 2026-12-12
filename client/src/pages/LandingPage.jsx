@@ -25,7 +25,6 @@ const AVAILABLE_ICONS = {
 };
 import Navbar from "../components/layout/Navbar";
 import LandingCountriesGrid from "../components/landing/LandingCountriesGrid";
-import SearchResultsDropdown from "../components/search/SearchResultsDropdown";
 import { normalizeCountryFromApi, useCountries } from "../hooks/useCountries";
 import { useDestinationSuggestions } from "../hooks/useDestinationSuggestions";
 import { api } from "../store/authStore";
@@ -33,9 +32,11 @@ import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../u
 import { useUIStore } from "../store/uiStore";
 import { rankCountrySearchMatches } from "../utils/countrySearch";
 import { getCountryRouteId } from "../utils/countryRouting";
+import popularCountriesSnapshot from "../data/popularCountriesSnapshot.json";
 
 const INITIAL_COUNTRY_CARD_COUNT = 10;
 const Footer = lazy(() => import("../components/layout/Footer"));
+const SearchResultsDropdown = lazy(() => import("../components/search/SearchResultsDropdown"));
 
 const scheduleAfterPaint = (callback) => {
   if (typeof window === "undefined") return undefined;
@@ -124,6 +125,15 @@ const loadPopularCountriesCache = () => {
   }
 };
 
+const loadInitialPopularCountries = () => {
+  const cached = loadPopularCountriesCache();
+  if (cached.length > 0) return cached;
+  if (Array.isArray(popularCountriesSnapshot) && popularCountriesSnapshot.length > 0) {
+    return popularCountriesSnapshot.map((country) => normalizeCountryFromApi(country)).filter(Boolean);
+  }
+  return [];
+};
+
 const savePopularCountriesCache = (countries) => {
   if (typeof window === "undefined") return;
   try {
@@ -169,10 +179,8 @@ const LandingPage = () => {
     const cached = readConfigCache("destination-content", null);
     return String(cached?.heroSearchPlaceholder || "").trim() || "Search country";
   });
-  const [popularCountryCards, setPopularCountryCards] = useState(() => loadPopularCountriesCache());
-  const [popularCountriesLoading, setPopularCountriesLoading] = useState(
-    () => loadPopularCountriesCache().length === 0
-  );
+  const [popularCountryCards, setPopularCountryCards] = useState(loadInitialPopularCountries);
+  const [popularCountriesLoading, setPopularCountriesLoading] = useState(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_COUNTRY_CARD_COUNT);
   const [showDeferredFooter, setShowDeferredFooter] = useState(false);
 
@@ -297,10 +305,16 @@ const LandingPage = () => {
       }
     };
 
-    loadPopularCountries();
+    let timerId = null;
+    if (popularCountryCards.length > 0) {
+      timerId = window.setTimeout(loadPopularCountries, 350);
+    } else {
+      loadPopularCountries();
+    }
 
     return () => {
       alive = false;
+      if (timerId) window.clearTimeout(timerId);
     };
   }, []);
 
@@ -602,35 +616,37 @@ const LandingPage = () => {
             </form>
 
             {isSearchFocused && (
-              <SearchResultsDropdown
-                query={searchDestination}
-                suggestionRows={suggestionRows}
-                totalCountryMatches={filteredCountries.length}
-                recentCountries={recentCountries}
-                popularCountries={popularCountries}
-                geocodeLoading={geocodeLoading}
-                activeIndex={activeSuggestionIdx}
-                onSelectRow={handleSuggestionRowClick}
-                onSelectCountry={(country) => {
-                  setIsSearchFocused(false);
-                  handleNavigateDestination(country);
-                }}
-                onShowAllResults={
-                  filteredCountries.length > 1
-                    ? () => {
-                        setIsSearchFocused(false);
-                        scrollToResultsGrid();
-                      }
-                    : undefined
-                }
-                onClearRecent={clearRecentSearches}
-                onClearSearch={() => {
-                  clearSearchQuery();
-                  searchInputRef.current?.focus();
-                }}
-                className="left-0 right-0 w-full top-[calc(100%+10px)]"
-                maxHeightClass="max-h-[min(60vh,420px)]"
-              />
+              <Suspense fallback={null}>
+                <SearchResultsDropdown
+                  query={searchDestination}
+                  suggestionRows={suggestionRows}
+                  totalCountryMatches={filteredCountries.length}
+                  recentCountries={recentCountries}
+                  popularCountries={popularCountries}
+                  geocodeLoading={geocodeLoading}
+                  activeIndex={activeSuggestionIdx}
+                  onSelectRow={handleSuggestionRowClick}
+                  onSelectCountry={(country) => {
+                    setIsSearchFocused(false);
+                    handleNavigateDestination(country);
+                  }}
+                  onShowAllResults={
+                    filteredCountries.length > 1
+                      ? () => {
+                          setIsSearchFocused(false);
+                          scrollToResultsGrid();
+                        }
+                      : undefined
+                  }
+                  onClearRecent={clearRecentSearches}
+                  onClearSearch={() => {
+                    clearSearchQuery();
+                    searchInputRef.current?.focus();
+                  }}
+                  className="left-0 right-0 w-full top-[calc(100%+10px)]"
+                  maxHeightClass="max-h-[min(60vh,420px)]"
+                />
+              </Suspense>
             )}
           </div>
         </div>

@@ -143,11 +143,11 @@ const DesktopAnimatedCountryCard = memo(function DesktopAnimatedCountryCard({
   const isAboveFold = index < 5;
   const rawImageUrl = country.imageUrl || "";
   const optimizedSrc = useMemo(
-    () => optimizeImageUrl(rawImageUrl, { width: 320, height: 420, quality: 72 }),
+    () => optimizeImageUrl(rawImageUrl, { width: 300, height: 400, quality: 66 }),
     [rawImageUrl]
   );
   const srcSet = useMemo(
-    () => buildImageSrcSet(rawImageUrl, 320, 420, 72),
+    () => buildImageSrcSet(rawImageUrl, 300, 400, 66, [240, 360]),
     [rawImageUrl]
   );
 

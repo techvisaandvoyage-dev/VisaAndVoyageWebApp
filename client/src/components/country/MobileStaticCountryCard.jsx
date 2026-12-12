@@ -60,11 +60,11 @@ const MobileStaticCountryCard = memo(function MobileStaticCountryCard({
   const isAboveFold = index < 2;
   const rawImageUrl = country.imageUrl || "";
   const optimizedSrc = useMemo(
-    () => optimizeImageUrl(rawImageUrl, { width: 440, height: 340, quality: 68 }),
+    () => optimizeImageUrl(rawImageUrl, { width: 420, height: 320, quality: 58 }),
     [rawImageUrl]
   );
   const srcSet = useMemo(
-    () => buildImageSrcSet(rawImageUrl, 440, 340, 68),
+    () => buildImageSrcSet(rawImageUrl, 420, 320, 58, [360, 480]),
     [rawImageUrl]
   );
 
