@@ -1420,71 +1420,65 @@ const trackCountryVisit = async (req, res) => {
 const getPopularCountries = async (req, res) => {
   try {
     const limit = normalizePopularCountriesLimit(req.query.limit);
-    const [countries, settings, defaultVisa, overrides] = await Promise.all([
-      Country.aggregate([
-        {
-          $match: {
-            isActive: { $ne: false },
-          },
-        },
-        {
-          $addFields: {
-            countryLookupKeys: [
-              '$slug',
-              { $toString: '$_id' },
-            ],
-          },
-        },
-        {
-          $lookup: {
-            from: 'applications',
-            let: { countryKeys: '$countryLookupKeys' },
-            pipeline: [
-              {
-                $match: {
-                  paymentStatus: 'completed',
-                  $expr: { $in: ['$countryId', '$$countryKeys'] },
-                },
-              },
-              { $count: 'count' },
-            ],
-            as: 'paymentStats',
-          },
-        },
-        {
-          $addFields: {
-            paymentCount: {
-              $ifNull: [{ $arrayElemAt: ['$paymentStats.count', 0] }, 0],
-            },
-            popularityScore: {
-              $add: [
-                { $multiply: [{ $ifNull: [{ $arrayElemAt: ['$paymentStats.count', 0] }, 0] }, 1000] },
-                { $ifNull: ['$visitCount', 0] },
-              ],
-            },
-          },
-        },
-        {
-          $sort: {
-            paymentCount: -1,
-            visitCount: -1,
-            lastVisitedAt: -1,
-            updatedAt: -1,
-            name: 1,
-          },
-        },
-        { $limit: limit },
-        {
-          $project: {
-            paymentStats: 0,
-            countryLookupKeys: 0,
-          },
-        },
+    const cardOnly = req.query.cardOnly === '1' || req.query.cardOnly === 'true';
+    const countryProjection = cardOnly
+      ? {
+          faqs: 0,
+          howItWorks: 0,
+          includedItems: 0,
+          whyBookNow: 0,
+          description: 0,
+          visaInformation: 0,
+          requirements: 0,
+        }
+      : undefined;
+
+    const [rawCountries, paymentAgg, settings, defaultVisa, overrides] = await Promise.all([
+      Country.find({ isActive: { $ne: false } }, countryProjection).lean(),
+      Application.aggregate([
+        { $match: { paymentStatus: 'completed' } },
+        { $group: { _id: '$countryId', count: { $sum: 1 } } },
       ]),
       getOrCreateSettings(),
-      VisaConfiguration.findOne({ sourceType: 'DEFAULT' }),
-      VisaConfiguration.find({ sourceType: 'OVERRIDE' }),
+      VisaConfiguration.findOne({ sourceType: 'DEFAULT' }).lean(),
+      VisaConfiguration.find({ sourceType: 'OVERRIDE' }).lean(),
     ]);
+
+    const paymentCountByKey = new Map();
+    for (const row of paymentAgg) {
+      if (row?._id) {
+        paymentCountByKey.set(String(row._id), Number(row.count || 0));
+      }
+    }
+
+    const toTs = (val) => (val ? new Date(val).getTime() || 0 : 0);
+
+    const enriched = rawCountries.map((country) => {
+      const slugKey = country.slug ? String(country.slug) : '';
+      const idKey = String(country._id);
+      const slugCount = slugKey ? paymentCountByKey.get(slugKey) || 0 : 0;
+      const idCount = idKey && idKey !== slugKey ? paymentCountByKey.get(idKey) || 0 : 0;
+      const paymentCount = slugCount + idCount;
+      const visitCount = Number(country.visitCount || 0);
+      return {
+        ...country,
+        paymentCount,
+        popularityScore: paymentCount * 1000 + visitCount,
+      };
+    });
+
+    enriched.sort((a, b) => {
+      if (b.paymentCount !== a.paymentCount) return b.paymentCount - a.paymentCount;
+      const visitDiff = Number(b.visitCount || 0) - Number(a.visitCount || 0);
+      if (visitDiff !== 0) return visitDiff;
+      const lastVisitDiff = toTs(b.lastVisitedAt) - toTs(a.lastVisitedAt);
+      if (lastVisitDiff !== 0) return lastVisitDiff;
+      const updatedDiff = toTs(b.updatedAt) - toTs(a.updatedAt);
+      if (updatedDiff !== 0) return updatedDiff;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    const countries = enriched.slice(0, limit);
 
     applyDefaultVisaToSettings(settings, defaultVisa);
     const overridesMap = {};

@@ -28,7 +28,7 @@ import LandingCountriesGrid from "../components/landing/LandingCountriesGrid";
 import SearchResultsDropdown from "../components/search/SearchResultsDropdown";
 import { normalizeCountryFromApi, useCountries } from "../hooks/useCountries";
 import { useDestinationSuggestions } from "../hooks/useDestinationSuggestions";
-import { api, useAuthStore } from "../store/authStore";
+import { api } from "../store/authStore";
 import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../utils/configCache";
 import { useUIStore } from "../store/uiStore";
 import { rankCountrySearchMatches } from "../utils/countrySearch";
@@ -150,13 +150,10 @@ const LandingPage = () => {
     }
   }, []);
   const searchInputRef = useRef(null);
-  const searchAnchorRef = useRef(null);
-  const filterAnchorRef = useRef(null);
   const heroSearchContainerRef = useRef(null);
   const popularFetchStartedRef = useRef(false);
   const homeExitGuardRef = useRef(false);
   const { countries: allCountries, trendingCountries, display: countryDisplay, documentCatalog } = useCountries();
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 
   // Global requirements for merging logic on cards
   const [globalRequirements, setGlobalRequirements] = useState(() => {
@@ -173,63 +170,11 @@ const LandingPage = () => {
     return String(cached?.heroSearchPlaceholder || "").trim() || "Search country";
   });
   const [popularCountryCards, setPopularCountryCards] = useState(() => loadPopularCountriesCache());
-  const [popularCountriesLoading, setPopularCountriesLoading] = useState(false);
+  const [popularCountriesLoading, setPopularCountriesLoading] = useState(
+    () => loadPopularCountriesCache().length === 0
+  );
   const [visibleCount, setVisibleCount] = useState(INITIAL_COUNTRY_CARD_COUNT);
-  const [isSearchPinned, setIsSearchPinned] = useState(false);
-  const [isFilterPinned, setIsFilterPinned] = useState(false);
-  const [mobileSearchExpanded, setMobileSearchExpanded] = useState(false);
   const [showDeferredFooter, setShowDeferredFooter] = useState(false);
-
-  // ── Filter state ──────────────────────────────────────────
-  const [siteConfig, setSiteConfig] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    api.get("/config/site-state").then(({ data }) => {
-      if (alive && data?.config) setSiteConfig(data.config);
-    }).catch(console.error);
-    return () => { alive = false; };
-  }, []);
-
-  const [openDropdown, setOpenDropdown] = useState(null);
-  const [selectedVisaType, setSelectedVisaType] = useState("All Visa Types");
-  const [selectedValidity, setSelectedValidity] = useState("Any Validity");
-  const [selectedLengthOfStay, setSelectedLengthOfStay] = useState("Any Length of Stay");
-  const [selectedEntryType, setSelectedEntryType] = useState("Any Entry Type");
-
-  const visaTypes = useMemo(() => {
-    const types = new Set(allCountries.map((c) => c.visaType).filter(Boolean));
-    return ["All Visa Types", ...Array.from(types).sort()];
-  }, [allCountries]);
-
-  const validities = useMemo(() => {
-    const vals = new Set(allCountries.map((c) => c.validity).filter(Boolean));
-    return ["Any Validity", ...Array.from(vals).sort()];
-  }, [allCountries]);
-
-  const lengthsOfStay = useMemo(() => {
-    const vals = new Set(allCountries.map((c) => c.lengthOfStay).filter(Boolean));
-    return ["Any Length of Stay", ...Array.from(vals).sort()];
-  }, [allCountries]);
-
-  const entryTypes = useMemo(() => {
-    const vals = new Set(allCountries.map((c) => c.entryType).filter(Boolean));
-    return ["Any Entry Type", ...Array.from(vals).sort()];
-  }, [allCountries]);
-
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (!e.target.closest(".filter-dropdown-container")) setOpenDropdown(null);
-    };
-    document.addEventListener("click", handleClickOutside);
-    return () => document.removeEventListener("click", handleClickOutside);
-  }, []);
-
-  const clearFilters = () => {
-    setSelectedVisaType("All Visa Types");
-    setSelectedValidity("Any Validity");
-    setSelectedLengthOfStay("Any Length of Stay");
-    setSelectedEntryType("Any Entry Type");
-  };
 
 
   useEffect(() => {
@@ -298,8 +243,7 @@ const LandingPage = () => {
         const cfg = await fetchAndCacheConfig(
           "destination-content",
           "/config/destination-content",
-          (d) => (d?.success && d?.config ? d.config : null),
-          true
+          (d) => (d?.success && d?.config ? d.config : null)
         );
         if (alive && cfg) {
           applyHeroConfig(cfg);
@@ -322,14 +266,14 @@ const LandingPage = () => {
     if (popularFetchStartedRef.current) return undefined;
     popularFetchStartedRef.current = true;
 
-    const fallbackCountries = (source = []) => source;
-
-    const cancelSchedule = scheduleAfterPaint(async () => {
-      if (popularCountryCards.length === 0 && allCountries.length === 0 && trendingCountries.length === 0) {
+    const loadPopularCountries = async () => {
+      if (popularCountryCards.length === 0) {
         setPopularCountriesLoading(true);
       }
       try {
-        const { data } = await api.get("/countries/popular", { params: { limit: 250, _ts: Date.now() } });
+        const { data } = await api.get("/countries/popular", {
+          params: { limit: 250, cardOnly: "1" },
+        });
         if (!alive) return;
 
         const normalized = Array.isArray(data?.countries)
@@ -340,24 +284,25 @@ const LandingPage = () => {
           setPopularCountryCards(normalized);
           savePopularCountriesCache(data.countries);
         } else {
-          const fallback = fallbackCountries(allCountries.length ? allCountries : trendingCountries);
+          const fallback = allCountries.length ? allCountries : trendingCountries;
           setPopularCountryCards(fallback);
         }
       } catch (err) {
         console.error("Failed to fetch popular countries:", err);
         if (!alive) return;
-        const fallback = fallbackCountries(allCountries.length ? allCountries : trendingCountries);
+        const fallback = allCountries.length ? allCountries : trendingCountries;
         setPopularCountryCards(fallback);
       } finally {
         if (alive) setPopularCountriesLoading(false);
       }
-    });
+    };
+
+    loadPopularCountries();
 
     return () => {
       alive = false;
-      cancelSchedule?.();
     };
-  }, [allCountries, trendingCountries, popularCountryCards.length]);
+  }, []);
 
   // Search bar state (synchronized globally with Navbar search via uiStore)
   const searchDestination = useUIStore((state) => state.searchQuery);
@@ -383,8 +328,6 @@ const LandingPage = () => {
     maxCountryMatches: 10,
     maxTotalRows: 18,
   });
-
-  const searchTerm = searchDestination.trim().toLowerCase();
 
   useEffect(() => {
     setActiveSuggestionIdx(-1);
@@ -459,7 +402,7 @@ const LandingPage = () => {
   }, [location.state, clearSearchQuery]);
 
   const filteredCountries = useMemo(() => {
-    let baseList = [];
+    let baseList;
     const term = searchDestination.trim();
     if (!term) {
       if (popularCountryCards.length > 0) {
@@ -495,14 +438,8 @@ const LandingPage = () => {
       baseList = Array.from(byId.values());
     }
 
-    // Apply dropdown filters
-    if (selectedVisaType !== "All Visa Types") baseList = baseList.filter((c) => c.visaType === selectedVisaType);
-    if (selectedValidity !== "Any Validity") baseList = baseList.filter((c) => c.validity === selectedValidity);
-    if (selectedLengthOfStay !== "Any Length of Stay") baseList = baseList.filter((c) => c.lengthOfStay === selectedLengthOfStay);
-    if (selectedEntryType !== "Any Entry Type") baseList = baseList.filter((c) => c.entryType === selectedEntryType);
-    
     return baseList;
-  }, [searchDestination, popularCountryCards, trendingCountries, allCountries, rankedSearchCountries, geocodePlaces, selectedVisaType, selectedValidity, selectedLengthOfStay, selectedEntryType, popularCountriesLoading]);
+  }, [searchDestination, popularCountryCards, trendingCountries, allCountries, rankedSearchCountries, geocodePlaces, popularCountriesLoading]);
 
   const shouldShowPopularCountriesLoading =
     !searchDestination.trim() &&
@@ -612,60 +549,12 @@ const LandingPage = () => {
     return scheduleAfterPaint(() => setShowDeferredFooter(true));
   }, []);
 
-  useEffect(() => {
-    let searchTriggerTop = 0;
-    let filterTriggerTop = 0;
-    let rafId = null;
-    let resizeTimer = null;
-
-    const measurePositions = () => {
-      const searchAnchor = searchAnchorRef.current;
-      const filterAnchor = filterAnchorRef.current;
-      if (searchAnchor) searchTriggerTop = searchAnchor.getBoundingClientRect().top + window.scrollY;
-      // Trigger when the bottom of the filter section goes past the bottom of the navbar (approx 72px)
-      if (filterAnchor) filterTriggerTop = filterAnchor.getBoundingClientRect().bottom + window.scrollY - 72;
-    };
-
-    // rAF-throttled scroll: browser batches layout reads, no forced reflow per scroll px
-    const handleScroll = () => {
-      if (rafId) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        if (!searchTriggerTop || !filterTriggerTop) measurePositions();
-        const searchPinned = window.scrollY >= searchTriggerTop;
-        const filterPinned = window.scrollY >= filterTriggerTop;
-        setIsSearchPinned(searchPinned);
-        setIsFilterPinned(filterPinned);
-        if (!searchPinned) setMobileSearchExpanded(false);
-      });
-    };
-
-    // Debounced resize: only re-measure after user stops resizing (150ms)
-    const handleResize = () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(measurePositions, 150);
-    };
-
-    measurePositions();
-    handleScroll();
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", handleResize, { passive: true });
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      clearTimeout(resizeTimer);
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleResize);
-    };
-  }, []);
-
-  const effectiveMobileSearchExpanded = mobileSearchExpanded || searchDestination.trim().length > 0;
-
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
       <Navbar />
 
       <section className="hero" id="hero">
-        <div ref={searchAnchorRef} className="relative w-full">
+        <div className="relative w-full">
           <div ref={heroSearchContainerRef} className="relative w-full">
             <form
               onSubmit={handleSearch}

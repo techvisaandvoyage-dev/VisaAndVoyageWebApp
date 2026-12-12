@@ -133,9 +133,9 @@ const withAutomationGreeting = (conversationMessages = [], currentUser, quickTab
 
 const CHAT_EMOJIS = ["😀", "😊", "😍", "👍", "🙏", "🎉", "❤️", "😄", "🤝", "✨"];
 
-export default function SupportChatWidget() {
+export default function SupportChatWidget({ initialOpen = false, initialAction = null } = {}) {
   const location = useLocation();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(initialOpen);
   const [view, setView] = useState("options");
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState("");
@@ -580,6 +580,14 @@ export default function SupportChatWidget() {
     setView("tickets");
     await loadTickets();
   };
+
+  useEffect(() => {
+    if (initialAction === "start_chat") {
+      setIsOpen(true);
+      handleStartChat();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openTicket = tickets.find((t) => t.status !== "RESOLVED") || null;
 

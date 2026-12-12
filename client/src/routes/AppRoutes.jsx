@@ -3,10 +3,10 @@ import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import ProtectedRoute from "./ProtectedRoute";
 import AtlasLoader from "../components/ui/AtlasLoader";
 import { getAdminAppUrl } from "../utils/adminAppUrl";
-import { api } from "../store/authStore";
+import { fetchAndCacheConfig } from "../utils/configCache";
+import LandingPage from "../pages/LandingPage";
 
 // ── Lazy loaded Pages ───────────────────────────────────────────
-const LandingPage         = lazy(() => import("../pages/LandingPage"));
 const LoginPage           = lazy(() => import("../pages/LoginPage"));
 const RegisterPage        = lazy(() => import("../pages/RegisterPage"));
 const UserDashboard       = lazy(() => import("../pages/UserDashboard"));
@@ -19,7 +19,7 @@ const StaticPage          = lazy(() => import("../pages/StaticPage"));
 const BlogListingPage     = lazy(() => import("../pages/BlogListingPage"));
 const BlogDetailsPage     = lazy(() => import("../pages/BlogDetailsPage"));
 const MaintenancePage     = lazy(() => import("../pages/MaintenancePage"));
-const SupportChatWidget = lazy(() => import("../components/common/SupportChatWidget"));
+const SupportChatLauncher = lazy(() => import("../components/common/SupportChatLauncher"));
 
 const scheduleAfterPaint = (callback) => {
   if (typeof window === "undefined") return undefined;
@@ -86,9 +86,13 @@ const AppRoutes = () => {
 
     const loadSiteState = async () => {
       try {
-        const { data } = await api.get("/config/site-state");
+        const cfg = await fetchAndCacheConfig(
+          "site-state",
+          "/config/site-state",
+          (d) => (d?.config ? d.config : null)
+        );
         if (cancelled) return;
-        setMaintenanceModeEnabled(data?.config?.maintenanceModeEnabled === true);
+        setMaintenanceModeEnabled(cfg?.maintenanceModeEnabled === true);
       } catch (error) {
         if (!cancelled) {
           console.error("Failed to load site state:", error);
@@ -99,10 +103,10 @@ const AppRoutes = () => {
       }
     };
 
-    const timer = window.setTimeout(loadSiteState, 0);
+    const cancelSchedule = scheduleAfterPaint(loadSiteState);
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      cancelSchedule?.();
     };
   }, []);
 
@@ -220,7 +224,7 @@ const AppRoutes = () => {
         </div>
       {shouldShowChat && loadChatWidget && (
         <Suspense fallback={null}>
-          <SupportChatWidget />
+          <SupportChatLauncher />
         </Suspense>
       )}
     </Suspense>

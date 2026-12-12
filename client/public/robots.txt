@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /apply
+Disallow: /admin
+
+Sitemap: https://visavo.in/sitemap.xml

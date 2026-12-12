@@ -599,12 +599,16 @@ const Navbar = ({ centerContent = null }) => {
           >
             <img
               src={siteLogo}
+              width={168}
+              height={56}
               onError={(e) => {
                 if (e.currentTarget.src !== brandLogo) e.currentTarget.src = brandLogo;
               }}
               alt="Visa &amp; Voyage"
               className="h-9 sm:h-12 md:h-14 w-auto max-w-[160px] sm:max-w-[200px] md:max-w-[240px] object-contain object-left"
               loading="eager"
+              decoding="async"
+              fetchPriority="high"
             />
           </Link>
 

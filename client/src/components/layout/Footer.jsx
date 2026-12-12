@@ -5,8 +5,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Mail, Shield, Lock, Globe, Link as LinkIcon, MessageCircle, Send, ChevronDown } from "lucide-react";
-import { api, SERVER_URL } from "../../store/authStore";
+import { SERVER_URL } from "../../store/authStore";
 import { useSiteLogo } from "../../hooks/useSiteLogo";
+import { useCountries } from "../../hooks/useCountries";
+import { fetchAndCacheConfig } from "../../utils/configCache";
 import brandLogo from "../../assets/visa-voyage-logo.webp";
 
 const FOOTER_CONTENT_FALLBACK = {
@@ -139,6 +141,7 @@ const loadCachedFooter = () => {
 const Footer = () => {
   const currentYear = new Date().getFullYear();
   const siteLogo = useSiteLogo();
+  const { countries } = useCountries();
   const [pages, setPages] = useState(() => {
     try {
       const raw = window.localStorage.getItem("vv_footer_extras_v1");
@@ -176,31 +179,40 @@ const Footer = () => {
   };
 
   useEffect(() => {
+    if (Array.isArray(countries) && countries.length > 0) {
+      setActiveCountryCount(countries.length);
+    }
+  }, [countries]);
+
+  useEffect(() => {
     let active = true;
 
     const loadFooterData = async () => {
       try {
-        const [pagesRes, iconsRes, footerConfigRes, countriesRes] = await Promise.all([
-          api.get("/pages"),
-          api.get("/footer-social-icons"),
-          api.get("/config/footer"),
-          api.get("/countries", { params: { active: true } }),
+        const [pagesData, iconsData, config] = await Promise.all([
+          fetchAndCacheConfig(
+            "footer-pages",
+            "/pages",
+            (d) => (d?.success && Array.isArray(d.items) ? d.items : null)
+          ),
+          fetchAndCacheConfig(
+            "footer-social-icons",
+            "/footer-social-icons",
+            (d) => (d?.success && Array.isArray(d.icons) ? d.icons : null)
+          ),
+          fetchAndCacheConfig(
+            "footer-config",
+            "/config/footer",
+            (d) => (d?.success && d?.config ? d.config : null)
+          ),
         ]);
 
         if (!active) return;
 
-        const nextPages = pagesRes?.data?.success && Array.isArray(pagesRes.data.items)
-          ? pagesRes.data.items
-          : null;
-        if (nextPages) setPages(nextPages);
+        if (Array.isArray(pagesData)) setPages(pagesData);
+        if (Array.isArray(iconsData)) setSocialIcons(iconsData);
 
-        const nextIcons = iconsRes?.data?.success && Array.isArray(iconsRes.data.icons)
-          ? iconsRes.data.icons
-          : null;
-        if (nextIcons) setSocialIcons(nextIcons);
-
-        if (footerConfigRes?.data?.success && footerConfigRes?.data?.config) {
-          const config = footerConfigRes.data.config;
+        if (config) {
           const nextContent = {
             logo: config.logo || "",
             brandPrimaryText:
@@ -227,19 +239,13 @@ const Footer = () => {
           } catch {}
         }
 
-        const nextCount =
-          countriesRes?.data?.success && Array.isArray(countriesRes.data.countries)
-            ? countriesRes.data.countries.length
-            : null;
-        if (nextCount !== null) setActiveCountryCount(nextCount);
-
         try {
           window.localStorage.setItem(
             "vv_footer_extras_v1",
             JSON.stringify({
-              pages: nextPages ?? pages,
-              socialIcons: nextIcons ?? socialIcons,
-              activeCountryCount: nextCount ?? activeCountryCount,
+              pages: pagesData ?? pages,
+              socialIcons: iconsData ?? socialIcons,
+              activeCountryCount: countries?.length || activeCountryCount,
             })
           );
         } catch {}
@@ -283,12 +289,15 @@ const Footer = () => {
             <Link to="/" replace className="inline-flex items-center shrink-0" style={{ marginBottom: 16 }}>
               <img
                 src={siteLogo}
+                width={168}
+                height={56}
                 onError={(e) => {
                   if (e.currentTarget.src !== brandLogo) e.currentTarget.src = brandLogo;
                 }}
                 alt={`${footerContent.brandPrimaryText} ${footerContent.brandAccentText}`}
                 className="h-12 sm:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain object-left"
                 loading="lazy"
+                decoding="async"
               />
             </Link>
             <p>{footerContent.description}</p>

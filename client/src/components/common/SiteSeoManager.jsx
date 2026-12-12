@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { api } from "../../store/authStore";
 
 const DEFAULT_SEO = {
   websiteTitle: "Visa & Voyage",
@@ -104,8 +103,7 @@ const SiteSeoManager = () => {
       const cfg = await fetchAndCacheConfig(
         "seo",
         "/config/seo",
-        (d) => (d?.success && d?.config ? d.config : null),
-        true
+        (d) => (d?.success && d?.config ? d.config : null)
       );
       if (!cancelled && cfg) {
         setSeo({ ...DEFAULT_SEO, ...cfg });

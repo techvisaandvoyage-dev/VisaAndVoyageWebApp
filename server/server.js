@@ -144,7 +144,7 @@ app.use((req, res, next) => {
 });
 
 // Static uploads
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', express.static(path.join(__dirname, 'uploads'), { maxAge: '7d', etag: true }));
 
 // Admin universal controls — mounted on `app` (not only inside the admin router) so
 // POST /api/admin/control/* always resolves the same way as other first-class routes.

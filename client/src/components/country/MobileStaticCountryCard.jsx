@@ -1,5 +1,6 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import CountryFlagBadge from "../ui/CountryFlagBadge";
+import { buildImageSrcSet, optimizeImageUrl } from "../../utils/imageOptimize";
 
 function getCardVisaTypeLabel(visaTypeValue) {
   const value = String(visaTypeValue || "").trim();
@@ -35,13 +36,19 @@ function getCountryTotalFeeValue(country) {
   return governmentFee + serviceFee + gstAmount;
 }
 
+const CARD_FALLBACK_STYLE = {
+  background: "linear-gradient(135deg, #3d4a26, #242b17)",
+};
+
 const MobileStaticCountryCard = memo(function MobileStaticCountryCard({
   country,
+  index = 0,
   showTotalFee = true,
   onClick,
   cardRef,
   id,
 }) {
+  const [imgFailed, setImgFailed] = useState(false);
   const visaType = useMemo(() => getCardVisaTypeLabel(country.visaType), [country.visaType]);
   const validity = country.validity || "-";
   const fee = useMemo(() => {
@@ -49,14 +56,17 @@ const MobileStaticCountryCard = memo(function MobileStaticCountryCard({
     return `₹${val.toLocaleString("en-IN")}`;
   }, [country, showTotalFee]);
 
-  const bgStyle = useMemo(() => {
-    if (country.imageUrl) {
-      return { backgroundImage: `url("${country.imageUrl}")` };
-    }
-    return {
-      background: "linear-gradient(135deg, #3d4a26, #242b17)",
-    };
-  }, [country.imageUrl]);
+  const isLcpCard = index === 0;
+  const isAboveFold = index < 2;
+  const rawImageUrl = country.imageUrl || "";
+  const optimizedSrc = useMemo(
+    () => optimizeImageUrl(rawImageUrl, { width: 440, height: 340, quality: 68 }),
+    [rawImageUrl]
+  );
+  const srcSet = useMemo(
+    () => buildImageSrcSet(rawImageUrl, 440, 340, 68),
+    [rawImageUrl]
+  );
 
   return (
     <article
@@ -71,12 +81,28 @@ const MobileStaticCountryCard = memo(function MobileStaticCountryCard({
           onClick?.();
         }
       }}
-      style={bgStyle}
+      style={CARD_FALLBACK_STYLE}
       role="button"
       aria-label={`Visa for ${country.name}`}
     >
+      {optimizedSrc && !imgFailed ? (
+        <img
+          src={optimizedSrc}
+          srcSet={srcSet}
+          sizes="(max-width: 540px) calc(100vw - 28px), 50vw"
+          alt=""
+          aria-hidden="true"
+          width={440}
+          height={340}
+          loading={isAboveFold ? "eager" : "lazy"}
+          decoding="async"
+          fetchPriority={isLcpCard ? "high" : isAboveFold ? "auto" : "low"}
+          onError={() => setImgFailed(true)}
+          className="cc-bg"
+        />
+      ) : null}
       <span className="cf">
-        <CountryFlagBadge country={country} sizeClass="h-10 w-10" />
+        <CountryFlagBadge country={country} sizeClass="h-10 w-10" priority={isAboveFold} />
       </span>
       <div>
         <h3 className="cn">{country.name}</h3>

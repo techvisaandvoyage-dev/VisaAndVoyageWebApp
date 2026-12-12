@@ -148,9 +148,16 @@ export const useVisitorTracking = () => {
       }
     };
 
+    let cancelIdle = null;
     if (!initialized.current) {
       initialized.current = true;
-      startFreshOrSyncSession();
+      if ("requestIdleCallback" in window) {
+        const id = window.requestIdleCallback(() => startFreshOrSyncSession(), { timeout: 2200 });
+        cancelIdle = () => window.cancelIdleCallback(id);
+      } else {
+        const id = window.setTimeout(startFreshOrSyncSession, 1200);
+        cancelIdle = () => window.clearTimeout(id);
+      }
     }
 
     // Re-create anonymous guest visitor immediately on logout in SPA
@@ -158,7 +165,10 @@ export const useVisitorTracking = () => {
       startFreshOrSyncSession();
     };
     window.addEventListener('vv-visitor-reset', handleReset);
-    return () => window.removeEventListener('vv-visitor-reset', handleReset);
+    return () => {
+      cancelIdle?.();
+      window.removeEventListener('vv-visitor-reset', handleReset);
+    };
   }, []);
 
   // Track Page Views (debounced against React StrictMode double-fire)

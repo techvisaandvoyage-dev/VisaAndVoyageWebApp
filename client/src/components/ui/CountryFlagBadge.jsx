@@ -8,6 +8,7 @@ const CountryFlagBadge = ({
   sizeClass = "h-8 w-8",
   className = "",
   decorative = false,
+  priority = false,
   label,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
@@ -29,7 +30,10 @@ const CountryFlagBadge = ({
           src={`https://flagcdn.com/${iso.toLowerCase()}.svg`}
           alt=""
           aria-hidden="true"
-          loading="lazy"
+          width={40}
+          height={40}
+          loading={priority ? "eager" : "lazy"}
+          decoding="async"
           onError={() => setImgFailed(true)}
         />
       ) : (

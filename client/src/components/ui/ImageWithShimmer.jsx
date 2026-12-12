@@ -1,36 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { buildImageSrcSet, optimizeImageUrl } from '../../utils/imageOptimize';
 
 const loadedImageCache = new Set();
-
-/**
- * Rewrite an Unsplash CDN url with size + WebP params. Other CDNs are returned untouched.
- * Unsplash supports w/h/q/fm/auto/fit query params — using them shrinks 1MB+ JPEG photos
- * to ~30–80 KB WebPs on the typical card.
- */
-function optimizeImageUrl(url, { width, height, quality = 64 } = {}) {
-  if (!url) return url;
-  if (!url.includes('images.unsplash.com')) return url;
-  try {
-    const u = new URL(url);
-    if (width) u.searchParams.set('w', String(width));
-    if (height) u.searchParams.set('h', String(height));
-    u.searchParams.set('q', String(quality));
-    u.searchParams.set('auto', 'format');
-    u.searchParams.set('fit', 'crop');
-    if (!u.searchParams.has('fm')) u.searchParams.set('fm', 'webp');
-    return u.toString();
-  } catch {
-    return url;
-  }
-}
-
-function buildSrcSet(url, width, height, quality) {
-  if (!url || !width) return undefined;
-  if (!url.includes('images.unsplash.com')) return undefined;
-  return [width, Math.round(width * 1.5), width * 2]
-    .map((w) => `${optimizeImageUrl(url, { width: w, height, quality })} ${w}w`)
-    .join(', ');
-}
 
 /**
  * @param {object} props
@@ -60,7 +31,7 @@ const ImageWithShimmer = ({
   const [error, setError] = useState(false);
 
   const optimizedSrc = useMemo(() => optimizeImageUrl(src, { width, height, quality }), [src, width, height, quality]);
-  const srcSet = useMemo(() => buildSrcSet(src, width, height, quality), [src, width, height, quality]);
+  const srcSet = useMemo(() => buildImageSrcSet(src, width, height, quality), [src, width, height, quality]);
   const showFallbackState = !optimizedSrc || error;
   const showContent = loaded || showFallbackState;
 

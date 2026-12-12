@@ -66,14 +66,17 @@ const queryClient = new QueryClient({
 });
 
 function App() {
-  const [loadDeferredShell, setLoadDeferredShell] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return Boolean(sessionStorage.getItem("VG_GOOGLE_OAUTH_AFTER"));
-  });
+  const hasGoogleOAuthRedirect =
+    typeof window !== "undefined" &&
+    Boolean(sessionStorage.getItem("VG_GOOGLE_OAUTH_AFTER"));
+  const [loadDeferredShell, setLoadDeferredShell] = useState(() => hasGoogleOAuthRedirect);
 
   useEffect(() => {
     let lastPreloadAt = Date.now();
-    preloadClientConfigs();
+    preloadClientConfigs({ criticalOnly: true });
+    const cancelIdlePreload = scheduleAfterPaint(() => {
+      preloadClientConfigs();
+    });
     const handleRefresh = () => {
       if (document.visibilityState === "hidden") return;
       const now = Date.now();
@@ -84,6 +87,7 @@ function App() {
     window.addEventListener("focus", handleRefresh);
     document.addEventListener("visibilitychange", handleRefresh);
     return () => {
+      cancelIdlePreload?.();
       window.removeEventListener("focus", handleRefresh);
       document.removeEventListener("visibilitychange", handleRefresh);
     };
@@ -104,7 +108,7 @@ function App() {
         {/* Both components render null — Suspense fallback is null so no flash */}
         {loadDeferredShell ? (
           <Suspense fallback={null}>
-            <FirebaseGoogleRedirectHandler />
+            {hasGoogleOAuthRedirect ? <FirebaseGoogleRedirectHandler /> : null}
             <ExitIntentBanner />
           </Suspense>
         ) : null}

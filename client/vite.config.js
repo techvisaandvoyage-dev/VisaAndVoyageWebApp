@@ -6,23 +6,23 @@ export default defineConfig({
   base: '/',
   plugins: [react()],
   build: {
+    target: ['es2022', 'chrome109', 'safari16', 'firefox115'],
+    sourcemap: true,
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/react-router-dom')) {
+          const normalized = id.replace(/\\/g, '/');
+          if (
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/scheduler/') ||
+            normalized.includes('/node_modules/react-router/') ||
+            normalized.includes('/node_modules/react-router-dom/')
+          ) {
             return 'react-vendor';
           }
-          if (id.includes('node_modules/framer-motion')) {
-            return 'framer-motion';
-          }
-          if (id.includes('node_modules/firebase')) {
-            return 'firebase';
-          }
-          if (id.includes('node_modules/@tanstack/react-query')) {
+          if (normalized.includes('/node_modules/@tanstack/react-query/')) {
             return 'react-query';
-          }
-          if (id.includes('node_modules/pdf-lib') || id.includes('node_modules/pdfjs-dist')) {
-            return 'pdf';
           }
         },
       },

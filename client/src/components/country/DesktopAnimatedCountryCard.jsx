@@ -1,5 +1,6 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import CountryFlagBadge from "../ui/CountryFlagBadge";
+import { buildImageSrcSet, optimizeImageUrl } from "../../utils/imageOptimize";
 
 function getCardVisaTypeLabel(visaTypeValue) {
   const value = String(visaTypeValue || "").trim();
@@ -115,8 +116,13 @@ function getDocumentLabel(key, documentCatalog) {
     .trim();
 }
 
+const CARD_FALLBACK_STYLE = {
+  background: "linear-gradient(135deg, #3d4a26, #242b17)",
+};
+
 const DesktopAnimatedCountryCard = memo(function DesktopAnimatedCountryCard({
   country,
+  index = 0,
   display,
   documentCatalog = [],
   showVisaRequirements = true,
@@ -125,6 +131,7 @@ const DesktopAnimatedCountryCard = memo(function DesktopAnimatedCountryCard({
   cardRef,
   id,
 }) {
+  const [imgFailed, setImgFailed] = useState(false);
   const allDocs = useMemo(() => getCountryDocuments(country).slice(0, 2), [country]);
   const visaType = useMemo(() => getCardVisaTypeLabel(country.visaType), [country.visaType]);
   const validity = country.validity || "-";
@@ -133,14 +140,16 @@ const DesktopAnimatedCountryCard = memo(function DesktopAnimatedCountryCard({
     return `₹${val.toLocaleString("en-IN")}`;
   }, [country, showTotalFee]);
 
-  const bgStyle = useMemo(() => {
-    if (country.imageUrl) {
-      return { backgroundImage: `url("${country.imageUrl}")` };
-    }
-    return {
-      background: "linear-gradient(135deg, #3d4a26, #242b17)",
-    };
-  }, [country.imageUrl]);
+  const isAboveFold = index < 5;
+  const rawImageUrl = country.imageUrl || "";
+  const optimizedSrc = useMemo(
+    () => optimizeImageUrl(rawImageUrl, { width: 320, height: 420, quality: 72 }),
+    [rawImageUrl]
+  );
+  const srcSet = useMemo(
+    () => buildImageSrcSet(rawImageUrl, 320, 420, 72),
+    [rawImageUrl]
+  );
 
   return (
     <article
@@ -155,13 +164,29 @@ const DesktopAnimatedCountryCard = memo(function DesktopAnimatedCountryCard({
           onClick?.();
         }
       }}
-      style={bgStyle}
+      style={CARD_FALLBACK_STYLE}
       role="button"
       aria-label={`Visa for ${country.name}`}
     >
+      {optimizedSrc && !imgFailed ? (
+        <img
+          src={optimizedSrc}
+          srcSet={srcSet}
+          sizes="240px"
+          alt=""
+          aria-hidden="true"
+          width={240}
+          height={400}
+          loading={isAboveFold ? "eager" : "lazy"}
+          decoding="async"
+          fetchPriority={index === 0 ? "high" : "auto"}
+          onError={() => setImgFailed(true)}
+          className="cc-bg"
+        />
+      ) : null}
       <i className="cb" />
       <span className="cf">
-        <CountryFlagBadge country={country} sizeClass="h-10 w-10" />
+        <CountryFlagBadge country={country} sizeClass="h-10 w-10" priority={isAboveFold} />
       </span>
       <div>
         <h3 className="cn">{country.name}</h3>

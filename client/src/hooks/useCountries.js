@@ -469,60 +469,115 @@ function buildInitialCountriesState() {
   };
 }
 
+let sharedCountriesState = null;
+let sharedCountriesInFlight = null;
+let sharedCountriesLastFetchedAt = 0;
+const sharedCountriesListeners = new Set();
+const COUNTRIES_DEDUPE_WINDOW_MS = 15000;
+
+function getSharedCountriesState() {
+  if (!sharedCountriesState) {
+    sharedCountriesState = {
+      ...buildInitialCountriesState(),
+      loading: true,
+    };
+  }
+  return sharedCountriesState;
+}
+
+function setSharedCountriesState(partial) {
+  sharedCountriesState = {
+    ...getSharedCountriesState(),
+    ...partial,
+  };
+  sharedCountriesListeners.forEach((listener) => {
+    try {
+      listener(sharedCountriesState);
+    } catch {
+      /* ignore listener failures */
+    }
+  });
+}
+
+async function fetchSharedCountries(force = false) {
+  if (sharedCountriesInFlight) return sharedCountriesInFlight;
+  if (
+    !force &&
+    sharedCountriesLastFetchedAt &&
+    Date.now() - sharedCountriesLastFetchedAt < COUNTRIES_DEDUPE_WINDOW_MS
+  ) {
+    return getSharedCountriesState();
+  }
+
+  sharedCountriesInFlight = (async () => {
+    try {
+      const { data } = await api.get("/countries", {
+        params: { active: true },
+      });
+
+      if (data.success && data.countries?.length > 0) {
+        const normalised = data.countries.map((c) => normalizeCountryFromApi(c));
+        const nextDisplay = normalizeDisplay(data.display);
+        const nextCatalog = normalizeDocumentCatalog(data.documentCatalog);
+
+        saveCountriesCache(normalised, nextDisplay, nextCatalog);
+        sharedCountriesLastFetchedAt = Date.now();
+        setSharedCountriesState({
+          countries: normalised.filter((c) => c.isActive !== false),
+          display: nextDisplay,
+          documentCatalog: nextCatalog,
+          loading: false,
+        });
+      } else {
+        setSharedCountriesState({
+          countries: COUNTRIES.map((c) => withRegionLabel(prepareCountry(c))).filter(
+            (c) => c.isActive !== false
+          ),
+          loading: false,
+        });
+      }
+    } catch {
+      setSharedCountriesState({
+        countries: COUNTRIES.map((c) => withRegionLabel(prepareCountry(c))).filter(
+          (c) => c.isActive !== false
+        ),
+        loading: false,
+      });
+    } finally {
+      sharedCountriesInFlight = null;
+    }
+  })();
+
+  return sharedCountriesInFlight;
+}
+
 export function useCountries() {
-  const [initial] = useState(buildInitialCountriesState);
-  const [countries, setCountries] = useState(() => initial.countries);
-  const [display, setDisplay] = useState(() => initial.display);
-  const [documentCatalog, setDocumentCatalog] = useState(() => initial.documentCatalog);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState(getSharedCountriesState);
 
   useEffect(() => {
-    let cancelled = false;
+    sharedCountriesListeners.add(setState);
+    // Sync in case shared state updated before effect attached
+    setState(getSharedCountriesState());
 
-    const fetchFromDB = async () => {
-      try {
-        const { data } = await api.get("/countries", {
-          params: { active: true, _ts: Date.now() },
-        });
-
-        if (!cancelled && data.success && data.countries?.length > 0) {
-          const normalised = data.countries.map((c) => normalizeCountryFromApi(c));
-          const nextDisplay = normalizeDisplay(data.display);
-          const nextCatalog = normalizeDocumentCatalog(data.documentCatalog);
-
-          saveCountriesCache(normalised, nextDisplay, nextCatalog);
-          setCountries(normalised.filter((c) => c.isActive !== false));
-          setDisplay(nextDisplay);
-          setDocumentCatalog(nextCatalog);
-        } else if (!cancelled) {
-          setCountries(COUNTRIES.map((c) => withRegionLabel(prepareCountry(c))).filter((c) => c.isActive !== false));
-        }
-        // If DB returns empty (very first boot before seed finishes) keep static
-      } catch {
-        if (!cancelled) {
-          setCountries(COUNTRIES.map((c) => withRegionLabel(prepareCountry(c))).filter((c) => c.isActive !== false));
-        }
-        // Server unreachable — keep static data as fallback
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    fetchFromDB();
+    fetchSharedCountries(false);
 
     const handleFocus = () => {
-      if (!cancelled) {
-        fetchFromDB();
-      }
+      fetchSharedCountries(false);
     };
 
     window.addEventListener("focus", handleFocus);
 
-    return () => { 
-      cancelled = true; 
+    return () => {
+      sharedCountriesListeners.delete(setState);
       window.removeEventListener("focus", handleFocus);
     };
   }, []);
 
-  return { countries, trendingCountries: countries, display, documentCatalog, loading };
+  return {
+    countries: state.countries,
+    trendingCountries: state.countries,
+    display: state.display,
+    documentCatalog: state.documentCatalog,
+    loading: state.loading,
+  };
 }

@@ -8,6 +8,8 @@ const LEGACY_KEYS = {
 
 const memoryCache = new Map();
 const inFlight = new Map();
+const lastFetchedAt = new Map();
+const CONFIG_DEDUPE_WINDOW_MS = 15000;
 let lastPreloadAt = 0;
 
 const isPlainObject = (v) => Boolean(v && typeof v === "object" && !Array.isArray(v));
@@ -86,10 +88,15 @@ export const fetchAndCacheConfig = async (key, endpoint, extractFn, force = fals
   if (!force && inFlight.has(key)) {
     return inFlight.get(key);
   }
+  const fetchedAt = lastFetchedAt.get(key) || 0;
+  if (!force && fetchedAt && Date.now() - fetchedAt < CONFIG_DEDUPE_WINDOW_MS && memoryCache.has(key)) {
+    return memoryCache.get(key);
+  }
   const req = api
     .get(endpoint)
     .then(({ data }) => {
       const extracted = extractFn(data);
+      lastFetchedAt.set(key, Date.now());
       if (extracted !== undefined && extracted !== null) {
         writeConfigCache(key, extracted);
       }
@@ -105,10 +112,31 @@ export const fetchAndCacheConfig = async (key, endpoint, extractFn, force = fals
   return req;
 };
 
-export const preloadClientConfigs = ({ force = false } = {}) => {
+export const preloadClientConfigs = ({ force = false, criticalOnly = false } = {}) => {
   const now = Date.now();
-  if (!force && now - lastPreloadAt < 1800) return;
-  lastPreloadAt = now;
+  if (!force && !criticalOnly && now - lastPreloadAt < 1800) return;
+  if (!criticalOnly) lastPreloadAt = now;
+
+  fetchAndCacheConfig(
+    "destination-content",
+    "/config/destination-content",
+    (d) => (d?.success && d?.config ? d.config : null),
+    force
+  );
+  fetchAndCacheConfig(
+    "seo",
+    "/config/seo",
+    (d) => (d?.success && d?.config ? d.config : null),
+    force
+  );
+  fetchAndCacheConfig(
+    "footer-config",
+    "/config/footer",
+    (d) => (d?.success && d?.config ? d.config : null),
+    force
+  );
+
+  if (criticalOnly) return;
 
   fetchAndCacheConfig(
     "profile-copy",
@@ -120,12 +148,6 @@ export const preloadClientConfigs = ({ force = false } = {}) => {
     "dashboard-copy",
     "/config/dashboard-copy",
     (d) => (d?.success && d?.copy ? d.copy : null),
-    force
-  );
-  fetchAndCacheConfig(
-    "destination-content",
-    "/config/destination-content",
-    (d) => (d?.success && d?.config ? d.config : null),
     force
   );
   fetchAndCacheConfig(
@@ -141,20 +163,8 @@ export const preloadClientConfigs = ({ force = false } = {}) => {
     force
   );
   fetchAndCacheConfig(
-    "seo",
-    "/config/seo",
-    (d) => (d?.success && d?.config ? d.config : null),
-    force
-  );
-  fetchAndCacheConfig(
     "customer-chat",
     "/config/customer-chat",
-    (d) => (d?.success && d?.config ? d.config : null),
-    force
-  );
-  fetchAndCacheConfig(
-    "footer-config",
-    "/config/footer",
     (d) => (d?.success && d?.config ? d.config : null),
     force
   );
