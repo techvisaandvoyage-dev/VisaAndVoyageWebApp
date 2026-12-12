@@ -8,11 +8,48 @@ import {
   Phone,
   Filter,
   ChevronRight,
+  X,
 } from "lucide-react";
 import { api } from "../../store/authStore";
 import UserDetailsDrawer from "../../components/admin/UserDetailsDrawer";
 import ApplicationDetailsDrawer from "../../components/application/ApplicationDetailsDrawer";
 import ThemeSelect from "../../components/ui/ThemeSelect";
+import ProfileAvatar from "../../components/ui/ProfileAvatar";
+
+const EMPTY_COLUMN_FILTERS = {
+  accountId: "",
+  user: "",
+  contact: "",
+  appsTravelers: "",
+  totalSpent: "",
+  joined: "",
+};
+
+const USER_FILTER_COLUMNS = [
+  { key: "accountId", label: "Account ID" },
+  { key: "user", label: "User" },
+  { key: "contact", label: "Contact" },
+  { key: "appsTravelers", label: "Apps / Travelers" },
+  { key: "totalSpent", label: "Total Spent" },
+  { key: "joined", label: "Joined" },
+];
+
+const matchesNumericOrText = (rawQuery, numericValue, textHaystack) => {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return true;
+  const opMatch = trimmed.match(/^(>=|<=|>|<|=)\s*(\d+(?:\.\d+)?)$/);
+  if (opMatch) {
+    const [, op, numStr] = opMatch;
+    const target = Number(numStr);
+    const val = Number(numericValue || 0);
+    if (op === ">") return val > target;
+    if (op === ">=") return val >= target;
+    if (op === "<") return val < target;
+    if (op === "<=") return val <= target;
+    return val === target;
+  }
+  return textHaystack.toLowerCase().includes(trimmed.toLowerCase());
+};
 
 const isBookingPaid = (b) =>
   b?.paymentStatus === "completed" ||
@@ -34,7 +71,9 @@ const RegisteredUsersPage = ({
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("all"); // "all" | "with_apps" | "paid"
+  const [columnFilters, setColumnFilters] = useState(EMPTY_COLUMN_FILTERS);
   const [selectedUser, setSelectedUser] = useState(null);
+  const [fallbackAvatars, setFallbackAvatars] = useState({});
   const [selectedAppId, setSelectedAppIdState] = useState(() => {
     try {
       return localStorage.getItem("admin_registered_users_app_id") || null;
@@ -63,6 +102,28 @@ const RegisteredUsersPage = ({
         setUsers(data.users);
         setLoadedFromApi(true);
         onTotalUsersLoaded?.(data.totalUsers ?? data.users.length);
+
+        const missingAvatarUsers = data.users
+          .filter((u) => u && u._id && u.profileImage === undefined)
+          .slice(0, 25);
+        if (missingAvatarUsers.length > 0) {
+          Promise.all(
+            missingAvatarUsers.map((u) =>
+              api
+                .get(`/analytics/admin/registered-users/${encodeURIComponent(u._id)}`)
+                .then((res) => [String(u._id), res?.data?.user?.profileImage || ""])
+                .catch(() => [String(u._id), ""])
+            )
+          ).then((entries) => {
+            setFallbackAvatars((prev) => {
+              const next = { ...prev };
+              for (const [id, img] of entries) {
+                if (img) next[id] = img;
+              }
+              return next;
+            });
+          });
+        }
       }
     } catch (err) {
       console.error("Failed to fetch registered users:", err);
@@ -112,6 +173,7 @@ const RegisteredUsersPage = ({
           bookingStatsByUser.get(String(u.email || "").toLowerCase());
         return {
           ...u,
+          profileImage: u.profileImage || fallbackAvatars[String(u._id)] || "",
           travelersCount: Math.max(Number(u.travelersCount || 0), Number(bStats?.travelers || 0)),
         };
       });
@@ -134,6 +196,7 @@ const RegisteredUsersPage = ({
           "Registered User",
         email: u.email || b?.email || b?.userEmail || "",
         phone: u.phone || b?.phone || "",
+        profileImage: u.profileImage || "",
         isVerified: Boolean(u.isVerified),
         authProvider: "User Account",
         applicationsCount: 0,
@@ -151,23 +214,85 @@ const RegisteredUsersPage = ({
       map.set(key, existing);
     }
     return Array.from(map.values());
-  }, [loadedFromApi, users, bookings, bookingStatsByUser]);
+  }, [loadedFromApi, users, bookings, bookingStatsByUser, fallbackAvatars]);
 
   const paidUsersCount = useMemo(
     () => effectiveUsers.filter((u) => (u.paidCount || 0) > 0).length,
     [effectiveUsers]
   );
 
+  const hasActiveColumnFilters = useMemo(
+    () => Object.values(columnFilters).some((v) => v.trim() !== ""),
+    [columnFilters]
+  );
+
+  const clearColumnFilters = useCallback(() => {
+    setColumnFilters(EMPTY_COLUMN_FILTERS);
+  }, []);
+
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const accountIdFilter = columnFilters.accountId.trim().toLowerCase().replace(/^#/, "");
+    const userFilter = columnFilters.user.trim().toLowerCase();
+    const contactFilter = columnFilters.contact.trim().toLowerCase();
+    const joinedFilter = columnFilters.joined.trim().toLowerCase();
+
     return effectiveUsers.filter((u) => {
       if (filterType === "with_apps" && (u.applicationsCount || 0) === 0) return false;
       if (filterType === "paid" && (u.paidCount || 0) === 0) return false;
 
-      if (!q) return true;
-      return `${u.name} ${u.email} ${u.phone} ${u.accountId || ""}`.toLowerCase().includes(q);
+      if (q) {
+        const matchesGlobal = `${u.name} ${u.email} ${u.phone} ${u.accountId || ""}`
+          .toLowerCase()
+          .includes(q);
+        if (!matchesGlobal) return false;
+      }
+
+      if (accountIdFilter) {
+        const accountText = String(u.accountId || "-").toLowerCase();
+        if (!accountText.includes(accountIdFilter)) return false;
+      }
+
+      if (userFilter && !String(u.name || "").toLowerCase().includes(userFilter)) {
+        return false;
+      }
+
+      if (contactFilter) {
+        const contactText = `${u.email || ""} ${u.phone || ""}`.toLowerCase();
+        if (!contactText.includes(contactFilter)) return false;
+      }
+
+      if (columnFilters.appsTravelers.trim()) {
+        const appsCount = u.applicationsCount || 0;
+        const travelersCount = u.travelersCount || 0;
+        const appsText = `${appsCount} apps ${travelersCount} travelers`;
+        if (!matchesNumericOrText(columnFilters.appsTravelers, appsCount, appsText)) {
+          return false;
+        }
+      }
+
+      if (columnFilters.totalSpent.trim()) {
+        const spent = Number(u.totalSpent || 0);
+        const spentText = `${spent} ₹${spent} ₹${spent.toLocaleString("en-IN")} ${spent.toLocaleString("en-IN")}`;
+        if (!matchesNumericOrText(columnFilters.totalSpent, spent, spentText)) {
+          return false;
+        }
+      }
+
+      if (joinedFilter) {
+        const joinedText = u.createdAt
+          ? new Date(u.createdAt).toLocaleDateString("en-IN", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })
+          : "—";
+        if (!joinedText.toLowerCase().includes(joinedFilter)) return false;
+      }
+
+      return true;
     });
-  }, [effectiveUsers, search, filterType]);
+  }, [effectiveUsers, search, filterType, columnFilters]);
 
   return (
     <div className="space-y-4">
@@ -258,6 +383,38 @@ const RegisteredUsersPage = ({
                   )
                 )}
               </tr>
+              <tr className="border-b border-[#e9edf3] bg-white">
+                {USER_FILTER_COLUMNS.map((col) => (
+                  <th key={col.key} className="px-2 py-2">
+                    <input
+                      type="text"
+                      placeholder="Filter..."
+                      aria-label={`Filter by ${col.label}`}
+                      className="w-full min-w-[80px] bg-white border border-[#e9edf3] rounded-[8px] px-2.5 py-1.5 text-[12px] font-normal text-[#0b1220] placeholder-[#94a3b8] focus:outline-none focus:border-[#2563eb]"
+                      value={columnFilters[col.key] || ""}
+                      onChange={(e) =>
+                        setColumnFilters((prev) => ({
+                          ...prev,
+                          [col.key]: e.target.value,
+                        }))
+                      }
+                    />
+                  </th>
+                ))}
+                <th className="px-2 py-2 text-right">
+                  {hasActiveColumnFilters && (
+                    <button
+                      type="button"
+                      onClick={clearColumnFilters}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-[7px] text-[11px] font-semibold text-[#64748b] hover:text-[#0b1220] hover:bg-[#f1f5f9] transition cursor-pointer whitespace-nowrap"
+                      title="Clear column filters"
+                    >
+                      <X className="w-3 h-3" />
+                      Clear
+                    </button>
+                  )}
+                </th>
+              </tr>
             </thead>
             <tbody className="divide-y divide-[#e9edf3]">
               {loading && !loadedFromApi && effectiveUsers.length === 0 ? (
@@ -269,7 +426,16 @@ const RegisteredUsersPage = ({
               ) : filteredUsers.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="py-10 text-center text-[13px] text-[#64748b]">
-                    No registered users match your search.
+                    <span>No registered users match your search.</span>
+                    {hasActiveColumnFilters && (
+                      <button
+                        type="button"
+                        onClick={clearColumnFilters}
+                        className="ml-2 text-[#2563eb] font-semibold hover:underline cursor-pointer"
+                      >
+                        Clear column filters
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -284,9 +450,13 @@ const RegisteredUsersPage = ({
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-full bg-[#eff4ff] text-[#2563eb] font-extrabold text-[12px] grid place-items-center flex-shrink-0">
-                          {String(u.name || "U").charAt(0).toUpperCase()}
-                        </div>
+                        <ProfileAvatar
+                          src={u.profileImage}
+                          name={u.name}
+                          subtitle={u.email || u.phone || (u.accountId ? `Account #${u.accountId}` : "")}
+                          sizeClass="w-9 h-9"
+                          textClass="text-[12px]"
+                        />
                         <span className="text-[13px] font-semibold text-[#0b1220] group-hover:text-[#2563eb] transition-colors">
                           {u.name}
                         </span>

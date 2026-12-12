@@ -722,7 +722,7 @@ exports.getUnifiedApplications = async (req, res) => {
 exports.getRegisteredUsers = async (req, res) => {
   try {
     const users = await User.find({})
-      .select('accountId name firstName lastName email phone isVerified googleId firebaseUid createdAt updatedAt')
+      .select('accountId name firstName lastName email phone profileImage isVerified googleId firebaseUid createdAt updatedAt')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -788,6 +788,7 @@ exports.getRegisteredUsers = async (req, res) => {
         name: fullName,
         email: u.email || '',
         phone: u.phone || '',
+        profileImage: u.profileImage || '',
         isVerified: Boolean(u.isVerified),
         authProvider: u.googleId || u.firebaseUid ? 'Google / OAuth' : 'Email / OTP',
         applicationsCount: apps.applicationsCount || 0,

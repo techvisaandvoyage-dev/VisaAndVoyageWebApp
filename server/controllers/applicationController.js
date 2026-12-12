@@ -1113,7 +1113,7 @@ const getUserApplications = async (req, res) => {
 const getAllApplications = async (req, res) => {
   try {
     const applications = await Application.find()
-      .populate('user', 'name email phone age gender accountId')
+      .populate('user', 'name email phone age gender accountId profileImage')
       .sort({ createdAt: -1 });
     res.json({
       success: true,
@@ -1135,7 +1135,7 @@ const findApplicationByIdOrSeq = async (id, populateUser = false) => {
   }
   let q = Application.findOne(query);
   if (populateUser) {
-    q = q.populate('user', 'name email phone age gender accountId');
+    q = q.populate('user', 'name email phone age gender accountId profileImage');
   }
   return q;
 };
@@ -1269,7 +1269,7 @@ const uploadApprovedVisaFile = async (req, res) => {
     }
     await application.save();
 
-    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender');
+    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender accountId profileImage');
     res.json({ success: true, application: populated });
   } catch (error) {
     console.error('uploadApprovedVisaFile:', error);
@@ -1349,7 +1349,7 @@ const uploadTravelerApprovedVisaFile = async (req, res) => {
 
     await application.save();
 
-    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender');
+    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender accountId profileImage');
     res.json({ success: true, application: populated });
   } catch (error) {
     console.error('uploadTravelerApprovedVisaFile:', error);
@@ -1594,7 +1594,7 @@ const updateApplicationStatus = async (req, res) => {
     }
 
     await application.save();
-    await application.populate('user', 'name email phone age gender accountId');
+    await application.populate('user', 'name email phone age gender accountId profileImage');
     res.json({ success: true, application: await serializeApplicationWithPricing(application) });
   } catch (error) {
     console.error(error);
@@ -1650,7 +1650,7 @@ const updateTravelerStatus = async (req, res) => {
     }
 
     await application.save();
-    await application.populate('user', 'name email phone age gender accountId');
+    await application.populate('user', 'name email phone age gender accountId profileImage');
 
     res.json({ success: true, application: await serializeApplicationWithPricing(application) });
   } catch (error) {

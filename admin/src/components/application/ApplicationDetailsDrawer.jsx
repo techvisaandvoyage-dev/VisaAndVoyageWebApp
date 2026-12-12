@@ -16,6 +16,7 @@ import { getApplicationProgress, resolveApplicationStatus, getFurtherInfoEntries
 import { fmtDate, fmtDateTime } from "../../utils/formatDate";
 import { getFileUrl } from "../../utils/fileUrl";
 import FilePreviewModal from "../ui/FilePreviewModal";
+import ProfileAvatar from "../ui/ProfileAvatar";
 const getTravelerNoFromDocumentPath = (path) => {
   const fileName = String(path || "").split("/").pop() || "";
   const match = fileName.match(/^traveler-(\d+)_/i);
@@ -251,6 +252,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
   const [sendingVisaMail, setSendingVisaMail] = useState(false);
   const [customEmailNote, setCustomEmailNote] = useState("");
   const [updatingOtherDocs, setUpdatingOtherDocs] = useState({});
+  const [fallbackUserProfileImage, setFallbackUserProfileImage] = useState("");
   const visaFileInputRef = useRef(null);
   const travelerVisaInputRefs = useRef({});
   const scrollContainerRef = useRef(null);
@@ -838,6 +840,36 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
   const applicantAge = effectiveApp?.user?.age ?? "";
   const applicantGender = effectiveApp?.user?.gender || "";
   const applicantDob = effectiveApp?.dob ? fmtDate(effectiveApp.dob) : "N/A";
+  const applicantProfileImage = effectiveApp?.user?.profileImage || fallbackUserProfileImage || "";
+
+  useEffect(() => {
+    setFallbackUserProfileImage("");
+    if (!id || !effectiveApp) return undefined;
+    if (effectiveApp?.user?.profileImage) return undefined;
+    const rawUserLookup =
+      effectiveApp?.user?._id ||
+      effectiveApp?.user?.id ||
+      effectiveApp?.userId ||
+      (typeof effectiveApp?.user === "string" ? effectiveApp.user : "") ||
+      effectiveApp?.email ||
+      effectiveApp?.userEmail;
+    const lookup = String(rawUserLookup || "").trim();
+    if (!lookup) return undefined;
+
+    let cancelled = false;
+    api
+      .get(`/analytics/admin/registered-users/${encodeURIComponent(lookup)}`)
+      .then(({ data }) => {
+        if (!cancelled && data?.success && data?.user?.profileImage) {
+          setFallbackUserProfileImage(data.user.profileImage);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, effectiveApp]);
 
   const statusPillStyle = (st) => {
     const s = String(st || "").toLowerCase();
@@ -944,12 +976,25 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
             <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-5 py-5 custom-scrollbar">
               {/* Header Title + Subtitle + Status/Mail Pills */}
               <div className="mb-4">
-                <h1 className="text-[22px] font-extrabold tracking-[-0.03em] text-[#0b1220] leading-tight">
-                  {application.countryName ? `${application.countryName} visa application` : "Application Details"}
-                </h1>
-                <p className="text-[13px] text-[#64748b] mt-1 mb-3">
-                  Submitted by {applicantName} on {fmtDate(application.createdAt)}
-                </p>
+                <div className="flex items-start gap-3.5 mb-3">
+                  <ProfileAvatar
+                    src={applicantProfileImage}
+                    name={applicantName}
+                    subtitle={applicantEmail !== "N/A" ? applicantEmail : formattedPhone !== "N/A" ? formattedPhone : ""}
+                    sizeClass="w-12 h-12"
+                    textClass="text-[16px]"
+                    bgClass="bg-[#2563eb] text-white"
+                    ringClass="ring-2 ring-[#eff4ff] shadow-sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <h1 className="text-[22px] font-extrabold tracking-[-0.03em] text-[#0b1220] leading-tight">
+                      {application.countryName ? `${application.countryName} visa application` : "Application Details"}
+                    </h1>
+                    <p className="text-[13px] text-[#64748b] mt-1">
+                      Submitted by {applicantName} on {fmtDate(application.createdAt)}
+                    </p>
+                  </div>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`inline-block px-3 py-1 rounded-full text-[11.5px] font-bold ${statusPillStyle(resolvedAppStatus)}`}>
                     {statusLabel(resolvedAppStatus)}
@@ -973,8 +1018,20 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                 <span>Application Details</span>
               </div>
               <div className="divide-y divide-[#e9edf3] text-[13px]">
+                <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5 items-center">
+                  <span className="text-[#64748b]">Applicant</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ProfileAvatar
+                      src={applicantProfileImage}
+                      name={applicantName}
+                      subtitle={applicantEmail !== "N/A" ? applicantEmail : formattedPhone !== "N/A" ? formattedPhone : ""}
+                      sizeClass="w-7 h-7"
+                      textClass="text-[11px]"
+                    />
+                    <b className="font-semibold text-[#0b1220] break-all min-w-0">{applicantName}</b>
+                  </div>
+                </div>
                 {[
-                  ["Applicant", applicantName],
                   ["Email", applicantEmail],
                   ["Mobile", formattedPhone],
                   ["Age", applicantAge || "N/A"],

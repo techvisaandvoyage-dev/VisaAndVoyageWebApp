@@ -36,6 +36,7 @@ const UserProfileEditor = lazy(() => import("../components/admin/UserProfileEdit
 const UserDashboardEditor = lazy(() => import("../components/admin/UserDashboardEditor"));
 import ApplicationsTable from "../components/application/ApplicationsTable";
 import ThemeSelect from "../components/ui/ThemeSelect";
+import ProfileAvatar from "../components/ui/ProfileAvatar";
 const ApplicationDetailsDrawer = lazy(() => import("../components/application/ApplicationDetailsDrawer"));
 const AnalyticsPage = lazy(() => import("./admin/AnalyticsPage"));
 const VisitorAnalyticsPage = lazy(() => import("./admin/VisitorAnalyticsPage"));
@@ -8097,18 +8098,27 @@ const Dashboard = () => {
                                 {b.applicationId || b._id || b.id}
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
-                                <div>
-                                  <p className="text-[13px] font-semibold text-[#0b1220]">
-                                    {b.firstName ? `${b.firstName} ${b.lastName}` : (b.userName || 'Unknown')}
-                                  </p>
-                                  <p className="text-[12px] text-[#64748b]">{b.email || b.userEmail}</p>
-                                  {b.user?.phone && (
-                                    <p className="text-[11.5px] text-[#64748b] mt-0.5">
-                                      {String(b.user.phone).replace(/\D/g, "").length === 10
-                                        ? `+91 ${String(b.user.phone).replace(/\D/g, "").slice(0, 5)} ${String(b.user.phone).replace(/\D/g, "").slice(5)}`
-                                        : b.user.phone}
+                                <div className="flex items-center gap-2.5">
+                                  <ProfileAvatar
+                                    src={b.user?.profileImage}
+                                    name={b.firstName ? `${b.firstName} ${b.lastName}` : (b.userName || "Unknown")}
+                                    subtitle={b.email || b.userEmail || ""}
+                                    sizeClass="w-8 h-8"
+                                    textClass="text-[11px]"
+                                  />
+                                  <div>
+                                    <p className="text-[13px] font-semibold text-[#0b1220]">
+                                      {b.firstName ? `${b.firstName} ${b.lastName}` : (b.userName || 'Unknown')}
                                     </p>
-                                  )}
+                                    <p className="text-[12px] text-[#64748b]">{b.email || b.userEmail}</p>
+                                    {b.user?.phone && (
+                                      <p className="text-[11.5px] text-[#64748b] mt-0.5">
+                                        {String(b.user.phone).replace(/\D/g, "").length === 10
+                                          ? `+91 ${String(b.user.phone).replace(/\D/g, "").slice(0, 5)} ${String(b.user.phone).replace(/\D/g, "").slice(5)}`
+                                          : b.user.phone}
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">

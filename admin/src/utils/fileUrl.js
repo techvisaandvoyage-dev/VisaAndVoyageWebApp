@@ -1,3 +1,5 @@
+import { SERVER_URL } from "../store/authStore";
+
 export const getFileUrl = (filePath) => {
   if (!filePath) return "";
 
@@ -17,22 +19,15 @@ export const getFileUrl = (filePath) => {
   // Clean up any double quotes if it was stringified
   filePath = String(filePath).replace(/^"|"$/g, "");
 
-  if (filePath.startsWith("http://") || filePath.startsWith("https://")) {
+  if (/^(?:https?:\/\/|data:|blob:)/i.test(filePath)) {
     return filePath;
   }
 
-  // If we are in dev or if VITE_API_URL is set, use it.
-  const API_BASE_URL =
-    import.meta.env.VITE_API_BASE_URL ||
-    import.meta.env.VITE_API_URL ||
-    "http://localhost:5000";
-
-  // Remove any trailing slash from base url
-  const baseUrl = API_BASE_URL.replace(/\/+$/, "");
+  const baseUrl = String(SERVER_URL || "").trim().replace(/\/+$/, "");
 
   const normalizedPath = filePath.startsWith("/")
     ? filePath
     : `/${filePath}`;
 
-  return `${baseUrl}${normalizedPath}`;
+  return baseUrl ? `${baseUrl}${normalizedPath}` : normalizedPath;
 };

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "../../store/authStore";
 import { fmtDate } from "../../utils/formatDate";
+import ProfileAvatar from "../ui/ProfileAvatar";
 
 const isAppPaid = (app) =>
   app?.isPaid === true ||
@@ -221,9 +222,15 @@ const UserDetailsDrawer = ({
                   <div className="rounded-[14px] border border-[#e9edf3] bg-[#f8fafc] p-4 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="w-12 h-12 rounded-full bg-[#2563eb] text-white font-extrabold text-[18px] grid place-items-center flex-shrink-0">
-                          {String(user.name || "U").charAt(0).toUpperCase()}
-                        </div>
+                        <ProfileAvatar
+                          src={user.profileImage}
+                          name={user.name}
+                          subtitle={user.email || (formattedPhone !== "N/A" ? formattedPhone : "")}
+                          sizeClass="w-14 h-14"
+                          textClass="text-[20px]"
+                          bgClass="bg-[#2563eb] text-white"
+                          ringClass="ring-2 ring-white shadow-sm"
+                        />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h2 className="text-[20px] font-extrabold tracking-[-0.03em] text-[#0b1220] truncate">
