@@ -2,12 +2,15 @@ const express = require('express');
 const router = express.Router();
 const Testimonial = require('../models/Testimonial');
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
+const { cacheResponse, invalidateOnSuccess } = require('../middleware/cache');
 const { uploadOptimizer, uploadToFirebase } = require('../utils/uploadOptimizer');
+
+const invalidateTestimonials = invalidateOnSuccess('testimonials');
 
 // @route   GET /api/testimonials
 // @desc    Get all active testimonials
 // @access  Public
-router.get('/', async (req, res) => {
+router.get('/', cacheResponse({ namespace: 'testimonials', ttl: 3600, l1Ttl: 120 }), async (req, res) => {
   try {
     const testimonials = await Testimonial.find({ isActive: true }).sort({ createdAt: -1 });
     res.json(testimonials);
@@ -53,7 +56,7 @@ router.post('/upload-image', protect, requireAdmin, uploadOptimizer.single('imag
 // @route   POST /api/testimonials
 // @desc    Create a new testimonial
 // @access  Private/Admin
-router.post('/', protect, requireAdmin, async (req, res) => {
+router.post('/', protect, requireAdmin, invalidateTestimonials, async (req, res) => {
   try {
     const newTestimonial = new Testimonial(req.body);
     const savedTestimonial = await newTestimonial.save();
@@ -67,7 +70,7 @@ router.post('/', protect, requireAdmin, async (req, res) => {
 // @route   PUT /api/testimonials/:id
 // @desc    Update a testimonial
 // @access  Private/Admin
-router.put('/:id', protect, requireAdmin, async (req, res) => {
+router.put('/:id', protect, requireAdmin, invalidateTestimonials, async (req, res) => {
   try {
     const updatedTestimonial = await Testimonial.findByIdAndUpdate(
       req.params.id,
@@ -87,7 +90,7 @@ router.put('/:id', protect, requireAdmin, async (req, res) => {
 // @route   DELETE /api/testimonials/:id
 // @desc    Delete a testimonial
 // @access  Private/Admin
-router.delete('/:id', protect, requireAdmin, async (req, res) => {
+router.delete('/:id', protect, requireAdmin, invalidateTestimonials, async (req, res) => {
   try {
     const testimonial = await Testimonial.findByIdAndDelete(req.params.id);
     if (!testimonial) {

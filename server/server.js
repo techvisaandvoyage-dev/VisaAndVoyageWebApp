@@ -9,6 +9,8 @@ const { getDbStatus } = require('./config/db');
 const logger = require('./utils/logger');
 const validateEnv = require('./utils/validateEnv');
 const errorHandler = require('./middleware/errorHandler');
+const { initRedis, getRedisStatus, closeRedis } = require('./config/redis');
+const { cacheResponse, invalidateOnSuccess } = require('./middleware/cache');
 
 // ── 1. Load environment ────────────────────────────────────────────────────────
 // Load env from root directory (for Hostinger/cPanel deployments) and server/ directory
@@ -109,6 +111,7 @@ app.get("/health", (req, res) => {
     uptime: formatUptime(process.uptime()),
     uptimeSeconds: Math.floor(process.uptime()),
     database: dbStatus,
+    redis: getRedisStatus(),
     environment: process.env.NODE_ENV || 'development',
     timestamp: new Date().toISOString(),
     memory: {
@@ -125,6 +128,7 @@ app.get("/api/health", (req, res) => {
     uptime: formatUptime(process.uptime()),
     uptimeSeconds: Math.floor(process.uptime()),
     database: dbStatus,
+    redis: getRedisStatus(),
     environment: process.env.NODE_ENV || 'development',
     timestamp: new Date().toISOString(),
     memory: {
@@ -164,6 +168,12 @@ const {
   manageCustomDocuments,
   updateCountryDisplayToggles,
 } = require('./controllers/countryController');
+app.use('/api/admin/control', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    return invalidateOnSuccess('countries', 'config', 'visaTypes')(req, res, next);
+  }
+  return next();
+});
 app.get('/api/admin/control/country-defaults', protect, requireAdmin, getGlobalCountryDefaults);
 app.post('/api/admin/control/base-price', protect, requireAdmin, updateGlobalBasePrice);
 app.post('/api/admin/control/government-fee', protect, requireAdmin, updateGlobalGovernmentFee);
@@ -212,7 +222,7 @@ const { getPublicCountryCodeSettings } = require('./controllers/authSettingsCont
 app.use('/api/config', (req, res, next) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   next();
-});
+}, cacheResponse({ namespace: 'config', ttl: 1800, l1Ttl: 60 }));
 app.get('/api/config/razorpay', getRazorpayKeyId);
 app.get('/api/config/payment', getPaymentConfig);
 app.get('/api/config/firebase', getFirebaseConfig);
@@ -232,12 +242,14 @@ app.post('/api/coupons/validate', validateCoupon);
 // Public Countries Routes
 const { getCountries, getCountryBySlug, getPopularCountries, trackCountryVisit } = require('./controllers/countryController');
 const { getPublicPageBySlug, getPublicPages } = require('./controllers/staticPageController');
-app.get('/api/countries', getCountries);
-app.get('/api/countries/popular', getPopularCountries);
+const countriesCache = cacheResponse({ namespace: 'countries', ttl: 1800, l1Ttl: 60 });
+const pagesCache = cacheResponse({ namespace: 'pages', ttl: 3600, l1Ttl: 120 });
+app.get('/api/countries', countriesCache, getCountries);
+app.get('/api/countries/popular', countriesCache, getPopularCountries);
 app.post('/api/countries/:id/visit', trackCountryVisit);
-app.get('/api/countries/:slug', getCountryBySlug);
-app.get('/api/pages', getPublicPages);
-app.get('/api/pages/:slug', getPublicPageBySlug);
+app.get('/api/countries/:slug', countriesCache, getCountryBySlug);
+app.get('/api/pages', pagesCache, getPublicPages);
+app.get('/api/pages/:slug', pagesCache, getPublicPageBySlug);
 
 app.use('/api/blog', require('./routes/blogRoutes'));
 app.use('/api/comments', require('./routes/commentRoutes'));
@@ -245,7 +257,7 @@ app.use('/api/comments', require('./routes/commentRoutes'));
 const { searchPlaces } = require('./controllers/geocodeController');
 const { getFooterSocialIcons } = require('./controllers/footerSocialIconController');
 app.get('/api/geocode/places', searchPlaces);
-app.get('/api/footer-social-icons', getFooterSocialIcons);
+app.get('/api/footer-social-icons', cacheResponse({ namespace: 'footer', ttl: 3600, l1Ttl: 120 }), getFooterSocialIcons);
 
 // ── MongoDB Persistent Support Chat Store & Models ───────────────────────────────────────
 const optionalAuth = require('./middleware/optionalAuth');
@@ -1306,7 +1318,8 @@ app.listen(port, host, () => {
 
 // ── 4. Bootstrap: Connect DB → Seed ───────────────────────────────────────────
 const bootstrap = async () => {
-  // ── 4a. Connect to MongoDB (retries internally) ─────────────────────────────
+  // ── 4a. Connect to MongoDB (retries internally) & Redis (non-blocking) ──────
+  initRedis().catch(() => {});
   await connectDB();
 
   // ── 4a.2. Start 15-Day Automated Database Backup Scheduler ──────────────────
@@ -1441,13 +1454,15 @@ process.on('unhandledRejection', (reason) => {
 });
 
 // Graceful shutdown on SIGTERM (Hostinger / Docker / systemd)
-process.on('SIGTERM', () => {
+process.on('SIGTERM', async () => {
   logger.startup('SIGTERM received — graceful shutdown');
+  await closeRedis();
   process.exit(0);
 });
 
-process.on('SIGINT', () => {
+process.on('SIGINT', async () => {
   logger.startup('SIGINT received — shutting down');
+  await closeRedis();
   process.exit(0);
 });
 

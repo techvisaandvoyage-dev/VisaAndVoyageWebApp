@@ -1,5 +1,37 @@
 const express = require('express');
 const router = express.Router();
+const { invalidateCache } = require('../middleware/cache');
+
+// Automatically invalidate relevant public caches after any successful admin mutation
+const ADMIN_MUTATION_CACHE_MAP = [
+  { prefix: '/countries', namespaces: ['countries', 'config'] },
+  { prefix: '/visa', namespaces: ['countries', 'visaTypes'] },
+  { prefix: '/settings', namespaces: ['config', 'countries'] },
+  { prefix: '/auth-settings', namespaces: ['config'] },
+  { prefix: '/fees', namespaces: ['config', 'countries'] },
+  { prefix: '/service-fee-overrides', namespaces: ['config', 'countries'] },
+  { prefix: '/government-fee-overrides', namespaces: ['config', 'countries'] },
+  { prefix: '/fee-manager', namespaces: ['config', 'countries'] },
+  { prefix: '/footer-social-icons', namespaces: ['footer', 'config'] },
+  { prefix: '/footer-sections', namespaces: ['config'] },
+  { prefix: '/pages', namespaces: ['pages'] },
+  { prefix: '/blog', namespaces: ['blog'] },
+  { prefix: '/comments', namespaces: ['blog'] },
+];
+
+router.use((req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    res.on('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 400) {
+        const match = ADMIN_MUTATION_CACHE_MAP.find((item) => req.path.startsWith(item.prefix));
+        if (match) {
+          invalidateCache(...match.namespaces);
+        }
+      }
+    });
+  }
+  next();
+});
 const { loginAdmin, changePassword } = require('../controllers/adminController');
 const { getAllApplications, getApplicationById, updateApplicationByAdmin, updateApplicationStatus, updateTravelerStatus, uploadApprovedVisaFile, uploadTravelerApprovedVisaFile, sendTravelerVisaResultEmail, downloadApplicationDocument } = require('../controllers/applicationController');
 const { getSettings, updateSettings, uploadSeoAssets, getFooterSections, updateFooterSections } = require('../controllers/settingsController');
