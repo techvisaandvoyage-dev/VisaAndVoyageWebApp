@@ -7,6 +7,10 @@ const User = require('../models/User');
 const TravelerProfile = require('../models/TravelerProfile');
 const { buildTravelerSnapshot } = require('../utils/travelerProfile');
 const { loadSettingsDocument } = require('../utils/settingsDocument');
+const {
+  areAllTravelersApproved,
+  resolveEffectiveApplicationStatus,
+} = require('../utils/applicationStatus');
 
 const APPLICATION_ID_COUNTER = 'applicationId';
 const APPLICATION_ID_START = 1045601;
@@ -260,6 +264,7 @@ const serializeApplicationWithPricing = async (application) => {
   const source = typeof application.toObject === 'function'
     ? application.toObject({ flattenMaps: true })
     : { ...application };
+  source.status = resolveEffectiveApplicationStatus(source);
 
   try {
     const pricing = await resolveCheckoutPricing(source.countryId, source.travellerCount || 1);
@@ -1338,19 +1343,20 @@ const uploadTravelerApprovedVisaFile = async (req, res) => {
       fieldName: `Traveler ${tNum} Visa File`,
     });
 
-    const totalTrav = Math.max(1, Number(application.travellerCount || 1), application.travellerDocuments.length);
-    const everyTravApproved = Array.from({ length: totalTrav }, (_, i) => i + 1).every((no) => {
-      const td = application.travellerDocuments.find((t) => Number(t.travelerNo) === no);
-      return td?.status === 'approved' || Boolean(td?.visaFilePath);
-    });
-    if (everyTravApproved && application.status !== 'approved') {
+    application.markModified('travellerDocuments');
+    if (
+      areAllTravelersApproved(application) &&
+      application.status !== 'approved' &&
+      application.status !== 'rejected' &&
+      application.status !== 'cancelled'
+    ) {
       application.status = 'approved';
     }
 
     await application.save();
 
     const populated = await Application.findById(application._id).populate('user', 'name email phone age gender accountId profileImage');
-    res.json({ success: true, application: populated });
+    res.json({ success: true, application: await serializeApplicationWithPricing(populated) });
   } catch (error) {
     console.error('uploadTravelerApprovedVisaFile:', error);
     res.status(500).json({ success: false, message: 'Server error uploading traveler visa file' });
@@ -1640,12 +1646,13 @@ const updateTravelerStatus = async (req, res) => {
       fieldName: `Traveler ${tNum} Status`,
     });
 
-    const totalTrav = Math.max(1, Number(application.travellerCount || 1), application.travellerDocuments.length);
-    const everyTravApproved = Array.from({ length: totalTrav }, (_, i) => i + 1).every((no) => {
-      const td = application.travellerDocuments.find((t) => Number(t.travelerNo) === no);
-      return td?.status === 'approved' || Boolean(td?.visaFilePath);
-    });
-    if (everyTravApproved && application.status !== 'approved') {
+    application.markModified('travellerDocuments');
+    if (
+      areAllTravelersApproved(application) &&
+      application.status !== 'approved' &&
+      application.status !== 'rejected' &&
+      application.status !== 'cancelled'
+    ) {
       application.status = 'approved';
     }
 

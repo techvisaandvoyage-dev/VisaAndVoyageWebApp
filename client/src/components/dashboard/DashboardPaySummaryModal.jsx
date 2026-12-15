@@ -109,10 +109,20 @@ export default function DashboardPaySummaryModal({
           showToast("Payment was not completed. You can retry anytime.", "info");
         },
         onFailure: (message) => {
+          if (typeof window !== "undefined" && !localStorage.getItem("token")) {
+            showToast("Your session expired. Please log in again to complete payment.", "error");
+            onClose?.();
+            return;
+          }
           showToast(message || "Payment could not be started.", "error");
         },
       });
     } catch (err) {
+      if (err?.response?.status === 401 || (typeof window !== "undefined" && !localStorage.getItem("token"))) {
+        showToast("Your session expired. Please log in again to complete payment.", "error");
+        onClose?.();
+        return;
+      }
       const serverMessage =
         err?.response?.data?.message ||
         err?.response?.data?.error ||

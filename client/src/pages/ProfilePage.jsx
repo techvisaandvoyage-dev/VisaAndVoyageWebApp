@@ -165,12 +165,12 @@ const OverviewRow = ({ icon: Icon, label, value, valueTone = "green", onValueCli
       <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-sm-inner-drop-shadow)]">
         <Icon size={15} />
       </span>
-      <span className="truncate">{label}</span>
+      <span className="profile-overview-label truncate">{label}</span>
     </div>
     {typeof value === "string" && ["green", "blue", "amber", "zinc"].includes(valueTone) ? (
       <StatusPill tone={valueTone} onClick={onValueClick}>{value}</StatusPill>
     ) : (
-      <span className="shrink-0 text-[13px] sm:text-sm font-bold text-[var(--dp-ink,#2D2B22)]">{value}</span>
+      <span className="profile-overview-value shrink-0 text-[13px] sm:text-sm font-bold text-[var(--dp-ink,#2D2B22)]">{value}</span>
     )}
   </div>
 );
@@ -750,7 +750,7 @@ const ProfilePage = () => {
     String(formData.gender || "Other") !== String(user.gender || "Other");
 
   return (
-    <div className="compact-application min-h-screen bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-ink,#2D2B22)] flex flex-col">
+    <div className="compact-application profile-page min-h-screen bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-ink,#2D2B22)] flex flex-col">
       <Navbar />
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 sm:gap-5 px-3.5 pt-4 pb-24 sm:px-6 sm:py-5 sm:pb-12 lg:px-10">
@@ -758,7 +758,7 @@ const ProfilePage = () => {
           <button
             type="button"
             onClick={handleBack}
-            className="group inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border-0 bg-[var(--dp-bg,#EEDFC7)] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:text-[var(--dp-accent,#607938)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
+            className="profile-back-btn group inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border-0 bg-[var(--dp-bg,#EEDFC7)] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:text-[var(--dp-accent,#607938)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
             aria-label="Go back"
           >
             <ArrowLeft size={15} strokeWidth={2.2} className="group-hover:-translate-x-[3px] transition-transform duration-150" />
@@ -816,7 +816,7 @@ const ProfilePage = () => {
               <button
                 type="button"
                 onClick={() => setActiveSectionTab("profile")}
-                className={`flex min-w-0 w-full items-center justify-center lg:justify-start gap-1.5 sm:gap-2.5 lg:gap-3 rounded-xl px-2.5 py-2.5 sm:px-4 sm:py-3 text-center lg:text-left text-[12px] sm:text-sm font-bold transition-all ${
+                className={`profile-nav-tab flex min-w-0 w-full items-center justify-center lg:justify-start gap-1.5 sm:gap-2.5 lg:gap-3 rounded-xl px-2.5 py-2.5 sm:px-4 sm:py-3 text-center lg:text-left text-[12px] sm:text-sm font-bold transition-all ${
                   activeSectionTab === "profile"
                     ? "bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-inner-drop-shadow)]"
                     : "text-[var(--dp-muted,#6E6A59)] hover:bg-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_5%,transparent)] hover:text-[var(--dp-ink,#2D2B22)]"
@@ -828,7 +828,7 @@ const ProfilePage = () => {
               <button
                 type="button"
                 onClick={() => setActiveSectionTab("security")}
-                className={`flex min-w-0 w-full items-center justify-center lg:justify-start gap-1.5 sm:gap-2.5 lg:gap-3 rounded-xl px-2.5 py-2.5 sm:px-4 sm:py-3 text-center lg:text-left text-[12px] sm:text-sm font-bold transition-all ${
+                className={`profile-nav-tab flex min-w-0 w-full items-center justify-center lg:justify-start gap-1.5 sm:gap-2.5 lg:gap-3 rounded-xl px-2.5 py-2.5 sm:px-4 sm:py-3 text-center lg:text-left text-[12px] sm:text-sm font-bold transition-all ${
                   activeSectionTab === "security"
                     ? "bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-accent,#607938)] ![box-shadow:var(--master-inner-drop-shadow)]"
                     : "text-[var(--dp-muted,#6E6A59)] hover:bg-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_5%,transparent)] hover:text-[var(--dp-ink,#2D2B22)]"
@@ -997,7 +997,7 @@ const ProfilePage = () => {
                 {phoneChangeError ? (
                   <p className="mt-1 text-xs font-semibold text-[#9a3b2a]">{phoneChangeError}</p>
                 ) : (
-                  <p className="mt-1 text-xs text-[#6E6A59]">
+                  <p className="profile-helper-text mt-1 text-xs text-[#6E6A59]">
                     {phoneOtpActive
                       ? phoneOtpSent
                         ? (profileCopy.phoneOtpEnterHelperText || "Enter the OTP sent to this mobile number.")
@@ -1105,7 +1105,7 @@ const ProfilePage = () => {
                 <button
                   type="button"
                   onClick={() => setGenderOpen((prev) => !prev)}
-                  className={`flex h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 text-sm font-medium text-[var(--dp-ink,#2D2B22)] transition-all ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none ${
+                  className={`profile-select-btn flex h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 text-sm font-medium text-[var(--dp-ink,#2D2B22)] transition-all ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none ${
                     genderOpen
                       ? "border-[var(--dp-accent,#607938)] bg-transparent"
                       : "border-[color:color-mix(in_srgb,var(--dp-ink,#2D2B22)_12%,transparent)] bg-transparent hover:border-[color:color-mix(in_srgb,var(--dp-accent,#607938)_50%,transparent)]"
@@ -1170,7 +1170,7 @@ const ProfilePage = () => {
                   type="button"
                   onClick={handleSave}
                   disabled={isLoading}
-                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[var(--dp-accent,#607938)] px-6 py-2.5 text-sm font-bold text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:opacity-60"
+                  className="profile-action-btn inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[var(--dp-accent,#607938)] px-6 py-2.5 text-sm font-bold text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:opacity-60"
                 >
                   {isLoading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
                   {profileCopy.saveChangesButtonText || "Save Changes"}

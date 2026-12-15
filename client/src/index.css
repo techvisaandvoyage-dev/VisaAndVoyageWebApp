@@ -162,7 +162,7 @@ html {
 
   /* Master Inner & Outer Drop Shadows */
   --master-inner-drop-shadow: inset 3px 3px 7px var(--lo), inset -3px -3px 7px var(--hi);
-  --master-outer-drop-shadow: 0 -4px 16px color-mix(in srgb, var(--ink) 18%, transparent), 6px 6px 18px var(--lo);
+  --master-outer-drop-shadow: 0 -2px 10px color-mix(in srgb, var(--ink) 8%, transparent), 3px 4px 12px color-mix(in srgb, var(--lo) 55%, transparent);
   --master-btn-outer-drop-shadow: 2px 3px 8px color-mix(in srgb, var(--ink) 18%, transparent), 0 1px 3px color-mix(in srgb, var(--lo) 45%, transparent);
   --master-colored-btn-inner-drop-shadow: inset 3px 3px 7px rgba(0, 0, 0, 0.52), inset -2px -2px 6px rgba(0, 0, 0, 0.28);
   --master-sm-inner-drop-shadow: inset 1.5px 1.5px 4px color-mix(in srgb, var(--lo) 70%, transparent), inset -1.5px -1.5px 4px color-mix(in srgb, var(--hi) 70%, transparent);
@@ -330,9 +330,9 @@ h1, h2, h3, h4, h5, h6, .font-heading {
   z-index: 40;
   background: var(--surface-bg);
   color: var(--nt);
-  border-bottom: 1px solid var(--nl);
+  border-bottom: 0;
   transition: background .3s;
-  box-shadow: 0 12px 24px -14px color-mix(in srgb, var(--nt) 45%, transparent);
+  box-shadow: none;
 }
 .nv {
   display: flex;
@@ -1005,7 +1005,7 @@ section.grid, #grid.grid {
   padding: 56px 0 0;
   border-radius: 0 !important;
   border: 0;
-  box-shadow: 0 -10px 20px -14px color-mix(in srgb, var(--nt) 28%, transparent);
+  box-shadow: none;
 }
 .ft .w {
   width: 100%;

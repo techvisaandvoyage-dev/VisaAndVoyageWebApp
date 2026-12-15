@@ -13,11 +13,114 @@ const {
   sanitizePaymentSummaryPageConfig,
 } = require('../utils/couponUtils');
 
+const FRONTEND_TYPOGRAPHY_SPECS = {
+  mobileScale: [100, 75, 125],
+  baseBodySize: [16, 12, 22],
+  navButtonSize: [14, 11, 20],
+  navSearchInputSize: [15, 12, 22],
+  navDropdownItemSize: [14, 11, 18],
+  heroSearchInputSize: [20, 14, 30],
+  highlightTitleSize: [16, 12, 24],
+  highlightBodySize: [14, 11, 20],
+  countryCardTitleSize: [30, 16, 44],
+  countryCardStatLabelSize: [11, 8, 16],
+  countryCardStatValueSize: [14, 10, 20],
+  countryCardHoverDocSize: [12, 10, 18],
+  countryCardsMoreBtnSize: [15, 12, 22],
+  primaryButtonSize: [15, 12, 22],
+  countryTabSize: [15, 11, 20],
+  countryHeroChipSize: [13, 10, 18],
+  countryHeroTitleSize: [52, 24, 76],
+  countryHeroMetaLabelSize: [12, 9, 16],
+  countryHeroMetaValueSize: [18, 12, 26],
+  countrySectionHeadingSize: [34, 18, 48],
+  countrySectionBodySize: [15, 12, 22],
+  countryCardItemTitleSize: [17, 13, 24],
+  countryPriceCardTitleSize: [20, 15, 28],
+  countryPriceTotalSize: [38, 22, 52],
+  countryPriceLineSize: [15, 12, 20],
+  appPageTitleSize: [34, 18, 48],
+  appSectionHeadingSize: [18, 14, 28],
+  appFormLabelSize: [12, 10, 18],
+  appFormInputSize: [15, 12, 20],
+  summaryTotalSize: [34, 18, 48],
+  appButtonSize: [15, 12, 22],
+  paySummaryHeadingSize: [24, 18, 40],
+  paySummaryCardTitleSize: [16, 13, 26],
+  paySummaryAmountSize: [30, 20, 48],
+  paySummaryBodySize: [14, 11, 20],
+  paySummaryInputSize: [12, 10, 18],
+  paySummaryButtonSize: [15, 12, 22],
+  testimonialHeadingSize: [32, 20, 48],
+  testimonialBodySize: [15, 12, 22],
+  blogHeroBadgeSize: [11, 9, 16],
+  blogHeroTitleSize: [48, 24, 72],
+  blogHeroSubtitleSize: [16, 12, 22],
+  blogSearchInputSize: [14, 12, 20],
+  blogCategoryTabSize: [15, 11, 20],
+  blogGridHeadingSize: [24, 16, 36],
+  blogCardTitleSize: [18, 14, 26],
+  blogCardDescSize: [14, 11, 20],
+  blogCardMetaSize: [12, 10, 16],
+  insideBlogHeroTitleSize: [48, 24, 72],
+  insideBlogHeroSummarySize: [18, 13, 26],
+  insideBlogMetaSize: [14, 11, 18],
+  insideBlogH2Size: [24, 18, 36],
+  insideBlogH3Size: [20, 15, 28],
+  blogProseBodySize: [17, 13, 24],
+  insideBlogSidebarHeadingSize: [16, 13, 22],
+  insideBlogSidebarBodySize: [14, 11, 18],
+  insideBlogCommentsHeadingSize: [24, 16, 32],
+  dashboardHeadingSize: [34, 22, 48],
+  dashboardTabSize: [15, 12, 20],
+  dashboardCardTitleSize: [20, 14, 28],
+  dashboardCardBodySize: [14, 11, 19],
+  dashboardBadgeSize: [12, 9, 18],
+  dashboardProgressLabelSize: [12, 9, 17],
+  authHeadingSize: [32, 22, 48],
+  authButtonSize: [15, 12, 20],
+  authBodyTextSize: [15, 12, 20],
+  notifHeaderSize: [16, 13, 24],
+  notifItemTitleSize: [14, 11, 20],
+  notifItemBodySize: [12, 10, 18],
+  notifMetaSize: [11, 9, 16],
+  profileNameSize: [20, 16, 32],
+  profileTabSize: [14, 11, 20],
+  profileSectionTitleSize: [21, 15, 30],
+  profileLabelSize: [14, 11, 18],
+  profileInputSize: [14, 12, 20],
+  appDetailsSidebarTitleSize: [24, 16, 36],
+  appDetailsSidebarAmountSize: [34, 20, 48],
+  appDetailsSidebarRowSize: [13, 11, 18],
+  appDetailsSectionHeadingSize: [20, 15, 30],
+  appDetailsProgressLabelSize: [13, 10, 18],
+  appDetailsTravelerNameSize: [16, 13, 22],
+  appDetailsBodyTextSize: [13, 10, 18],
+  appDetailsButtonSize: [14, 11, 19],
+  footerDescriptionSize: [15, 12, 20],
+  footerColumnHeadingSize: [16, 13, 22],
+  footerLinkSize: [15, 12, 20],
+  footerBottomSize: [15, 11, 18],
+};
+
+/** Normalize and clamp persisted typography tokens for storefront rendering. */
+const sanitizeFrontendTypography = (raw = {}) => {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const preset = String(src.preset || 'default').trim() || 'default';
+  const result = { preset };
+  for (const [key, [fallback, min, max]] of Object.entries(FRONTEND_TYPOGRAPHY_SPECS)) {
+    const num = Number(src[key]);
+    result[key] = Number.isFinite(num) ? Math.min(max, Math.max(min, Math.round(num))) : fallback;
+  }
+  return result;
+};
+
 /** Strip secret JSON from admin API; expose whether server env supplies the Admin SDK key. */
 const sanitizeSettingsForAdminResponse = (doc) => {
   const o = doc?.toObject ? doc.toObject() : { ...doc };
   delete o.firebaseServiceAccountJson;
   o.firebaseAdminFromEnv = Boolean(String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim());
+  o.frontendTypography = sanitizeFrontendTypography(o.frontendTypography);
   return o;
 };
 
@@ -878,6 +981,7 @@ const updateSettings = async (req, res) => {
       customerChatQuickTabs,
       frontendTheme,
       frontendThemePresets,
+      frontendTypography,
       footerLogo,
       footerBrandPrimaryText,
       footerBrandAccentText,
@@ -1046,6 +1150,9 @@ const updateSettings = async (req, res) => {
           buttonText: sanitizeHex(item?.buttonText, '#FFFFFF'),
         }))
         .filter((item) => item.name.length > 0 && item.preset.length > 0);
+    }
+    if (frontendTypography && typeof frontendTypography === 'object') {
+      settings.frontendTypography = sanitizeFrontendTypography(frontendTypography);
     }
     if (footerLogo !== undefined) settings.footerLogo = String(footerLogo || '').trim();
     if (footerBrandPrimaryText !== undefined) settings.footerBrandPrimaryText = String(footerBrandPrimaryText || '').trim();
@@ -1585,6 +1692,7 @@ const getThemeConfig = async (req, res) => {
         accent: String(t.accent || '#607938').trim() || '#607938',
         buttonText: String(t.buttonText || '#FFFFFF').trim() || '#FFFFFF',
       },
+      typography: sanitizeFrontendTypography(settings?.frontendTypography),
     });
   } catch (error) {
     console.error('Error fetching theme config:', error);

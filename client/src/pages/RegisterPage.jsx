@@ -647,7 +647,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
   }
 
   return (
-    <div className={`${embedded ? "min-h-0" : "min-h-screen"} bg-[#EEDFC7] text-[#2D2B22] flex flex-col items-center justify-center px-4 ${embedded ? "py-8" : "py-10"} font-sans relative overflow-hidden`}>
+    <div className={`auth-page ${embedded ? "min-h-0" : "min-h-screen"} bg-[#EEDFC7] text-[#2D2B22] flex flex-col items-center justify-center px-4 ${embedded ? "py-8" : "py-10"} font-sans relative overflow-hidden`}>
       <div className="relative z-10 w-full max-w-[400px]">
         <AnimatePresence mode="wait">
 
@@ -685,7 +685,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                     type="button"
                     onClick={handleGoogleSignup}
                     disabled={isLoading || Boolean(socialLoading)}
-                    className="w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-70 flex items-center justify-center gap-3"
+                    className="auth-action-btn w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-70 flex items-center justify-center gap-3"
                   >
                     {socialLoading === "google" ? (
                       <Loader2 size={18} className="animate-spin text-[#607938]" />
@@ -700,7 +700,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                     type="button"
                     onClick={handleFacebookSignup}
                     disabled={isLoading || Boolean(socialLoading)}
-                    className="w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-70 flex items-center justify-center gap-3"
+                    className="auth-action-btn w-full rounded-full border-0 bg-[var(--bg,#EEDFC7)] px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:brightness-95 active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] disabled:opacity-70 flex items-center justify-center gap-3"
                   >
                     {socialLoading === "facebook" ? (
                       <Loader2 size={18} className="animate-spin text-[#607938]" />
@@ -719,7 +719,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                       setSignupMethod(signupMethod === "otp" ? "" : "otp");
                       clearError();
                     }}
-                    className="w-full px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] hover:bg-[color:color-mix(in_srgb,var(--ink,#2D2B22)_5%,transparent)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] flex items-center justify-center gap-3 transition-all"
+                    className="auth-action-btn w-full px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] hover:bg-[color:color-mix(in_srgb,var(--ink,#2D2B22)_5%,transparent)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] flex items-center justify-center gap-3 transition-all"
                   >
                     <Smartphone size={18} className="text-[#2D2B22]" />
                     {otpSignupLabel}

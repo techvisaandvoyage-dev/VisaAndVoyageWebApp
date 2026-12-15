@@ -86,21 +86,21 @@ const BlogCard = ({ post, index }) => {
           </div>
         ) : null}
         {categoryLabel ? (
-          <span className="absolute top-2.5 right-2.5 sm:top-3.5 sm:right-3.5 z-30 max-w-[55%] truncate rounded-full border border-white/20 bg-[#607938]/95 px-2.5 py-0.5 sm:px-3 sm:py-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white shadow-sm backdrop-blur-sm">
+          <span className="blog-card-meta absolute top-2.5 right-2.5 sm:top-3.5 sm:right-3.5 z-30 max-w-[55%] truncate rounded-full border border-white/20 bg-[#607938]/95 px-2.5 py-0.5 sm:px-3 sm:py-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white shadow-sm backdrop-blur-sm">
             {categoryLabel}
           </span>
         ) : null}
       </Link>
 
       <div className="flex flex-1 flex-col p-4 sm:p-6">
-        <h3 className="text-base sm:text-lg font-extrabold text-[#2D2B22] line-clamp-2 transition-colors group-hover:text-[#607938]">
+        <h3 className="blog-card-title text-base sm:text-lg font-extrabold text-[#2D2B22] line-clamp-2 transition-colors group-hover:text-[#607938]">
           <Link to={`/blog/${post.slug}`}>{post.title}</Link>
         </h3>
-        <p className="mt-1.5 sm:mt-2 line-clamp-2 sm:line-clamp-3 text-[13px] sm:text-sm leading-relaxed text-[#6E6A59]">
+        <p className="blog-card-desc mt-1.5 sm:mt-2 line-clamp-2 sm:line-clamp-3 text-[13px] sm:text-sm leading-relaxed text-[#6E6A59]">
           {post.shortDescription || ""}
         </p>
 
-        <div className="mt-3 sm:mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] sm:text-xs font-semibold text-[#6E6A59]">
+        <div className="blog-card-meta mt-3 sm:mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] sm:text-xs font-semibold text-[#6E6A59]">
           <span className="inline-flex items-center gap-1">
             <Heart size={13} className="text-[#607938]" /> {post.likesCount || 0}
           </span>
@@ -290,13 +290,13 @@ const BlogListingPage = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: "easeOut" }}
           >
-            <p className="mb-2.5 sm:mb-3 inline-flex items-center rounded-full border border-[#EEDFC7]/25 bg-[#EEDFC7]/10 px-3 py-1 sm:px-4 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.28em] text-[#EEDFC7] backdrop-blur-sm">
+            <p className="blog-hero-badge mb-2.5 sm:mb-3 inline-flex items-center rounded-full border border-[#EEDFC7]/25 bg-[#EEDFC7]/10 px-3 py-1 sm:px-4 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.28em] text-[#EEDFC7] backdrop-blur-sm">
               Visa &amp; Voyage Journal
             </p>
-            <h1 className="text-[30px] font-extrabold leading-tight tracking-tight text-[#EEDFC7] sm:text-5xl lg:text-6xl">
+            <h1 className="blog-hero-title text-[30px] font-extrabold leading-tight tracking-tight text-[#EEDFC7] sm:text-5xl lg:text-6xl">
               Blog <span className="italic font-light text-[#dfd2bc]">&amp; Articles</span>
             </h1>
-            <p className="mx-auto mt-2.5 sm:mt-4 max-w-xl sm:max-w-2xl text-[13px] leading-relaxed text-[#EEDFC7]/85 sm:text-base">
+            <p className="blog-hero-subtitle mx-auto mt-2.5 sm:mt-4 max-w-xl sm:max-w-2xl text-[13px] leading-relaxed text-[#EEDFC7]/85 sm:text-base">
               Visa updates, country guides, and travel tips from our team — handpicked to help you
               plan smarter and travel further.
             </p>
@@ -315,12 +315,12 @@ const BlogListingPage = () => {
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
               placeholder="Search articles, countries, visas…"
-              className="min-w-0 flex-1 border-none bg-transparent px-1.5 py-2 sm:px-2 sm:py-2.5 text-[13.5px] sm:text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] outline-none"
+              className="blog-search-input min-w-0 flex-1 border-none bg-transparent px-1.5 py-2 sm:px-2 sm:py-2.5 text-[13.5px] sm:text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] outline-none"
               aria-label="Search blog posts"
             />
             <button
               type="submit"
-              className="shrink-0 rounded-lg sm:rounded-xl bg-[#607938] px-3.5 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-[2px_3px_6px_rgba(45,43,34,0.22)] transition-all hover:bg-[#536930] active:translate-y-[1px]"
+              className="blog-search-input shrink-0 rounded-lg sm:rounded-xl bg-[#607938] px-3.5 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-[2px_3px_6px_rgba(45,43,34,0.22)] transition-all hover:bg-[#536930] active:translate-y-[1px]"
             >
               Search
             </button>
@@ -358,7 +358,7 @@ const BlogListingPage = () => {
                 <button
                   key={item._id}
                   onClick={() => setParam("category", item.slug)}
-                  className={`flex-none whitespace-nowrap h-[36px] sm:h-[44px] px-3.5 sm:px-[18px] rounded-[11px] sm:rounded-[14px] text-[13px] sm:text-[15px] transition-all duration-200 ${
+                  className={`blog-category-tab flex-none whitespace-nowrap h-[36px] sm:h-[44px] px-3.5 sm:px-[18px] rounded-[11px] sm:rounded-[14px] text-[13px] sm:text-[15px] transition-all duration-200 ${
                     isActive
                       ? "bg-[#EEDFC7] font-semibold text-[#607938] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.28),inset_-1px_-1px_3px_rgba(110,106,89,0.25)]"
                       : "bg-transparent font-medium text-[#6E6A59] hover:text-[#2D2B22]"
@@ -390,7 +390,7 @@ const BlogListingPage = () => {
         <div className="mx-auto max-w-7xl px-4 pt-6 pb-20 sm:px-6 sm:py-12">
           <div className="mb-5 sm:mb-8 flex items-end justify-between">
             <div>
-              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#2D2B22]">
+              <h2 className="blog-grid-heading text-xl sm:text-2xl font-extrabold tracking-tight text-[#2D2B22]">
                 Latest News &amp; Articles
               </h2>
               <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm font-medium text-[#6E6A59]">

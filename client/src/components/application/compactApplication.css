@@ -34,7 +34,7 @@
 .compact-application .nh {
   background: var(--surface-bg);
   color: var(--dp-ink);
-  border-bottom: 1px solid var(--nl);
+  border-bottom: 0;
   z-index: 50;
 }
 .compact-application .sbx.sbx-compact {
@@ -144,8 +144,6 @@
   z-index: 10;
   background: var(--surface-bg);
   color: var(--ftt, #47453a);
-  border-top: 1px solid var(--nl, color-mix(in srgb, var(--dp-ink, #2D2B22) 16%, transparent));
-  box-shadow: 0 -12px 24px -14px color-mix(in srgb, var(--nt, #2D2B22) 45%, transparent);
   margin-top: 48px;
   border-radius: 0;
 }
@@ -1920,12 +1918,7 @@ select.ca-input {
 /* Fee Hover Tooltip */
 .ca-fee-tooltip-trigger {
   position: relative;
-  cursor: pointer;
   border-radius: 8px;
-}
-.ca-fee-tooltip-trigger:hover,
-.ca-fee-tooltip-trigger:focus-within {
-  color: var(--dp-ink);
 }
 .ca-fee-tooltip {
   pointer-events: none;
@@ -1945,9 +1938,7 @@ select.ca-input {
   transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
   z-index: 50;
 }
-.ca-fee-tooltip.is-visible,
-.ca-fee-tooltip-trigger:hover .ca-fee-tooltip,
-.ca-fee-tooltip-trigger:focus-within .ca-fee-tooltip {
+.ca-fee-tooltip.is-visible {
   opacity: 1 !important;
   visibility: visible !important;
   transform: translateY(0) !important;

@@ -13,10 +13,19 @@ import {
   Plane,
   ExternalLink,
   Users,
+  Search,
 } from "lucide-react";
 import { api } from "../../store/authStore";
 import { fmtDate } from "../../utils/formatDate";
+import { areAllTravelersApproved } from "../../utils/applicationProgress";
 import ProfileAvatar from "../ui/ProfileAvatar";
+
+const resolveEffectiveDrawerStatus = (app) => {
+  const raw = String(app?.status || "pending").trim() || "pending";
+  if (raw === "rejected" || raw === "cancelled") return raw;
+  if (raw === "approved" || areAllTravelersApproved(app)) return "approved";
+  return raw;
+};
 
 const isAppPaid = (app) =>
   app?.isPaid === true ||
@@ -43,6 +52,29 @@ const statusPillClass = (st) => {
   return "bg-[#fef3c7] text-[#b45309]";
 };
 
+const formatStatusLabel = (raw, fallback = "Pending") => {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s || s === "pending") return fallback;
+  if (s === "pending_payment") return "Pending";
+  if (s === "under_review" || s === "review") return "Under Review";
+  if (["completed", "paid", "success"].includes(s)) return "Paid";
+  return s
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+};
+
+const getAppAccentBorderClass = (effectiveStatus, paid) => {
+  const status = String(effectiveStatus || "").toLowerCase();
+  if (status === "approved") return "border-l-4 border-l-[#10b981]";
+  if (status === "rejected") {
+    return "border-l-4 border-l-[#ef4444]";
+  }
+  if (paid) return "border-l-4 border-l-[#2563eb]";
+  return "border-l-4 border-l-[#f59e0b]";
+};
+
 const UserDetailsDrawer = ({
   userId,
   summaryUser,
@@ -53,11 +85,17 @@ const UserDetailsDrawer = ({
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState("overview"); // "overview" | "applications"
+  const [appFilter, setAppFilter] = useState("all"); // "all" | "paid" | "unpaid" | "approved"
+  const [appSearch, setAppSearch] = useState("");
+  const [expandedTravelersMap, setExpandedTravelersMap] = useState({});
   const [details, setDetails] = useState(null);
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef(null);
 
   useEffect(() => {
+    setAppFilter("all");
+    setAppSearch("");
+    setExpandedTravelersMap({});
     if (!userId) {
       setDetails(null);
       setLoading(false);
@@ -124,6 +162,36 @@ const UserDetailsDrawer = ({
   const applications = apiMatchesUser ? details.applications || [] : fallbackApplications;
   const travelerProfiles = apiMatchesUser ? details.travelerProfiles || [] : [];
   const visitors = apiMatchesUser ? details.visitors || [] : [];
+
+  const appCounts = useMemo(() => {
+    const paidCount = applications.filter(isAppPaid).length;
+    const approvedCount = applications.filter(
+      (a) => String(resolveEffectiveDrawerStatus(a) || "").toLowerCase() === "approved"
+    ).length;
+    return {
+      all: applications.length,
+      paid: paidCount,
+      unpaid: applications.length - paidCount,
+      approved: approvedCount,
+    };
+  }, [applications]);
+
+  const filteredDrawerApps = useMemo(() => {
+    const q = appSearch.trim().toLowerCase();
+    return applications.filter((app) => {
+      const paid = isAppPaid(app);
+      const isApproved =
+        String(resolveEffectiveDrawerStatus(app) || "").toLowerCase() === "approved";
+      if (appFilter === "paid" && !paid) return false;
+      if (appFilter === "unpaid" && paid) return false;
+      if (appFilter === "approved" && !isApproved) return false;
+      if (!q) return true;
+      const appNo = String(app.applicationId || app._id || app.id || "");
+      return `${app.countryName || ""} ${app.visaType || ""} ${appNo} ${app.transactionId || ""}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [applications, appFilter, appSearch]);
 
   const stats = apiMatchesUser
     ? details.stats
@@ -421,155 +489,275 @@ const UserDetailsDrawer = ({
 
                   {/* ── TAB 2: ALL USER APPLICATIONS ── */}
                   {activeTab === "applications" && (
-                    <div className="space-y-3">
+                    <div className="space-y-4">
                       {applications.length === 0 ? (
-                        <div className="rounded-[12px] border border-[#e9edf3] bg-[#f8fafc] p-8 text-center text-[13px] text-[#64748b]">
+                        <div className="rounded-[14px] border border-[#e9edf3] bg-[#f8fafc] p-8 text-center text-[13px] text-[#64748b]">
                           This user has not created any visa applications yet.
                         </div>
                       ) : (
-                        applications.map((app) => {
-                          const appNo = app.applicationId || app._id || app.id;
-                          const paid = isAppPaid(app);
-                          const travellers = Array.isArray(app.travellerDocuments)
-                            ? app.travellerDocuments
-                            : [];
-                          const totalTravellers = Math.max(
-                            1,
-                            Number(app.travellerCount || 0),
-                            travellers.length
-                          );
+                        <>
+                          {/* Filter & Quick Search Bar */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {[
+                                { id: "all", label: `All (${appCounts.all})` },
+                                { id: "paid", label: `Paid (${appCounts.paid})` },
+                                { id: "unpaid", label: `Payment Pending (${appCounts.unpaid})` },
+                                ...(appCounts.approved > 0
+                                  ? [{ id: "approved", label: `Approved (${appCounts.approved})` }]
+                                  : []),
+                              ].map((pill) => {
+                                const active = appFilter === pill.id;
+                                return (
+                                  <button
+                                    key={pill.id}
+                                    type="button"
+                                    onClick={() => setAppFilter(pill.id)}
+                                    className={`px-2.5 py-1 rounded-full text-[11.5px] font-bold border transition-colors cursor-pointer ${
+                                      active
+                                        ? "bg-[#2563eb] text-white border-[#2563eb]"
+                                        : "bg-[#f8fafc] text-[#475569] border-[#e2e8f0] hover:border-[#cbd5e1]"
+                                    }`}
+                                  >
+                                    {pill.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
 
-                          return (
-                            <div
-                              key={app._id || app.id || appNo}
-                              className="rounded-[14px] border border-[#e9edf3] bg-white p-4 space-y-3"
-                            >
-                              <div className="flex flex-wrap items-start justify-between gap-2.5">
-                                <div>
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-lg">{app.flagEmoji}</span>
-                                    <h4 className="text-[15px] font-extrabold text-[#0b1220]">
-                                      {app.countryName || "Visa"} Application
-                                    </h4>
-                                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#f8fafc] border border-[#e9edf3] text-[#64748b]">
-                                      #{appNo}
-                                    </span>
-                                  </div>
-                                  <p className="text-[12px] text-[#64748b] mt-0.5">
-                                    {app.visaType || "Visa"} · Travel:{" "}
-                                    {app.travelDate ? fmtDate(app.travelDate) : "-"}
-                                    {app.returnDate ? ` → ${fmtDate(app.returnDate)}` : ""}
-                                  </p>
-                                </div>
+                            {applications.length > 2 && (
+                              <div className="relative w-full sm:w-48">
+                                <Search
+                                  size={13}
+                                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#94a3b8]"
+                                />
+                                <input
+                                  type="text"
+                                  value={appSearch}
+                                  onChange={(e) => setAppSearch(e.target.value)}
+                                  placeholder="Search country or #ID..."
+                                  className="w-full rounded-[9px] border border-[#e2e8f0] bg-[#f8fafc] py-1.5 pl-7 pr-7 text-[12px] text-[#0b1220] placeholder-[#94a3b8] focus:border-[#2563eb] focus:bg-white focus:outline-none"
+                                />
+                                {appSearch && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAppSearch("")}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94a3b8] hover:text-[#0b1220] cursor-pointer"
+                                    aria-label="Clear application search"
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
 
-                                <div className="flex items-center gap-2">
-                                  <span
-                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusPillClass(
-                                      paid ? "paid" : app.paymentStatus
+                          {/* Recessed Slate Tray for Crisp Visual Card Separation */}
+                          <div className="rounded-[16px] bg-[#f1f5f9]/85 border border-[#e2e8f0] p-3.5 space-y-4">
+                            {filteredDrawerApps.length === 0 ? (
+                              <div className="rounded-[12px] bg-white border border-[#e2e8f0] p-6 text-center text-[12.5px] text-[#64748b]">
+                                No applications match this filter.
+                              </div>
+                            ) : (
+                              filteredDrawerApps.map((app, idx) => {
+                                const appKey = String(app._id || app.id || app.applicationId || idx);
+                                const appNo = app.applicationId || app._id || app.id;
+                                const paid = isAppPaid(app);
+                                const effectiveStatus = resolveEffectiveDrawerStatus(app);
+                                const travellers = Array.isArray(app.travellerDocuments)
+                                  ? app.travellerDocuments
+                                  : [];
+                                const totalTravellers = Math.max(
+                                  1,
+                                  Number(app.travellerCount || 0),
+                                  travellers.length
+                                );
+                                const isExpanded = Boolean(expandedTravelersMap[appKey]);
+                                const visibleTravelerCount = isExpanded
+                                  ? totalTravellers
+                                  : Math.min(2, totalTravellers);
+
+                                return (
+                                  <div
+                                    key={appKey}
+                                    className={`rounded-[14px] border border-[#cbd5e1]/80 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.05)] overflow-hidden ${getAppAccentBorderClass(
+                                      effectiveStatus === "rejected" ||
+                                      String(app?.paymentStatus || "").toLowerCase() === "failed"
+                                        ? "rejected"
+                                        : effectiveStatus,
+                                      paid
                                     )}`}
                                   >
-                                    {paid ? "Paid" : app.paymentStatus || "Pending"}
-                                  </span>
-                                  <span
-                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusPillClass(
-                                      app.status
-                                    )}`}
-                                  >
-                                    {app.status || "Pending"}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Financial & Meta strip */}
-                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-[10px] bg-[#f8fafc] border border-[#e9edf3] px-3 py-2 text-[12px]">
-                                <div>
-                                  <span className="text-[#64748b]">Fee: </span>
-                                  <strong className="text-[#0b1220]">
-                                    ₹{Number(app.fee || 0).toLocaleString("en-IN")}
-                                  </strong>
-                                </div>
-                                <div>
-                                  <span className="text-[#64748b]">Travelers: </span>
-                                  <strong className="text-[#0b1220]">{totalTravellers}</strong>
-                                </div>
-                                <div className="col-span-2 sm:col-span-1 truncate">
-                                  <span className="text-[#64748b]">TXN: </span>
-                                  <strong className="font-mono text-[11px] text-[#0b1220]">
-                                    {app.transactionId && app.transactionId !== "pending"
-                                      ? app.transactionId
-                                      : "N/A"}
-                                  </strong>
-                                </div>
-                              </div>
-
-                              {/* Travelers Breakdown */}
-                              <div className="space-y-1.5">
-                                {Array.from({ length: totalTravellers }, (_, idx) => {
-                                  const tNo = idx + 1;
-                                  const tDoc = travellers.find((t) => Number(t?.travelerNo) === tNo) || {};
-                                  const tName =
-                                    String(tDoc.travelerName || "").trim() ||
-                                    app.travelerNames?.[idx] ||
-                                    `Traveler ${tNo}`;
-                                  const docsCount = tDoc.documents
-                                    ? Object.keys(tDoc.documents).filter((k) => Boolean(tDoc.documents[k])).length
-                                    : 0;
-
-                                  return (
-                                    <div
-                                      key={tNo}
-                                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-[9px] border border-[#e9edf3] text-[12px]"
-                                    >
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <Plane size={13} className="text-[#2563eb] flex-shrink-0" />
-                                        <span className="font-semibold text-[#0b1220] truncate">
-                                          {tNo}. {tName}
-                                        </span>
-                                        <span className="text-[#64748b] text-[11px]">
-                                          ({docsCount} doc{docsCount === 1 ? "" : "s"})
-                                        </span>
-                                      </div>
-                                      <div className="flex items-center gap-1.5 flex-shrink-0">
-                                        {tDoc.visaFilePath && (
-                                          <span className="px-2 py-0.5 rounded-full bg-[#dcfce7] text-[#15803d] text-[10.5px] font-bold">
-                                            Visa Issued
+                                    {/* 1. Card Header */}
+                                    <div className="px-4 py-3.5 border-b border-[#f1f5f9] flex flex-wrap items-start justify-between gap-2.5">
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          <span className="inline-flex items-center justify-center rounded-md bg-[#eff4ff] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#2563eb]">
+                                            #{idx + 1}
                                           </span>
-                                        )}
+                                          {app.flagEmoji && <span className="text-base leading-none">{app.flagEmoji}</span>}
+                                          <h4 className="text-[14.5px] font-extrabold text-[#0b1220]">
+                                            {app.countryName || "Visa"} Application
+                                          </h4>
+                                          <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#f8fafc] border border-[#e2e8f0] text-[#475569]">
+                                            #{appNo}
+                                          </span>
+                                        </div>
+                                        <p className="text-[12px] text-[#64748b] mt-1">
+                                          {app.visaType || "Visa"} · Travel:{" "}
+                                          <span className="font-medium text-[#334155]">
+                                            {app.travelDate ? fmtDate(app.travelDate) : "-"}
+                                            {app.returnDate ? ` → ${fmtDate(app.returnDate)}` : ""}
+                                          </span>
+                                        </p>
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-1.5">
                                         <span
-                                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${statusPillClass(
-                                            tDoc.status
+                                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${statusPillClass(
+                                            paid ? "paid" : app.paymentStatus
                                           )}`}
                                         >
-                                          {tDoc.status || "Pending"}
+                                          Payment: {paid ? "Paid" : formatStatusLabel(app.paymentStatus, "Pending")}
+                                        </span>
+                                        <span
+                                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${statusPillClass(
+                                            effectiveStatus
+                                          )}`}
+                                        >
+                                          Visa: {formatStatusLabel(effectiveStatus, "Pending")}
                                         </span>
                                       </div>
                                     </div>
-                                  );
-                                })}
-                              </div>
 
-                              {String(app.adminEmailNote || "").trim() && (
-                                <div className="rounded-[9px] border border-[#cfe0ff] bg-[#eff4ff] px-3 py-2 text-[11.5px] text-[#0b1220]">
-                                  <strong className="text-[#2563eb]">Admin Email Note: </strong>
-                                  {app.adminEmailNote}
-                                </div>
-                              )}
+                                    {/* 2. Stacked 3-Column Metrics Strip */}
+                                    <div className="grid grid-cols-3 gap-3 bg-[#f8fafc]/80 border-b border-[#f1f5f9] px-4 py-2.5">
+                                      <div>
+                                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                                          Fee
+                                        </div>
+                                        <div className="text-[13px] font-extrabold text-[#0b1220] mt-0.5">
+                                          ₹{Number(app.fee || 0).toLocaleString("en-IN")}
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                                          Travelers
+                                        </div>
+                                        <div className="text-[13px] font-bold text-[#0b1220] mt-0.5">
+                                          {totalTravellers} {totalTravellers === 1 ? "Traveler" : "Travelers"}
+                                        </div>
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">
+                                          Transaction ID
+                                        </div>
+                                        <div className="font-mono text-[11.5px] font-semibold text-[#334155] truncate mt-0.5">
+                                          {app.transactionId && app.transactionId !== "pending"
+                                            ? app.transactionId
+                                            : "Not paid"}
+                                        </div>
+                                      </div>
+                                    </div>
 
-                              {typeof onOpenApplication === "function" && (
-                                <div className="flex justify-end pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenApplication(app.id || app._id || app.applicationId)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] bg-[#eff4ff] text-[#2563eb] hover:bg-[#dbeafe] text-[12px] font-bold transition-colors cursor-pointer"
-                                  >
-                                    <span>Open Full Application</span>
-                                    <ExternalLink size={12} />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })
+                                    {/* 3. Travelers & Documents */}
+                                    <div className="px-4 py-3 space-y-2">
+                                      <div className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#64748b]">
+                                        Travelers &amp; Documents ({totalTravellers})
+                                      </div>
+
+                                      <div className="space-y-1.5">
+                                        {Array.from({ length: visibleTravelerCount }, (_, tIdx) => {
+                                          const tNo = tIdx + 1;
+                                          const tDoc = travellers.find((t) => Number(t?.travelerNo) === tNo) || {};
+                                          const tName =
+                                            String(tDoc.travelerName || "").trim() ||
+                                            app.travelerNames?.[tIdx] ||
+                                            `Traveler ${tNo}`;
+                                          const docsCount = tDoc.documents
+                                            ? Object.keys(tDoc.documents).filter((k) => Boolean(tDoc.documents[k])).length
+                                            : 0;
+
+                                          return (
+                                            <div
+                                              key={tNo}
+                                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-[#f8fafc] border border-[#e9edf3] text-[12px]"
+                                            >
+                                              <div className="flex items-center gap-2 min-w-0">
+                                                <Plane size={13} className="text-[#2563eb] flex-shrink-0" />
+                                                <span className="font-semibold text-[#0b1220] truncate">
+                                                  {tNo}. {tName}
+                                                </span>
+                                                <span className="rounded-md bg-white border border-[#e2e8f0] px-1.5 py-0.5 text-[10.5px] font-medium text-[#64748b] shrink-0">
+                                                  {docsCount} doc{docsCount === 1 ? "" : "s"}
+                                                </span>
+                                              </div>
+                                              <div className="flex items-center gap-1.5 flex-shrink-0">
+                                                {tDoc.visaFilePath && (
+                                                  <span className="px-2 py-0.5 rounded-full bg-[#dcfce7] text-[#15803d] text-[10.5px] font-bold">
+                                                    Visa Issued
+                                                  </span>
+                                                )}
+                                                <span
+                                                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${statusPillClass(
+                                                    tDoc.status
+                                                  )}`}
+                                                >
+                                                  {formatStatusLabel(tDoc.status, "Pending")}
+                                                </span>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+
+                                      {totalTravellers > 2 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedTravelersMap((prev) => ({
+                                              ...prev,
+                                              [appKey]: !prev[appKey],
+                                            }))
+                                          }
+                                          className="text-[11.5px] font-bold text-[#2563eb] hover:underline cursor-pointer"
+                                        >
+                                          {isExpanded
+                                            ? "Show fewer travelers"
+                                            : `+ Show ${totalTravellers - 2} more traveler${totalTravellers - 2 === 1 ? "" : "s"}`}
+                                        </button>
+                                      )}
+
+                                      {String(app.adminEmailNote || "").trim() && (
+                                        <div className="rounded-[10px] border border-[#cfe0ff] bg-[#eff4ff] px-3 py-2 text-[11.5px] text-[#0b1220]">
+                                          <strong className="text-[#2563eb]">Admin Email Note: </strong>
+                                          {app.adminEmailNote}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    {/* 4. Distinct Card Footer */}
+                                    <div className="px-4 py-2.5 bg-[#f8fafc] border-t border-[#e9edf3] flex items-center justify-between gap-3">
+                                      <span className="text-[11px] font-medium text-[#64748b]">
+                                        Applied {app.createdAt ? fmtDate(app.createdAt) : "-"}
+                                      </span>
+                                      {typeof onOpenApplication === "function" && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onOpenApplication(app.id || app._id || app.applicationId)}
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] bg-[#eff4ff] text-[#2563eb] hover:bg-[#2563eb] hover:text-white text-[12px] font-bold transition-colors cursor-pointer"
+                                        >
+                                          <span>Open Full Application</span>
+                                          <ExternalLink size={12} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        </>
                       )}
                     </div>
                   )}

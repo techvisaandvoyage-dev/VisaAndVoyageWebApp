@@ -7,7 +7,7 @@ import Navbar from "../components/layout/Navbar";
 import Footer from "../components/layout/Footer";
 import Button from "../components/ui/Button";
 import Modal from "../components/ui/Modal";
-import { api, SERVER_URL, useAuthStore } from "../store/authStore";
+import { api, isJwtTokenExpired, SERVER_URL, useAuthStore } from "../store/authStore";
 import { useUIStore } from "../store/uiStore";
 import { openRazorpayForApplication, validateRazorpayCheckoutReadiness } from "../utils/razorpayCheckout";
 import { slugifyCountryRoute } from "../utils/countryRouting";
@@ -444,6 +444,7 @@ const ApplicationSummaryPage = () => {
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponError, setCouponError] = useState("");
   const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [serviceFeeTooltipOpen, setServiceFeeTooltipOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -1459,17 +1460,20 @@ const ApplicationSummaryPage = () => {
       return;
     }
 
-    setPaying(true);
-    try {
-      const { app, appId } = await ensureApplicationDraft();
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+    if (!token || isJwtTokenExpired(token)) {
+      useAuthStore.getState().logout();
+      showToast("Your session expired. Please log in again to complete payment.", "error");
+      navigate("/login", { state: { from: location }, replace: true });
+      return;
+    }
 
-      const amountRupees = resolvePayAmountRupees(app);
-
+    const runCheckoutWithApp = async (targetApp, targetAppId, onStaleDraft) => {
       await openRazorpayForApplication({
-        applicationId: appId,
-        amountRupees,
+        applicationId: targetAppId,
+        amountRupees: resolvePayAmountRupees(targetApp),
         couponCode: appliedCoupon?.code || undefined,
-        description: `${app.countryName || "Visa"} — total payment`,
+        description: `${targetApp.countryName || "Visa"} — total payment`,
         applicantName: user?.name || "Applicant",
         applicantEmail: user?.email || "",
         onAlreadyPaid: (data) => {
@@ -1477,25 +1481,86 @@ const ApplicationSummaryPage = () => {
             localStorage.removeItem("exitIntentPendingContext");
           } catch {}
           showToast(data?.message || "This application is already paid.", "info");
-          navigate(`/dashboard/application/${encodeURIComponent(appId)}`, { replace: true });
+          navigate(`/dashboard/application/${encodeURIComponent(targetAppId)}`, { replace: true });
         },
         onSuccess: () => {
           try {
             localStorage.removeItem("exitIntentPendingContext");
           } catch {}
           showToast("Payment successful!", "success");
-          navigate(`/dashboard/application/${encodeURIComponent(appId)}`, { replace: true });
+          navigate(`/dashboard/application/${encodeURIComponent(targetAppId)}`, { replace: true });
         },
         onDismiss: () => {
           showToast("Payment was not completed. You can continue from this summary page anytime.", "info");
         },
         onFailure: (m) => {
+          const msg = String(m || "");
+          if (onStaleDraft && summaryData?.countryId && /not allowed for this application|application not found/i.test(msg)) {
+            onStaleDraft(msg);
+            return;
+          }
+          if (typeof window !== "undefined" && !localStorage.getItem("token")) {
+            showToast("Your session expired. Please log in again to complete payment.", "error");
+            navigate("/login", { state: { from: location }, replace: true });
+            return;
+          }
           showToast(m || "Payment could not be started.", "error");
-          navigate(`/dashboard?payment=failed&applicationId=${encodeURIComponent(appId)}`, { replace: true });
+          navigate(`/dashboard?payment=failed&applicationId=${encodeURIComponent(targetAppId)}`, { replace: true });
         },
       });
+    };
+
+    const startCheckoutAttempt = async () => {
+      const { app, appId } = await ensureApplicationDraft();
+      let shouldRetryFreshDraft = false;
+      let failureMessage = "";
+
+      await runCheckoutWithApp(app, appId, (msg) => {
+        shouldRetryFreshDraft = true;
+        failureMessage = msg;
+      });
+
+      if (shouldRetryFreshDraft) {
+        try {
+          const raw = sessionStorage.getItem("paymentSummarySource");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            delete parsed.applicationDraftId;
+            if (parsed.summaryData) delete parsed.summaryData.applicationId;
+            sessionStorage.setItem("paymentSummarySource", JSON.stringify(parsed));
+          }
+        } catch {}
+        setApplication((prev) => (prev ? { ...prev, _id: undefined } : prev));
+        const freshRes = await api.post("/users/application/checkout-draft", {
+          countryId: summaryData.countryId,
+          visaType: summaryData.visaType,
+          validity: summaryData.validity,
+          travelDate: summaryData.travelDate || null,
+          returnDate: summaryData.returnDate || null,
+          travelers: Array.isArray(summaryData.travelers) ? summaryData.travelers : [],
+          sharedDriveLink: String(summaryData.sharedDriveLink || "").trim(),
+          documentsSkipped: Boolean(docsSkipped || summaryData.documentsSkipped),
+        });
+        const freshApp = freshRes?.data?.application;
+        const freshId = freshApp?._id;
+        if (!freshId) {
+          throw new Error(failureMessage || "Could not refresh application draft.");
+        }
+        setApplication(freshApp);
+        await runCheckoutWithApp(freshApp, freshId, null);
+      }
+    };
+
+    setPaying(true);
+    try {
+      await startCheckoutAttempt();
     } catch (err) {
-      showToast(err.response?.data?.message || "Could not start payment.", "error");
+      if (err?.response?.status === 401 || (typeof window !== "undefined" && !localStorage.getItem("token"))) {
+        showToast("Your session expired. Please log in again to complete payment.", "error");
+        navigate("/login", { state: { from: location }, replace: true });
+      } else {
+        showToast(err?.response?.data?.message || err?.message || "Could not start payment.", "error");
+      }
     } finally {
       setPaying(false);
     }
@@ -1528,7 +1593,7 @@ const ApplicationSummaryPage = () => {
   }
 
   return (
-    <div className="compact-application min-h-screen bg-[#EEDFC7] text-[#2D2B22] flex flex-col">
+    <div className="compact-application payment-summary-page min-h-screen bg-[#EEDFC7] text-[#2D2B22] flex flex-col">
       <Navbar />
       <main className="flex-1 mx-auto w-full max-w-[1120px] px-4 sm:px-6 py-4 sm:py-6 flex flex-col justify-center">
         {/* Top Header Row */}
@@ -1537,20 +1602,20 @@ const ApplicationSummaryPage = () => {
             <button
               type="button"
               onClick={handleBack}
-              className="group inline-flex items-center gap-1.5 rounded-xl border-0 bg-[#EEDFC7] px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-[#2D2B22] shadow-[2px_3px_6px_rgba(45,43,34,0.16),0_1px_2px_rgba(45,43,34,0.1)] transition-all hover:text-[#607938] active:translate-y-[1px] active:bg-[#dfd2bc] active:shadow-[inset_2px_3px_5px_rgba(45,43,34,0.24)]"
+              className="ps-back-btn group inline-flex items-center gap-1.5 rounded-xl border-0 bg-[#EEDFC7] px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-[#2D2B22] shadow-[2px_3px_6px_rgba(45,43,34,0.16),0_1px_2px_rgba(45,43,34,0.1)] transition-all hover:text-[#607938] active:translate-y-[1px] active:bg-[#dfd2bc] active:shadow-[inset_2px_3px_5px_rgba(45,43,34,0.24)]"
             >
               <ArrowLeft size={15} className="pointer-events-none group-hover:-translate-x-0.5 transition-transform" />
               Back
             </button>
 
             <div>
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#607938]">
+              <div className="ps-eyebrow flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#607938]">
                 <CountryFlagBadge countryName={application.countryName} flagEmoji={application.flagEmoji} sizeClass="h-4 w-4" className="text-base" />
                 <span>{application.countryName}</span>
                 <span className="text-[#6E6A59]/60">·</span>
                 <span className="normal-case font-semibold text-[#6E6A59]">{summaryVisaType}</span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#2D2B22] leading-tight">
+              <h1 className="ps-title text-xl sm:text-2xl font-extrabold tracking-tight text-[#2D2B22] leading-tight">
                 Payment Summary
               </h1>
             </div>
@@ -1566,36 +1631,36 @@ const ApplicationSummaryPage = () => {
               className="rounded-[22px] border border-[var(--nl)] bg-[var(--bg)] p-5"
               style={{ boxShadow: "var(--master-outer-drop-shadow)" }}
             >
-              <h3 className="text-base font-extrabold text-[var(--ink)] mb-3.5">Travel Details</h3>
+              <h3 className="ps-card-title text-base font-extrabold text-[var(--ink)] mb-3.5">Travel Details</h3>
 
               <div
                 className="rounded-2xl border border-[var(--nl)] bg-[var(--bg)] p-4 space-y-2.5"
                 style={{ boxShadow: "var(--master-inner-drop-shadow)" }}
               >
-                <div className="flex items-center justify-between text-sm">
+                <div className="ps-row flex items-center justify-between text-sm">
                   <span className="font-medium text-[#6E6A59]">Visa type</span>
                   <span className="font-bold text-[#2D2B22]">{summaryVisaType}</span>
                 </div>
-                <div className="flex items-center justify-between text-sm gap-4">
+                <div className="ps-row flex items-center justify-between text-sm gap-4">
                   <span className="font-medium text-[#6E6A59]">Travel dates</span>
                   <span className="font-bold text-[#2D2B22] text-right">{summaryTravelRange}</span>
                 </div>
-                <div className="flex items-center justify-between text-sm">
+                <div className="ps-row flex items-center justify-between text-sm">
                   <span className="font-medium text-[#6E6A59]">Travelers</span>
                   <span className="font-bold text-[#2D2B22]">{travelerCount}</span>
                 </div>
               </div>
 
               <div className="mt-4 pt-3.5 border-t border-dashed border-[#2D2B22]/15">
-                <h4 className="text-sm font-bold text-[#2D2B22] mb-2.5">Traveler Details</h4>
+                <h4 className="ps-subheading text-sm font-bold text-[#2D2B22] mb-2.5">Traveler Details</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {travelerNames.map((name, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--nl)] bg-[var(--bg)] px-3.5 py-2 text-sm"
+                      className="ps-traveler-pill flex items-center justify-between gap-2 rounded-xl border border-[var(--nl)] bg-[var(--bg)] px-3.5 py-2 text-sm"
                       style={{ boxShadow: "var(--master-inner-drop-shadow)" }}
                     >
-                      <span className="text-xs font-semibold text-[#6E6A59]">Traveler {idx + 1}</span>
+                      <span className="ps-traveler-index text-xs font-semibold text-[#6E6A59]">Traveler {idx + 1}</span>
                       <span className="truncate font-bold text-[#2D2B22]">{name}</span>
                     </div>
                   ))}
@@ -1613,7 +1678,7 @@ const ApplicationSummaryPage = () => {
                   <button
                     type="button"
                     onClick={openUploadDocumentsModal}
-                    className="w-full h-11 rounded-xl border border-[var(--nl)] bg-[var(--bg)] text-sm font-bold text-[var(--ac)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-inner-drop-shadow)]"
+                    className="ps-upload-btn w-full h-11 rounded-xl border border-[var(--nl)] bg-[var(--bg)] text-sm font-bold text-[var(--ac)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-inner-drop-shadow)]"
                     style={{ boxShadow: "var(--master-btn-outer-drop-shadow)" }}
                   >
                     Upload Doc Now
@@ -1623,10 +1688,10 @@ const ApplicationSummaryPage = () => {
                     <div className="flex items-start gap-2.5">
                       <Info size={17} className="text-[#607938] mt-0.5 shrink-0" />
                       <div>
-                        <p className="text-xs font-bold text-[#2D2B22]">
+                        <p className="ps-notice-title text-xs font-bold text-[#2D2B22]">
                           {startAppCopy?.summaryDocNoticeTitle || "No worries — you can upload your documents anytime later."}
                         </p>
-                        <p className="text-[11.5px] text-[#6E6A59] mt-1 leading-relaxed">
+                        <p className="ps-notice-desc text-[11.5px] text-[#6E6A59] mt-1 leading-relaxed">
                           {(() => {
                             const text =
                               startAppCopy?.summaryDocNoticeDescription ||
@@ -1658,7 +1723,7 @@ const ApplicationSummaryPage = () => {
                   <button
                     type="button"
                     onClick={openUploadDocumentsModal}
-                    className="w-full h-11 rounded-xl border border-[var(--nl)] bg-[var(--bg)] text-sm font-bold text-[var(--ink)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-inner-drop-shadow)]"
+                    className="ps-upload-btn w-full h-11 rounded-xl border border-[var(--nl)] bg-[var(--bg)] text-sm font-bold text-[var(--ink)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-inner-drop-shadow)]"
                     style={{ boxShadow: "var(--master-btn-outer-drop-shadow)" }}
                   >
                     Review Uploaded documents
@@ -1678,20 +1743,20 @@ const ApplicationSummaryPage = () => {
               className="rounded-2xl bg-[var(--ac)] px-5 py-4 text-center text-[var(--bf,#fff)]"
               style={{ boxShadow: "var(--master-btn-outer-drop-shadow), var(--master-colored-btn-inner-drop-shadow)" }}
             >
-              <p className="text-[11px] font-bold uppercase tracking-widest text-white/85">
+              <p className="ps-amount-label text-[11px] font-bold uppercase tracking-widest text-white/85">
                 Amount to be paid now
               </p>
               <div className="mt-1 flex items-baseline justify-center gap-2">
                 {appliedCoupon && (
-                  <span className="text-lg font-bold text-white/60 line-through">
+                  <span className="ps-amount-strike text-lg font-bold text-white/60 line-through">
                     ₹{totalAmount.toLocaleString("en-IN")}
                   </span>
                 )}
-                <p className="text-3xl font-extrabold tracking-tight">
+                <p data-summary-total="true" className="ps-amount-total text-3xl font-extrabold tracking-tight">
                   ₹{payableAmount.toLocaleString("en-IN")}
                 </p>
               </div>
-              <p className="mt-0.5 text-xs font-medium text-white/85">
+              <p className="ps-amount-meta mt-0.5 text-xs font-medium text-white/85">
                 {travelerCount} {travelerCount === 1 ? "traveler" : "travelers"}
                 {appliedCoupon ? ` · Saved ₹${appliedCoupon.discountAmount.toLocaleString("en-IN")}` : ""}
               </p>
@@ -1699,9 +1764,9 @@ const ApplicationSummaryPage = () => {
 
             {/* Billing Breakdown */}
             <div className="space-y-2.5 pt-1">
-              <h3 className="text-sm font-extrabold text-[#2D2B22]">Billing Breakdown</h3>
+              <h3 className="ps-subheading text-sm font-extrabold text-[#2D2B22]">Billing Breakdown</h3>
 
-              <div className="flex justify-between text-sm">
+              <div className="ps-row flex justify-between text-sm">
                 <div>
                   <span className="font-medium text-[#6E6A59]">Government Fee</span>
                   {travelerCount > 1 && (
@@ -1711,10 +1776,24 @@ const ApplicationSummaryPage = () => {
                 <span className="font-bold text-[#2D2B22]">₹{governmentFeeTotal.toLocaleString("en-IN")}</span>
               </div>
 
-              <div className="group relative flex justify-between text-sm">
+              <div className="ps-row relative flex justify-between text-sm">
                 <div className="flex items-center gap-1.5">
                   <span className="font-medium text-[#6E6A59]">Our Service Fee</span>
-                  {effectiveGstEnabled && <Info size={13} className="text-[#6E6A59]" />}
+                  {effectiveGstEnabled && (
+                    <button
+                      type="button"
+                      onMouseEnter={() => setServiceFeeTooltipOpen(true)}
+                      onMouseLeave={() => setServiceFeeTooltipOpen(false)}
+                      onFocus={() => setServiceFeeTooltipOpen(true)}
+                      onBlur={() => setServiceFeeTooltipOpen(false)}
+                      onClick={() => setServiceFeeTooltipOpen((v) => !v)}
+                      aria-label="View service fee and GST breakdown"
+                      aria-expanded={serviceFeeTooltipOpen}
+                      className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-[#6E6A59] opacity-75 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
+                    >
+                      <Info size={13} />
+                    </button>
+                  )}
                   {travelerCount > 1 && (
                     <span className="text-xs text-[#6E6A59]/80">×{travelerCount}</span>
                   )}
@@ -1724,7 +1803,12 @@ const ApplicationSummaryPage = () => {
                 </span>
 
                 {effectiveGstEnabled && (
-                  <div className="pointer-events-none absolute right-0 top-full z-20 mt-2 w-60 rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] px-3.5 py-3 opacity-0 shadow-[0_12px_28px_rgba(45,43,34,0.28)] transition duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
+                  <div
+                    role="tooltip"
+                    className={`pointer-events-none absolute right-0 top-full z-20 mt-2 w-60 rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] px-3.5 py-3 shadow-[0_12px_28px_rgba(45,43,34,0.28)] transition duration-200 ${
+                      serviceFeeTooltipOpen ? "opacity-100 visible translate-y-0" : "opacity-0 invisible translate-y-1"
+                    }`}
+                  >
                     <div className="space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-3 text-[#6E6A59]">
                         <span>Our Service Fee</span>
@@ -1746,7 +1830,7 @@ const ApplicationSummaryPage = () => {
               </div>
 
               {appliedCoupon && (
-                <div className="flex justify-between text-sm text-[#4e632d]">
+                <div className="ps-row flex justify-between text-sm text-[#4e632d]">
                   <span className="font-semibold flex items-center gap-1.5">
                     <Tag size={13} className="text-[#607938]" />
                     Coupon ({appliedCoupon.code})
@@ -1755,7 +1839,7 @@ const ApplicationSummaryPage = () => {
                 </div>
               )}
 
-              <div className="border-t border-dashed border-[#2D2B22]/20 pt-2.5 flex justify-between text-base font-extrabold">
+              <div className="ps-total-row border-t border-dashed border-[#2D2B22]/20 pt-2.5 flex justify-between text-base font-extrabold">
                 <span className="text-[#2D2B22]">Total Amount</span>
                 <span className="text-[#607938]">₹{payableAmount.toLocaleString("en-IN")}</span>
               </div>
@@ -1768,7 +1852,7 @@ const ApplicationSummaryPage = () => {
                 style={{ boxShadow: "var(--master-inner-drop-shadow)" }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2D2B22]">
+                  <span className="ps-coupon-label inline-flex items-center gap-1.5 text-xs font-bold text-[#2D2B22]">
                     <Tag size={13} className="text-[#607938]" />
                     {paymentSummaryConfig?.couponSectionLabel || "Have a coupon code?"}
                   </span>
@@ -1776,10 +1860,10 @@ const ApplicationSummaryPage = () => {
                 {appliedCoupon ? (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-[#607938]/30 bg-[#607938]/15 px-3 py-2">
                     <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-[#4e632d] tracking-wide">
+                      <p className="ps-coupon-code text-xs font-extrabold text-[#4e632d] tracking-wide">
                         {appliedCoupon.code} APPLIED
                       </p>
-                      <p className="text-[11px] font-medium text-[#4f4c3f] truncate">
+                      <p className="ps-coupon-sub text-[11px] font-medium text-[#4f4c3f] truncate">
                         {appliedCoupon.description || `You saved ₹${appliedCoupon.discountAmount.toLocaleString("en-IN")} on this order`}
                       </p>
                     </div>
@@ -1802,13 +1886,13 @@ const ApplicationSummaryPage = () => {
                         if (couponError) setCouponError("");
                       }}
                       placeholder={paymentSummaryConfig?.couponPlaceholder || "Enter coupon code"}
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--nl)] bg-[var(--bg)] px-3 text-xs font-bold uppercase tracking-wider text-[var(--ink)] placeholder:normal-case placeholder:tracking-normal placeholder:font-medium placeholder:text-[var(--mu)] focus:border-[var(--ac)] focus:outline-none"
+                      className="ps-coupon-input h-9 min-w-0 flex-1 rounded-lg border border-[var(--nl)] bg-[var(--bg)] px-3 text-xs font-bold uppercase tracking-wider text-[var(--ink)] placeholder:normal-case placeholder:tracking-normal placeholder:font-medium placeholder:text-[var(--mu)] focus:border-[var(--ac)] focus:outline-none"
                       style={{ boxShadow: "var(--master-inner-drop-shadow)" }}
                     />
                     <button
                       type="submit"
                       disabled={applyingCoupon || !couponInput.trim()}
-                      className="h-9 shrink-0 rounded-lg bg-[var(--ac)] px-3.5 text-xs font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
+                      className="ps-coupon-apply h-9 shrink-0 rounded-lg bg-[var(--ac)] px-3.5 text-xs font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
                       style={{ boxShadow: "var(--master-btn-outer-drop-shadow)" }}
                     >
                       {applyingCoupon ? (
@@ -1858,7 +1942,7 @@ const ApplicationSummaryPage = () => {
                     <path d="M1 5.5 4.2 8.5 11 1.5" />
                   </svg>
                 </span>
-                <span className="text-xs text-[#4f4c3f] leading-relaxed">
+                <span className="ps-terms-text text-xs text-[#4f4c3f] leading-relaxed">
                   I agree to the{" "}
                   <button
                     type="button"
@@ -1894,7 +1978,7 @@ const ApplicationSummaryPage = () => {
                     { replace: true }
                   )
                 }
-                className="flex w-full h-12 items-center justify-center gap-2 rounded-xl bg-[var(--ac)] text-[15px] font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px]"
+                className="ps-pay-btn flex w-full h-12 items-center justify-center gap-2 rounded-xl bg-[var(--ac)] text-[15px] font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px]"
                 style={{ boxShadow: "var(--master-btn-outer-drop-shadow)" }}
               >
                 <ShieldCheck size={18} />
@@ -1905,7 +1989,7 @@ const ApplicationSummaryPage = () => {
                 type="button"
                 disabled={!termsAccepted || !razorpayReady || paying}
                 onClick={handlePay}
-                className="flex w-full h-12 items-center justify-center gap-2 rounded-xl bg-[var(--ac)] text-[15px] font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:cursor-not-allowed disabled:opacity-55"
+                className="ps-pay-btn flex w-full h-12 items-center justify-center gap-2 rounded-xl bg-[var(--ac)] text-[15px] font-bold text-[var(--bf,#fff)] transition-all hover:brightness-95 active:translate-y-[1px] active:[box-shadow:var(--master-colored-btn-inner-drop-shadow)] disabled:cursor-not-allowed disabled:opacity-55"
                 style={{ boxShadow: "var(--master-btn-outer-drop-shadow)" }}
               >
                 {paying ? <Loader2 size={18} className="animate-spin" /> : <CreditCard size={18} />}
@@ -1913,7 +1997,7 @@ const ApplicationSummaryPage = () => {
               </button>
             )}
 
-            <p className="flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-[#6E6A59] text-center">
+            <p className="ps-security-note flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-[#6E6A59] text-center">
               <ShieldCheck size={14} className="text-[#607938]" />
               Secured by Razorpay · Your payment info is never stored
             </p>

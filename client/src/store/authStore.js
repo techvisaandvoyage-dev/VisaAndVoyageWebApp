@@ -28,6 +28,21 @@ export const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
+export const isJwtTokenExpired = (token) => {
+  if (!token || typeof token !== "string") return true;
+  const parts = token.split(".");
+  if (parts.length !== 3) return true;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded));
+    if (!payload || typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now() + 5000;
+  } catch {
+    return true;
+  }
+};
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
   if (token) {
@@ -35,6 +50,31 @@ api.interceptors.request.use((config) => {
   }
   return config;
 });
+
+const AUTH_PUBLIC_PATH_RE = /\/users\/(login|register|google|facebook|otp|forgot-password|reset-password|verify)/i;
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const reqUrl = String(error?.config?.url || "");
+    const hadAuthHeader = Boolean(error?.config?.headers?.Authorization);
+    if (status === 401 && hadAuthHeader && !AUTH_PUBLIC_PATH_RE.test(reqUrl)) {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("token");
+      }
+      if (useAuthStore?.setState) {
+        useAuthStore.setState({
+          user: null,
+          isAuthenticated: false,
+          sessionAuthMethod: null,
+          isLoading: false,
+        });
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 const isEmailIdentifier = (value) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim().toLowerCase());
@@ -944,9 +984,14 @@ export const useAuthStore = create(
       // Auto-heal corrupted state: if token says "logged in" but user object
       // is missing, reset to logged-out so ProtectedRoute sends to /login
       onRehydrateStorage: () => (state) => {
-        if (state && state.isAuthenticated && !state.user) {
+        const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        if (state && state.isAuthenticated && (!state.user || !token || isJwtTokenExpired(token))) {
           state.isAuthenticated = false;
-          localStorage.removeItem("token");
+          state.user = null;
+          state.sessionAuthMethod = null;
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("token");
+          }
         }
       },
     }

@@ -3249,7 +3249,7 @@ const ApplicationDetails = () => {
                       <h2 className="ad-sh" style={{ margin: 0 }}>
                         {dashCopy.detailsDriveTitle || "Documents & Google Drive"}
                       </h2>
-                      <p className="text-xs opacity-70 mt-0.5">
+                      <p className="ad-drive-sub text-xs opacity-70 mt-0.5">
                         {dashCopy.detailsDriveSubtitlePrefix || "One shared Drive folder for all"} {travelerCount} {travelerCount === 1 ? "traveler" : "travelers"}.
                       </p>
                     </div>
@@ -3503,7 +3503,7 @@ const ApplicationDetails = () => {
                           placeholder={dashCopy.detailsMessagePlaceholder || "Special requests, travel context, document explanations"}
                         />
                         <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
-                          <span className="text-xs opacity-70">{activeApplicantNotes.length} / 8000</span>
+                          <span className="ad-notes-count text-xs opacity-70">{activeApplicantNotes.length} / 8000</span>
                           <button
                             type="button"
                             className="ad-btn sec sm"

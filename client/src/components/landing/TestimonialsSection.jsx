@@ -113,7 +113,7 @@ export default function TestimonialsSection({ testimonials: initialTestimonials 
   };
 
   return (
-    <section className="pt-2 pb-8 px-4 sm:px-6 max-w-7xl mx-auto w-full">
+    <section className="testimonials-section pt-2 pb-8 px-4 sm:px-6 max-w-7xl mx-auto w-full">
       {/* Header Section */}
       <div className="flex flex-col items-center text-center mb-6">
        

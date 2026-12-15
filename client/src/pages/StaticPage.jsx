@@ -155,7 +155,7 @@ const StaticPage = ({ slugOverride } = {}) => {
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
             <section className="rounded-[28px] bg-surface px-6 py-8 sm:px-10 sm:py-10">
               <article
-                className="text-base text-text-primary
+                className="static-page-article text-base text-text-primary
                   [&_a]:text-cyan [&_a]:underline
                   [&_blockquote]:border-l-4 [&_blockquote]:border-cyan/40 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:my-4
                   [&_h1]:mt-6 [&_h1]:text-3xl [&_h1]:font-bold

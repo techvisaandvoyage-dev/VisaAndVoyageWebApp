@@ -2,6 +2,668 @@ import { useEffect } from "react";
 import { api } from "../../store/authStore";
 
 const STORAGE_KEY = "visavo_frontend_theme";
+const TYPOGRAPHY_STORAGE_KEY = "visavo_frontend_typography";
+const DEFAULT_TYPOGRAPHY = {
+  preset: "default",
+  mobileScale: 100,
+  baseBodySize: 16,
+  navButtonSize: 14,
+  navSearchInputSize: 15,
+  navDropdownItemSize: 14,
+  heroSearchInputSize: 20,
+  highlightTitleSize: 16,
+  highlightBodySize: 14,
+  countryCardTitleSize: 30,
+  countryCardStatLabelSize: 11,
+  countryCardStatValueSize: 14,
+  countryCardHoverDocSize: 12,
+  countryCardsMoreBtnSize: 15,
+  primaryButtonSize: 15,
+  countryTabSize: 15,
+  countryHeroChipSize: 13,
+  countryHeroTitleSize: 52,
+  countryHeroMetaLabelSize: 12,
+  countryHeroMetaValueSize: 18,
+  countrySectionHeadingSize: 34,
+  countrySectionBodySize: 15,
+  countryCardItemTitleSize: 17,
+  countryPriceCardTitleSize: 20,
+  countryPriceTotalSize: 38,
+  countryPriceLineSize: 15,
+  appPageTitleSize: 34,
+  appSectionHeadingSize: 18,
+  appFormLabelSize: 12,
+  appFormInputSize: 15,
+  summaryTotalSize: 34,
+  appButtonSize: 15,
+  paySummaryHeadingSize: 24,
+  paySummaryCardTitleSize: 16,
+  paySummaryAmountSize: 30,
+  paySummaryBodySize: 14,
+  paySummaryInputSize: 12,
+  paySummaryButtonSize: 15,
+  testimonialHeadingSize: 32,
+  testimonialBodySize: 15,
+  blogHeroBadgeSize: 11,
+  blogHeroTitleSize: 48,
+  blogHeroSubtitleSize: 16,
+  blogSearchInputSize: 14,
+  blogCategoryTabSize: 15,
+  blogGridHeadingSize: 24,
+  blogCardTitleSize: 18,
+  blogCardDescSize: 14,
+  blogCardMetaSize: 12,
+  insideBlogHeroTitleSize: 48,
+  insideBlogHeroSummarySize: 18,
+  insideBlogMetaSize: 14,
+  insideBlogH2Size: 24,
+  insideBlogH3Size: 20,
+  blogProseBodySize: 17,
+  insideBlogSidebarHeadingSize: 16,
+  insideBlogSidebarBodySize: 14,
+  insideBlogCommentsHeadingSize: 24,
+  dashboardHeadingSize: 34,
+  dashboardTabSize: 15,
+  dashboardCardTitleSize: 20,
+  dashboardCardBodySize: 14,
+  dashboardBadgeSize: 12,
+  dashboardProgressLabelSize: 12,
+  authHeadingSize: 32,
+  authButtonSize: 15,
+  authBodyTextSize: 15,
+  notifHeaderSize: 16,
+  notifItemTitleSize: 14,
+  notifItemBodySize: 12,
+  notifMetaSize: 11,
+  profileNameSize: 20,
+  profileTabSize: 14,
+  profileSectionTitleSize: 21,
+  profileLabelSize: 14,
+  profileInputSize: 14,
+  appDetailsSidebarTitleSize: 24,
+  appDetailsSidebarAmountSize: 34,
+  appDetailsSidebarRowSize: 13,
+  appDetailsSectionHeadingSize: 20,
+  appDetailsProgressLabelSize: 13,
+  appDetailsTravelerNameSize: 16,
+  appDetailsBodyTextSize: 13,
+  appDetailsButtonSize: 14,
+  footerDescriptionSize: 15,
+  footerColumnHeadingSize: 16,
+  footerLinkSize: 15,
+  footerBottomSize: 15,
+};
+
+const TYPOGRAPHY_RULES = [
+  {
+    key: "baseBodySize",
+    mobileRatio: 0.94,
+    selector: "body",
+  },
+  {
+    key: "navButtonSize",
+    mobileRatio: 0.93,
+    selector: ".nh .nv-blog-btn, .nh .nv-login-btn, .nh .nv-blog-btn span",
+  },
+  {
+    key: "navSearchInputSize",
+    mobileRatio: 0.95,
+    selector: ".nh .sbx input, .nh .sbx.sbx-compact input",
+  },
+  {
+    key: "navDropdownItemSize",
+    mobileRatio: 1,
+    selector: ".nh [role='menu'] a, .nh [role='menu'] button, .nh [role='menu'] p",
+  },
+  {
+    key: "heroSearchInputSize",
+    mobileRatio: 0.8,
+    selector: "#hero .sbx input",
+  },
+  {
+    key: "highlightTitleSize",
+    mobileRatio: 0.88,
+    selector: ".fw .feat b",
+  },
+  {
+    key: "highlightBodySize",
+    mobileRatio: 0.9,
+    selector: ".fw .feat span",
+  },
+  {
+    key: "countryCardTitleSize",
+    mobileRatio: 0.8,
+    selector: "#grid .cc .cn, .cc .cn",
+  },
+  {
+    key: "countryCardStatLabelSize",
+    mobileRatio: 0.91,
+    selector: "#grid .cc .cs small, .cc .cs small",
+  },
+  {
+    key: "countryCardStatValueSize",
+    mobileRatio: 0.93,
+    selector: "#grid .cc .cs b, .cc .cs b",
+  },
+  {
+    key: "countryCardHoverDocSize",
+    mobileRatio: 0.92,
+    selector: "#grid .cc .dh, #grid .cc .dk, #grid .cc .cy, .cc .cx",
+  },
+  {
+    key: "countryCardsMoreBtnSize",
+    mobileRatio: 0.93,
+    selector: ".more .b",
+  },
+  {
+    key: "primaryButtonSize",
+    mobileRatio: 0.93,
+    selector: ".deep-press-country .dp-primary",
+    mobileSelector: ".deep-press-country .dp-primary::after",
+  },
+  {
+    key: "countryTabSize",
+    mobileRatio: 0.87,
+    selector: ".deep-press-country .dp-tabs button, .deep-press-country .dp-back-btn",
+  },
+  {
+    key: "countryHeroChipSize",
+    mobileRatio: 0.92,
+    selector: ".deep-press-country .dp-chip",
+  },
+  {
+    key: "countryHeroTitleSize",
+    mobileRatio: 0.62,
+    selector: ".deep-press-country .dp-hero h1",
+  },
+  {
+    key: "countryHeroMetaLabelSize",
+    mobileRatio: 0.92,
+    selector: ".deep-press-country .dp-hero dt",
+  },
+  {
+    key: "countryHeroMetaValueSize",
+    mobileRatio: 0.84,
+    selector: ".deep-press-country .dp-hero dd",
+  },
+  {
+    key: "countrySectionHeadingSize",
+    mobileRatio: 0.68,
+    selector: ".deep-press-country .dp-section h2",
+  },
+  {
+    key: "countrySectionBodySize",
+    mobileRatio: 0.93,
+    selector: ".deep-press-country .dp-section p, .deep-press-country .dp-info-grid small, .deep-press-country .dp-why > div:not(.dp-anchor):not(.dp-why-head), .deep-press-country .dp-faq-panel p, .deep-press-country .dp-subheading, .deep-press-country .dp-req-note p",
+    linkedVariants: [
+      {
+        selector: ".deep-press-country .dp-count",
+        scale: 0.87,
+      },
+    ],
+  },
+  {
+    key: "countryCardItemTitleSize",
+    mobileRatio: 0.94,
+    selector: ".deep-press-country .dp-info-grid b, .deep-press-country .dp-how b, .deep-press-country .dp-doc-grid b, .deep-press-country .dp-included b, .deep-press-country .dp-faq summary, .deep-press-country .dp-faq-trigger, .deep-press-country .dp-req-grid b, .deep-press-country .dp-why-head, .deep-press-country .dp-req-note b",
+  },
+  {
+    key: "countryPriceCardTitleSize",
+    mobileRatio: 0.9,
+    selector: ".deep-press-country .dp-price-card h2",
+  },
+  {
+    key: "countryPriceTotalSize",
+    mobileRatio: 0.55,
+    selector: ".deep-press-country .dp-total strong",
+  },
+  {
+    key: "countryPriceLineSize",
+    mobileRatio: 0.9,
+    selector: ".deep-press-country .dp-line, .deep-press-country .dp-line b, .deep-press-country .dp-stepper, .deep-press-country .dp-controls b, .deep-press-country .dp-total small",
+    linkedVariants: [
+      {
+        selector: ".deep-press-country .dp-fee-tooltip-row, .deep-press-country .dp-fee-tooltip-row b",
+        scale: 0.87,
+      },
+    ],
+  },
+  {
+    key: "appPageTitleSize",
+    mobileRatio: 0.78,
+    selector: ".compact-application:not(.payment-summary-page) .ca-heading h1",
+    linkedVariants: [
+      {
+        selector: ".compact-application:not(.payment-summary-page) .ca-heading p",
+        scale: 0.44,
+        mobileRatio: 0.9,
+      },
+    ],
+  },
+  {
+    key: "appSectionHeadingSize",
+    mobileRatio: 0.9,
+    selector: ".compact-application:not(.payment-summary-page) .ca-card h2, .compact-application:not(.payment-summary-page) .ca-summary h2, .compact-application:not(.payment-summary-page) .ca-accordion-body h3, .compact-application:not(.payment-summary-page) .ca-traveler-header h3",
+  },
+  {
+    key: "appFormLabelSize",
+    mobileRatio: 0.95,
+    selector: ".compact-application:not(.payment-summary-page) .ca-field label, .compact-application:not(.payment-summary-page) .ca-badge, .compact-application:not(.payment-summary-page) .ca-summary dt, .compact-application:not(.payment-summary-page) .ca-date-pill label, .compact-application:not(.payment-summary-page) .ca-amount small, .compact-application:not(.payment-summary-page) .ca-optional",
+  },
+  {
+    key: "appFormInputSize",
+    mobileRatio: 0.95,
+    selector: ".compact-application:not(.payment-summary-page) .ca-input, .compact-application:not(.payment-summary-page) .ca-select-trigger, .compact-application:not(.payment-summary-page) .ca-inline-name, .compact-application:not(.payment-summary-page) .ca-fees, .compact-application:not(.payment-summary-page) .ca-summary dd, .compact-application:not(.payment-summary-page) .ca-date-pill span, .compact-application:not(.payment-summary-page) .ca-stepper b, .compact-application:not(.payment-summary-page) .ca-card > p",
+    linkedVariants: [
+      {
+        selector: ".compact-application:not(.payment-summary-page) .ca-doc-grid b, .compact-application:not(.payment-summary-page) .ca-security, .compact-application:not(.payment-summary-page) .ca-chips span, .compact-application:not(.payment-summary-page) .ca-amount span, .compact-application:not(.payment-summary-page) .ca-upload-row span, .compact-application:not(.payment-summary-page) .ca-doc-grid small",
+        scale: 0.87,
+      },
+    ],
+  },
+  {
+    key: "summaryTotalSize",
+    mobileRatio: 0.8,
+    selector: ".compact-application:not(.payment-summary-page) .ca-amount strong",
+  },
+  {
+    key: "appButtonSize",
+    mobileRatio: 0.93,
+    selector: ".compact-application:not(.payment-summary-page) .ca-continue, .compact-application:not(.payment-summary-page) .ca-add-traveler-btn, .compact-application:not(.payment-summary-page) .ca-doc-toggle-btn, .compact-application:not(.payment-summary-page) .ca-back",
+  },
+  {
+    key: "paySummaryHeadingSize",
+    mobileRatio: 0.83,
+    selector: ".payment-summary-page .ps-title",
+    linkedVariants: [
+      {
+        selector: ".payment-summary-page .ps-eyebrow",
+        scale: 0.5,
+      },
+    ],
+  },
+  {
+    key: "paySummaryCardTitleSize",
+    mobileRatio: 0.94,
+    selector: ".payment-summary-page .ps-card-title",
+    linkedVariants: [
+      {
+        selector: ".payment-summary-page .ps-subheading",
+        scale: 0.875,
+      },
+    ],
+  },
+  {
+    key: "paySummaryAmountSize",
+    mobileRatio: 0.84,
+    selector: ".payment-summary-page .ps-amount-total, .payment-summary-page [data-summary-total]",
+    linkedVariants: [
+      {
+        selector: ".payment-summary-page .ps-amount-strike",
+        scale: 0.6,
+      },
+      {
+        selector: ".payment-summary-page .ps-amount-label, .payment-summary-page .ps-amount-meta",
+        scale: 0.4,
+      },
+    ],
+  },
+  {
+    key: "paySummaryBodySize",
+    mobileRatio: 0.93,
+    selector: ".payment-summary-page .ps-row, .payment-summary-page .ps-traveler-pill, .payment-summary-page .ps-total-row",
+    linkedVariants: [
+      {
+        selector: ".payment-summary-page .ps-notice-title, .payment-summary-page .ps-notice-desc, .payment-summary-page .ps-terms-text, .payment-summary-page .ps-security-note, .payment-summary-page .ps-traveler-index",
+        scale: 0.86,
+      },
+    ],
+  },
+  {
+    key: "paySummaryInputSize",
+    mobileRatio: 0.95,
+    selector: ".payment-summary-page .ps-coupon-label, .payment-summary-page .ps-coupon-input, .payment-summary-page .ps-coupon-code, .payment-summary-page .ps-back-btn",
+    linkedVariants: [
+      {
+        selector: ".payment-summary-page .ps-coupon-sub",
+        scale: 0.92,
+      },
+    ],
+  },
+  {
+    key: "paySummaryButtonSize",
+    mobileRatio: 0.94,
+    selector: ".payment-summary-page .ps-pay-btn",
+    linkedVariants: [
+      {
+        selector: ".payment-summary-page .ps-upload-btn",
+        scale: 0.93,
+      },
+      {
+        selector: ".payment-summary-page .ps-coupon-apply",
+        scale: 0.8,
+      },
+    ],
+  },
+  {
+    key: "testimonialHeadingSize",
+    mobileRatio: 0.78,
+    selector: ".testimonials-section h2",
+  },
+  {
+    key: "testimonialBodySize",
+    mobileRatio: 0.93,
+    selector: ".testimonials-section p",
+  },
+  {
+    key: "blogHeroBadgeSize",
+    mobileRatio: 0.91,
+    selector: ".blog-hero-badge",
+  },
+  {
+    key: "blogHeroTitleSize",
+    mobileRatio: 0.63,
+    selector: ".blog-hero-title",
+  },
+  {
+    key: "blogHeroSubtitleSize",
+    mobileRatio: 0.81,
+    selector: ".blog-hero-subtitle",
+  },
+  {
+    key: "blogSearchInputSize",
+    mobileRatio: 0.96,
+    selector: ".blog-search-input",
+  },
+  {
+    key: "blogCategoryTabSize",
+    mobileRatio: 0.87,
+    selector: ".blog-category-tab",
+  },
+  {
+    key: "blogGridHeadingSize",
+    mobileRatio: 0.83,
+    selector: ".blog-grid-heading",
+  },
+  {
+    key: "blogCardTitleSize",
+    mobileRatio: 0.89,
+    selector: ".blog-card-title",
+  },
+  {
+    key: "blogCardDescSize",
+    mobileRatio: 0.93,
+    selector: ".blog-card-desc",
+  },
+  {
+    key: "blogCardMetaSize",
+    mobileRatio: 0.92,
+    selector: ".blog-card-meta",
+  },
+  {
+    key: "insideBlogHeroTitleSize",
+    mobileRatio: 0.56,
+    selector: ".inside-blog-hero-title, .prose-blog h1",
+  },
+  {
+    key: "insideBlogHeroSummarySize",
+    mobileRatio: 0.78,
+    selector: ".inside-blog-hero-summary",
+  },
+  {
+    key: "insideBlogMetaSize",
+    mobileRatio: 0.86,
+    selector: ".inside-blog-meta",
+  },
+  {
+    key: "insideBlogH2Size",
+    mobileRatio: 0.85,
+    selector: ".prose-blog h2",
+  },
+  {
+    key: "insideBlogH3Size",
+    mobileRatio: 0.88,
+    selector: ".prose-blog h3",
+  },
+  {
+    key: "blogProseBodySize",
+    mobileRatio: 0.92,
+    selector:
+      ".prose-blog p, .prose-blog li, .prose-blog blockquote, .prose-blog .blog-post-html, .static-page-article, .static-page-article p, .static-page-article li",
+  },
+  {
+    key: "insideBlogSidebarHeadingSize",
+    mobileRatio: 0.94,
+    selector: ".inside-blog-sidebar-heading",
+  },
+  {
+    key: "insideBlogSidebarBodySize",
+    mobileRatio: 0.93,
+    selector: ".inside-blog-sidebar-body",
+  },
+  {
+    key: "insideBlogCommentsHeadingSize",
+    mobileRatio: 0.8,
+    selector: ".inside-blog-comments-heading",
+  },
+  {
+    key: "authHeadingSize",
+    mobileRatio: 0.85,
+    selector: ".auth-page h1",
+  },
+  {
+    key: "authButtonSize",
+    mobileRatio: 0.93,
+    selector: ".auth-page .auth-action-btn, .auth-page form button[type='submit']",
+  },
+  {
+    key: "authBodyTextSize",
+    mobileRatio: 0.94,
+    selector: ".auth-page input",
+    linkedVariants: [
+      { selector: ".auth-page .auth-helper, .auth-page p, .auth-page p button, .auth-page p a", scale: 13 / 15, mobileRatio: 0.92 },
+    ],
+  },
+  {
+    key: "notifHeaderSize",
+    mobileRatio: 0.94,
+    selector: ".notif-dropdown .notif-panel-heading",
+  },
+  {
+    key: "notifItemTitleSize",
+    mobileRatio: 0.93,
+    selector: ".notif-dropdown .notif-item-title",
+  },
+  {
+    key: "notifItemBodySize",
+    mobileRatio: 0.95,
+    selector: ".notif-dropdown .notif-item-body",
+  },
+  {
+    key: "notifMetaSize",
+    mobileRatio: 0.95,
+    selector: ".notif-dropdown .notif-panel-subtitle, .notif-dropdown .notif-action-btn, .notif-dropdown .notif-item-time",
+  },
+  {
+    key: "profileNameSize",
+    mobileRatio: 0.9,
+    selector: ".profile-page h1",
+  },
+  {
+    key: "profileTabSize",
+    mobileRatio: 0.86,
+    selector: ".profile-page .profile-nav-tab, .profile-page .profile-back-btn",
+  },
+  {
+    key: "profileSectionTitleSize",
+    mobileRatio: 0.84,
+    selector: ".profile-page h2",
+  },
+  {
+    key: "profileLabelSize",
+    mobileRatio: 0.93,
+    selector: ".profile-page label, .profile-page .profile-overview-label, .profile-page .profile-helper-text",
+  },
+  {
+    key: "profileInputSize",
+    mobileRatio: 0.93,
+    selector: ".profile-page input, .profile-page select, .profile-page .profile-overview-value, .profile-page .profile-select-btn, .profile-page .profile-action-btn",
+  },
+  {
+    key: "dashboardHeadingSize",
+    mobileRatio: 0.78,
+    selector: ".ud-bp-wrap .ud-hero h1",
+  },
+  {
+    key: "dashboardTabSize",
+    mobileRatio: 0.88,
+    selector: ".ud-bp-wrap .ud-tabs button, .ud-bp-wrap .ud-back, .ud-bp-wrap .ud-hero-actions .ud-btn",
+  },
+  {
+    key: "dashboardCardTitleSize",
+    mobileRatio: 0.88,
+    selector: ".ud-bp-wrap .ud-bp .ud-bl h3, .ud-bp-wrap .ud-price, .ud-bp-wrap .ud-sec-h h2",
+  },
+  {
+    key: "dashboardCardBodySize",
+    mobileRatio: 0.93,
+    selector:
+      ".ud-bp-wrap .ud-bp .ud-bm .ud-ii, .ud-bp-wrap .ud-hero-sub, .ud-bp-wrap .ud-countdown, .ud-bp-wrap .ud-alert-body strong, .ud-bp-wrap .ud-alert-body p, .ud-bp-wrap .ud-alert-btn, .ud-bp-wrap .ud-bp .ud-btn",
+  },
+  {
+    key: "dashboardBadgeSize",
+    mobileRatio: 0.92,
+    selector: ".ud-bp-wrap .ud-chip, .ud-bp-wrap .ud-expired-pill",
+  },
+  {
+    key: "dashboardProgressLabelSize",
+    mobileRatio: 0.88,
+    selector: ".ud-bp-wrap .ud-step, .ud-bp-wrap .ud-step span",
+  },
+  {
+    key: "appDetailsSidebarTitleSize",
+    mobileRatio: 0.85,
+    selector: ".ad-page .ad-gpn-title",
+  },
+  {
+    key: "appDetailsSidebarAmountSize",
+    mobileRatio: 0.82,
+    selector: ".ad-page .ad-big",
+  },
+  {
+    key: "appDetailsSidebarRowSize",
+    mobileRatio: 0.93,
+    selector: ".ad-page .ad-rows > div, .ad-page .ad-rows b, .ad-page .ad-gpn-eyebrow",
+  },
+  {
+    key: "appDetailsSectionHeadingSize",
+    mobileRatio: 0.88,
+    selector: ".ad-page .ad-sh",
+  },
+  {
+    key: "appDetailsProgressLabelSize",
+    mobileRatio: 0.82,
+    selector: ".ad-page .ad-pg-lbl",
+  },
+  {
+    key: "appDetailsTravelerNameSize",
+    mobileRatio: 0.92,
+    selector:
+      ".ad-page .ad-tn, .ad-page .ad-dstep, .ad-page .ad-dpan-t h3, .ad-page .ad-doc b, .ad-page .ad-dpaste-t, .ad-page .ad-saved b",
+  },
+  {
+    key: "appDetailsBodyTextSize",
+    mobileRatio: 0.93,
+    selector:
+      ".ad-page .ad-dsub, .ad-page .ad-dpan-t p, .ad-page .ad-doc span, .ad-page .ad-tips, .ad-page .ad-drive-sub, .ad-page #trav p, .ad-page #info label, .ad-page .ad-inp, .ad-page .ad-notes-count, .ad-page .ad-notes-saved-h span, .ad-page .ad-notes-item",
+  },
+  {
+    key: "appDetailsButtonSize",
+    mobileRatio: 0.92,
+    selector: ".ad-page .ad-btn, .ad-page .ad-back, .ad-page .ad-chip, .ad-page .ad-dpaste-b",
+  },
+  {
+    key: "footerDescriptionSize",
+    mobileRatio: 0.93,
+    selector: ".ft .fg p",
+  },
+  {
+    key: "footerColumnHeadingSize",
+    mobileRatio: 0.94,
+    selector: ".ft .fg h4",
+  },
+  {
+    key: "footerLinkSize",
+    mobileRatio: 0.94,
+    selector: ".ft .fg li a, .ft .fg li",
+  },
+  {
+    key: "footerBottomSize",
+    mobileRatio: 0.87,
+    selector: ".ft .fb, .ft .bd span",
+  },
+];
+
+const isDefaultTypography = (typo) => {
+  if (!typo) return true;
+  return TYPOGRAPHY_RULES.every(
+    ({ key }) => Number(typo[key] ?? DEFAULT_TYPOGRAPHY[key]) === DEFAULT_TYPOGRAPHY[key]
+  );
+};
+
+const applyTypographyToDom = (rawTypo) => {
+  if (typeof document === "undefined") return;
+  const typo = { ...DEFAULT_TYPOGRAPHY, ...(rawTypo || {}) };
+  const styleId = "visavo-dynamic-typography";
+  let styleEl = document.getElementById(styleId);
+
+  if (isDefaultTypography(typo)) {
+    if (styleEl) styleEl.remove();
+    return;
+  }
+
+  const desktopChunks = [];
+  const tabletChunks = [];
+  const mobileChunks = [];
+
+  for (const rule of TYPOGRAPHY_RULES) {
+    const defVal = DEFAULT_TYPOGRAPHY[rule.key];
+    const val = Number(typo[rule.key] ?? defVal);
+    if (!Number.isFinite(val) || val === defVal) continue;
+
+    const emitVariant = (sel, desktopPx, ratio, mobileSel = sel) => {
+      desktopChunks.push(`${sel} { font-size: ${desktopPx}px !important; }`);
+      const mobilePx = Math.max(9, Math.round(desktopPx * ratio));
+      const tabletPx = Math.max(mobilePx, Math.round((desktopPx + mobilePx) / 2));
+      if (tabletPx !== desktopPx) {
+        tabletChunks.push(`${mobileSel} { font-size: ${tabletPx}px !important; }`);
+      }
+      mobileChunks.push(`${mobileSel} { font-size: ${mobilePx}px !important; overflow-wrap: break-word; }`);
+    };
+
+    emitVariant(rule.selector, val, rule.mobileRatio, rule.mobileSelector || rule.selector);
+    if (Array.isArray(rule.linkedVariants)) {
+      for (const variant of rule.linkedVariants) {
+        const scaledDesktop = Math.max(9, Math.round(val * (variant.scale || 1)));
+        emitVariant(variant.selector, scaledDesktop, variant.mobileRatio ?? rule.mobileRatio);
+      }
+    }
+  }
+
+  if (!styleEl) {
+    styleEl = document.createElement("style");
+    styleEl.id = styleId;
+    document.head.appendChild(styleEl);
+  }
+
+  const tabletCss = tabletChunks.length
+    ? `@media (max-width: 1024px) {\n  ${tabletChunks.join("\n  ")}\n}`
+    : "";
+  const mobileCss = mobileChunks.length
+    ? `@media (max-width: 640px) {\n  ${mobileChunks.join("\n  ")}\n}`
+    : "";
+  styleEl.textContent = [desktopChunks.join("\n"), tabletCss, mobileCss].filter(Boolean).join("\n");
+};
 const DEFAULT_THEME = {
   preset: "deep-press",
   bg: "#EEDFC7",
@@ -247,10 +909,14 @@ const applyCachedTheme = () => {
     if (cached) {
       applyThemeToDom(JSON.parse(cached));
     }
+    const cachedTypo = localStorage.getItem(TYPOGRAPHY_STORAGE_KEY);
+    if (cachedTypo) {
+      applyTypographyToDom(JSON.parse(cachedTypo));
+    }
   } catch {}
 };
 
-// Apply cached theme synchronously before React's first render to prevent FOUC
+// Apply cached theme & typography synchronously before React's first render to prevent FOUC
 applyCachedTheme();
 
 const SiteThemeManager = () => {
@@ -261,11 +927,19 @@ const SiteThemeManager = () => {
     api
       .get("/config/theme")
       .then(({ data }) => {
-        if (!alive || !data?.success || !data?.theme) return;
-        applyThemeToDom(data.theme);
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(data.theme));
-        } catch {}
+        if (!alive || !data?.success) return;
+        if (data.theme) {
+          applyThemeToDom(data.theme);
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data.theme));
+          } catch {}
+        }
+        if (data.typography) {
+          applyTypographyToDom(data.typography);
+          try {
+            localStorage.setItem(TYPOGRAPHY_STORAGE_KEY, JSON.stringify(data.typography));
+          } catch {}
+        }
       })
       .catch(() => {});
 

@@ -40,19 +40,22 @@ function CompactFeeTooltipRow({
   }
 
   return (
-    <div
-      tabIndex={0}
-      className="ca-fee-tooltip-trigger group relative cursor-pointer"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setHovered(true)}
-      onBlur={() => setHovered(false)}
-      onClick={() => setHovered((v) => !v)}
-      aria-haspopup="true"
-    >
+    <div className="ca-fee-tooltip-trigger relative">
       <span className="flex items-center gap-1.5">
         {label}
-        <Info size={13} className="opacity-60 transition-opacity hover:opacity-100" />
+        <button
+          type="button"
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+          onFocus={() => setHovered(true)}
+          onBlur={() => setHovered(false)}
+          onClick={() => setHovered((v) => !v)}
+          aria-label="View service fee and GST breakdown"
+          aria-expanded={hovered}
+          className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-current opacity-65 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
+        >
+          <Info size={13} />
+        </button>
       </span>
       <b>{money(totalAmount)}</b>
 

@@ -206,6 +206,24 @@ export const getDerivedApplicationProgress = (
   };
 };
 
+export const areAllTravelersApproved = (application) => {
+  if (!application || typeof application !== "object") return false;
+  const travellers = Array.isArray(application.travellerDocuments)
+    ? application.travellerDocuments
+    : [];
+  if (travellers.length === 0) return false;
+  const totalTravellers = Math.max(
+    1,
+    Number(application.travellerCount || 0),
+    travellers.length,
+    Array.isArray(application.travelerNames) ? application.travelerNames.length : 0
+  );
+  return Array.from({ length: totalTravellers }, (_, idx) => idx + 1).every((tNo) => {
+    const td = travellers.find((t) => Number(t?.travelerNo) === tNo);
+    return String(td?.status || "").toLowerCase() === "approved" || Boolean(td?.visaFilePath);
+  });
+};
+
 export const resolveApplicationStatus = (
   application,
   derivedProgress = { allDocumentsUploaded: false, isFullySubmitted: false }
@@ -214,15 +232,15 @@ export const resolveApplicationStatus = (
 
   const isPaid = application.paymentStatus === "completed" || application.paymentStatus === "Paid";
 
-  if (
-    application.status === "approved" ||
-    application.status === "rejected" ||
-    application.status === "cancelled"
-  ) {
+  if (application.status === "rejected" || application.status === "cancelled") {
     return application.status;
   }
 
-  if (application.status === "review" || application.status === "submitted") {
+  if (application.status === "approved" || areAllTravelersApproved(application)) {
+    return "approved";
+  }
+
+  if (application.status === "review" || application.status === "under_review" || application.status === "submitted") {
     return isPaid ? "review" : "pending_payment";
   }
 

@@ -31,20 +31,23 @@ function FeeTooltipRow({ label, totalAmount, serviceAmount, gstAmount, totalLabe
   const hasGst = Boolean(gstAmount && Number(gstAmount) > 0);
 
   return (
-    <div
-      tabIndex={hasGst ? 0 : undefined}
-      className={`dp-line ${hasGst ? "dp-fee-tooltip-trigger group relative cursor-pointer" : ""}`}
-      onMouseEnter={() => hasGst && setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => hasGst && setHovered(true)}
-      onBlur={() => setHovered(false)}
-      onClick={() => hasGst && setHovered((v) => !v)}
-      aria-haspopup={hasGst ? "true" : undefined}
-    >
+    <div className="dp-line relative">
       <span className="flex items-center gap-1.5">
         {label}
         {hasGst && (
-          <InfoIcon size={13} className="opacity-60 transition-opacity hover:opacity-100" />
+          <button
+            type="button"
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocus={() => setHovered(true)}
+            onBlur={() => setHovered(false)}
+            onClick={() => setHovered((v) => !v)}
+            aria-label="View service fee and GST breakdown"
+            aria-expanded={hovered}
+            className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-current opacity-65 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
+          >
+            <InfoIcon size={13} />
+          </button>
         )}
       </span>
       <b>{inr(totalAmount)}</b>

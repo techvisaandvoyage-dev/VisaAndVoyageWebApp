@@ -782,7 +782,7 @@ const BlogDetailsPage = () => {
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, ease: "easeOut" }}
-            className="text-[26px] sm:text-5xl lg:text-6xl font-bold mt-3.5 sm:mt-4 leading-[1.2] sm:leading-tight max-w-4xl tracking-tight"
+            className="inside-blog-hero-title text-[26px] sm:text-5xl lg:text-6xl font-bold mt-3.5 sm:mt-4 leading-[1.2] sm:leading-tight max-w-4xl tracking-tight"
           >
             {post.title}
           </motion.h1>
@@ -792,14 +792,14 @@ const BlogDetailsPage = () => {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.1 }}
-              className="mt-3.5 sm:mt-5 max-w-3xl text-[13.5px] sm:text-lg text-white/85 leading-relaxed"
+              className="inside-blog-hero-summary mt-3.5 sm:mt-5 max-w-3xl text-[13.5px] sm:text-lg text-white/85 leading-relaxed"
             >
               {post.shortDescription}
             </motion.p>
           ) : null}
 
           {/* Author + meta row */}
-          <div className="mt-5 sm:mt-8 flex flex-wrap items-center gap-3 sm:gap-6 text-xs sm:text-sm">
+          <div className="inside-blog-meta mt-5 sm:mt-8 flex flex-wrap items-center gap-3 sm:gap-6 text-xs sm:text-sm">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-full bg-white/20 backdrop-blur border-2 border-white/30 flex items-center justify-center font-bold text-base">
                 {authorInitial}
@@ -968,8 +968,8 @@ const BlogDetailsPage = () => {
                 <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#EEDFC7] bg-[#dfd2bc] text-2xl font-extrabold text-[#607938] shadow-[inset_1px_2px_5px_rgba(45,43,34,0.18),2px_4px_10px_rgba(45,43,34,0.2)]">
                   {authorInitial}
                 </div>
-                <p className="font-extrabold text-[#2D2B22]">{authorName}</p>
-                <p className="mt-1 text-xs leading-relaxed text-[#6E6A59]">
+                <p className="inside-blog-sidebar-heading font-extrabold text-[#2D2B22]">{authorName}</p>
+                <p className="inside-blog-sidebar-body mt-1 text-xs leading-relaxed text-[#6E6A59]">
                   Visa specialists writing about travel, immigration and the small print so you
                   don't have to.
                 </p>
@@ -982,7 +982,7 @@ const BlogDetailsPage = () => {
                 <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#dfd2bc] text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
                   <BookOpen size={16} />
                 </div>
-                <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#2D2B22]">
+                <h3 className="inside-blog-sidebar-heading text-sm font-extrabold uppercase tracking-wider text-[#2D2B22]">
                   Related articles
                 </h3>
               </div>
@@ -1012,7 +1012,7 @@ const BlogDetailsPage = () => {
                             ) : null}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="line-clamp-2 text-sm font-bold text-[#2D2B22] transition-colors group-hover:text-[#607938]">
+                            <p className="inside-blog-sidebar-body line-clamp-2 text-sm font-bold text-[#2D2B22] transition-colors group-hover:text-[#607938]">
                               {r.title}
                             </p>
                             <p className="mt-1.5 flex items-center gap-2 text-xs text-[#6E6A59]">
@@ -1040,8 +1040,8 @@ const BlogDetailsPage = () => {
               <div className="absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/12" />
               <div className="absolute -right-2 bottom-2 h-12 w-12 rounded-full bg-white/10" />
               <Sparkles size={28} className="relative mb-3 text-[#EEDFC7]" />
-              <h3 className="relative text-lg font-extrabold">Need a visa expert?</h3>
-              <p className="relative mt-1.5 text-sm text-white/85">
+              <h3 className="inside-blog-sidebar-heading relative text-lg font-extrabold">Need a visa expert?</h3>
+              <p className="inside-blog-sidebar-body relative mt-1.5 text-sm text-white/85">
                 Our specialists pre-check your documents before submission so you don't lose
                 fees to avoidable mistakes.
               </p>
@@ -1063,7 +1063,7 @@ const BlogDetailsPage = () => {
                 <MessageCircle size={17} />
               </div>
               <div>
-                <h2 className="text-lg sm:text-2xl font-extrabold text-[#2D2B22]">
+                <h2 className="inside-blog-comments-heading text-lg sm:text-2xl font-extrabold text-[#2D2B22]">
                   Join the discussion
                 </h2>
                 <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-[#6E6A59]">

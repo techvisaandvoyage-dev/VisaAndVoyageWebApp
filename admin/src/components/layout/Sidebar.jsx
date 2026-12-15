@@ -40,6 +40,7 @@ const ADMIN_NAV = [
         label: "Navbar",
         isGroup: true,
         children: [
+          { label: "Navbar Font Size", sectionKey: "navbar-font-size" },
           { label: "Logo", sectionKey: "site-logo" },
           { label: "Blogs", sectionKey: "blog-manager" },
           { label: "Login/Signup", sectionKey: "register-page" },
@@ -56,6 +57,7 @@ const ADMIN_NAV = [
         children: [
           { label: "Searchbar", sectionKey: "searchbar" },
           { label: "Landing Highlights", sectionKey: "landing-highlights" },
+          { label: "Hero (Font & Preview)", sectionKey: "hero-font-size" },
         ],
       },
       {
@@ -76,6 +78,7 @@ const ADMIN_NAV = [
                   { label: "Payments - Razorpay", sectionKey: "payments-razorpay" },
                 ],
               },
+              { label: "Cards (Font & Preview)", sectionKey: "cards-font-size" },
             ],
           },
           {
@@ -89,6 +92,7 @@ const ADMIN_NAV = [
               { label: "Documents", sectionKey: "documents" },
               { label: "What's included", sectionKey: "whats-included" },
               { label: "FAQs", sectionKey: "faqs" },
+              { label: "Info Page (Font & Preview)", sectionKey: "info-page-font-size" },
             ],
           },
           {
@@ -99,6 +103,7 @@ const ADMIN_NAV = [
               { label: "Traveler Form ", sectionKey: "traveler-form-manager" },
               { label: "Document Upload", sectionKey: "upload-methods" },
               { label: "Documents", sectionKey: "application-documents" },
+              { label: "Start Application (Font & Preview)", sectionKey: "start-app-font-size" },
             ],
           },
           {
@@ -106,6 +111,7 @@ const ADMIN_NAV = [
             isGroup: true,
             children: [
               { label: "Coupon Codes", sectionKey: "payment-summary-coupons" },
+              { label: "Payment Summary (Font & Preview)", sectionKey: "payment-summary-font-size" },
             ],
           },
         ],
@@ -121,11 +127,11 @@ const ADMIN_NAV = [
         children: [
           { label: "Description", sectionKey: "footer-description" },
           { label: "Social", sectionKey: "footer-social-icons" },
-          { label: "Legal", sectionKey: "footer-legal" },
         ]
       },
       { label: "Static Pages", sectionKey: "static-pages" },
-      { label: "Dynamic Page", sectionKey: "dynamic-page" }
+      { label: "Dynamic Page", sectionKey: "dynamic-page" },
+      { label: "Legal", sectionKey: "footer-legal" }
     ]
   },
   { label: "Chat",             icon: MessageSquare,     to: "/chat", id: "nav-admin-chat", inlineTree: true,
