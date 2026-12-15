@@ -1,3 +1,6 @@
+const fs = require('fs');
+const path = require('path');
+
 const DEFAULT_SITE_URL = 'https://visavo.in';
 
 const normalizeUrl = (value, fallback = '') => {
@@ -23,6 +26,13 @@ const toAbsoluteAssetUrl = (value, req) => {
   const raw = String(value || '').trim();
   if (!raw) return '';
   if (/^https?:\/\//i.test(raw)) return raw;
+  const relPath = raw.replace(/^\/+/, '');
+  if (relPath.startsWith('uploads/')) {
+    const absFile = path.join(__dirname, '..', relPath);
+    if (!fs.existsSync(absFile)) {
+      return '';
+    }
+  }
   const requestOrigin = getRequestOrigin(req);
   if (!requestOrigin) return raw.startsWith('/') ? raw : `/${raw}`;
   return raw.startsWith('/') ? `${requestOrigin}${raw}` : `${requestOrigin}/${raw}`;
