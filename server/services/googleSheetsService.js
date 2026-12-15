@@ -391,6 +391,8 @@ const upsertRow = async (data, spreadsheetId) => {
  * Polls the Google Sheet for changes to the Status column (Column W).
  * Compares with MongoDB and updates the database if necessary.
  */
+const { invalidateUserCache } = require('../middleware/cache');
+
 const pollSheetForStatusUpdates = async (spreadsheetId) => {
   try {
     const sheets = await getSheetsClient();
@@ -435,6 +437,9 @@ const pollSheetForStatusUpdates = async (spreadsheetId) => {
           console.log(`[GoogleSheets Sync] Detected status change for App ${appId}: ${app.status} -> ${dbStatus}`);
           // Disable the hook so we don't cause an infinite loop back to Google Sheets!
           await Application.updateOne({ _id: app._id }, { status: dbStatus });
+          if (app.userId) {
+            invalidateUserCache(String(app.userId), 'userApps', 'userTx').catch(() => {});
+          }
         }
       }
       // Note: We intentionally do NOT fallback to updating Visitor status here. 
