@@ -76,7 +76,8 @@ app.use(
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "x-auth-token"]
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "x-auth-token"],
+    maxAge: 86400
   })
 );
 

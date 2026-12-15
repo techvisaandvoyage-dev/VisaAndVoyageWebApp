@@ -1,7 +1,8 @@
 const { createClient } = require('redis');
 const logger = require('../utils/logger');
 
-const REDIS_URL = (process.env.REDIS_URL || '').trim();
+const RAW_REDIS_URL = (process.env.REDIS_URL || '').trim();
+const REDIS_URL = RAW_REDIS_URL.replace(/^redis-cli\s+-u\s+/i, '').trim();
 
 let client = null;
 let isConnected = false;

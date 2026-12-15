@@ -1,22 +1,20 @@
 const { getRedisClient } = require('../config/redis');
 
 /**
- * Two-tier cache:
- * - L1: In-process Map (< 1ms lookup, short TTL, bounded size)
- * - L2: Redis (shared & persistent across restarts, longer TTL)
- *
- * Keeps all cached API responses well under 200ms even on external Cloud Redis.
+ * Two-tier cache storing pre-serialized JSON strings:
+ * - L1: In-process Map (< 1ms lookup, zero JSON.stringify/parse overhead)
+ * - L2: Redis (shared & persistent across restarts, zero JSON.parse overhead)
  */
 const L1_MAX_ENTRIES = 500;
 const l1Store = new Map();
 
-const setL1 = (key, payload, ttlSeconds) => {
+const setL1 = (key, jsonString, ttlSeconds) => {
   if (l1Store.size >= L1_MAX_ENTRIES) {
     const oldestKey = l1Store.keys().next().value;
     if (oldestKey !== undefined) l1Store.delete(oldestKey);
   }
   l1Store.set(key, {
-    payload,
+    jsonString,
     expiresAt: Date.now() + ttlSeconds * 1000,
   });
 };
@@ -28,7 +26,7 @@ const getL1 = (key) => {
     l1Store.delete(key);
     return null;
   }
-  return entry.payload;
+  return entry.jsonString;
 };
 
 const deleteByPrefixL1 = (prefixes) => {
@@ -44,6 +42,12 @@ const buildCacheKey = (req, namespace) => {
   return `cache:${namespace}:${url}`;
 };
 
+const sendCachedJson = (res, jsonString, cacheHeader) => {
+  res.set('X-Cache', cacheHeader);
+  res.set('Content-Type', 'application/json; charset=utf-8');
+  return res.send(jsonString);
+};
+
 /**
  * Express middleware to cache JSON GET responses in L1 + Redis.
  * @param {object} options
@@ -51,51 +55,52 @@ const buildCacheKey = (req, namespace) => {
  * @param {number} [options.ttl=3600] - Redis TTL in seconds
  * @param {number} [options.l1Ttl=60] - In-memory L1 TTL in seconds
  */
-const cacheResponse = ({ namespace, ttl = 3600, l1Ttl = 60 }) => {
+const cacheResponse = ({ namespace, ttl = 3600, l1Ttl = 60, skipIfAuthenticated = false }) => {
   return async (req, res, next) => {
     if (req.method !== 'GET') return next();
-    // Skip caching for authenticated admin/user requests if Authorization header is present
-    if (req.headers.authorization || req.headers['x-auth-token']) {
+    if (skipIfAuthenticated && (req.headers.authorization || req.headers['x-auth-token'])) {
       return next();
     }
 
     const key = buildCacheKey(req, namespace);
 
-    // 1. Check L1 (< 1ms)
+    // 1. Check L1 (< 1ms, pre-serialized JSON)
     const l1Hit = getL1(key);
     if (l1Hit !== null) {
-      res.set('X-Cache', 'HIT-L1');
-      return res.json(l1Hit);
+      return sendCachedJson(res, l1Hit, 'HIT-L1');
     }
 
-    // 2. Check L2 Redis
+    // 2. Check L2 Redis (pre-serialized JSON)
     const redis = getRedisClient();
     if (redis) {
       try {
         const cached = await redis.get(key);
         if (cached !== null) {
-          const parsed = JSON.parse(cached);
-          setL1(key, parsed, Math.min(l1Ttl, ttl));
-          res.set('X-Cache', 'HIT-REDIS');
-          return res.json(parsed);
+          setL1(key, cached, Math.min(l1Ttl, ttl));
+          return sendCachedJson(res, cached, 'HIT-REDIS');
         }
       } catch {
         // Ignore Redis read error and fall through to DB
       }
     }
 
-    // 3. Cache MISS — intercept res.json to populate L1 + Redis
+    // 3. Cache MISS — intercept res.json to serialize once and populate L1 + Redis
     const originalJson = res.json.bind(res);
     res.json = (body) => {
       if (res.statusCode >= 200 && res.statusCode < 300 && body !== undefined) {
-        setL1(key, body, Math.min(l1Ttl, ttl));
-        const activeRedis = getRedisClient();
-        if (activeRedis) {
-          activeRedis
-            .setEx(key, ttl, JSON.stringify(body))
-            .catch(() => {});
+        try {
+          const jsonString = JSON.stringify(body);
+          setL1(key, jsonString, Math.min(l1Ttl, ttl));
+          const activeRedis = getRedisClient();
+          if (activeRedis) {
+            activeRedis.setEx(key, ttl, jsonString).catch(() => {});
+          }
+          res.set('X-Cache', 'MISS');
+          res.set('Content-Type', 'application/json; charset=utf-8');
+          return res.send(jsonString);
+        } catch {
+          // Fallback to original res.json if serialization fails
         }
-        res.set('X-Cache', 'MISS');
       }
       return originalJson(body);
     };

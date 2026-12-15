@@ -54,6 +54,6 @@ router.post('/:id/comments', protect, requireUser, commentCreateLimiter, cmtCtrl
 router.put('/:id', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, postCtrl.updateBlog);
 router.delete('/:id', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, postCtrl.deleteBlog);
 
-router.get('/:slug', optionalAuth, blogReadLimiter, blogCache, postCtrl.getBlogBySlug);
+router.get('/:slug', optionalAuth, blogReadLimiter, cacheResponse({ namespace: 'blog', ttl: 900, l1Ttl: 60, skipIfAuthenticated: true }), postCtrl.getBlogBySlug);
 
 module.exports = router;
