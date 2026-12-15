@@ -3,6 +3,7 @@ const { loadSettingsDocument } = require('../utils/settingsDocument');
 const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
+const { uploadToFirebase } = require('../utils/uploadOptimizer');
 const {
   DEFAULT_SITE_URL,
   normalizeUrl,
@@ -585,11 +586,36 @@ const removeExistingSeoAsset = (filename) => {
   }
 };
 
+const compressBase64LogoIfNeeded = async (rawLogo) => {
+  const trimmed = String(rawLogo || '').trim();
+  if (!trimmed.startsWith('data:image/')) return trimmed;
+  // Skip SVG data URLs (already vector) or already-small logos (< 40 KB)
+  if (trimmed.startsWith('data:image/svg+xml') || trimmed.length < 40 * 1024) {
+    return trimmed;
+  }
+  const match = trimmed.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/);
+  if (!match) return trimmed;
+  try {
+    const inputBuf = Buffer.from(match[1], 'base64');
+    const outputBuf = await sharp(inputBuf)
+      .resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82, effort: 4 })
+      .toBuffer();
+    if (outputBuf.length < inputBuf.length) {
+      return `data:image/webp;base64,${outputBuf.toString('base64')}`;
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+};
+
 const saveSeoFaviconAssets = async (file) => {
   const pipeline = sharp(file.buffer).flatten({ background: '#ffffff' });
-  const favicon32Buffer = await pipeline.clone().resize(32, 32).png().toBuffer();
-  const favicon192Buffer = await pipeline.clone().resize(192, 192).png().toBuffer();
-  const appleTouchBuffer = await pipeline.clone().resize(180, 180).png().toBuffer();
+  const pngOpts = { compressionLevel: 9, palette: true, quality: 85 };
+  const favicon32Buffer = await pipeline.clone().resize(32, 32).png(pngOpts).toBuffer();
+  const favicon192Buffer = await pipeline.clone().resize(192, 192).png(pngOpts).toBuffer();
+  const appleTouchBuffer = await pipeline.clone().resize(180, 180).png(pngOpts).toBuffer();
 
   const files = {
     faviconUrl: 'favicon.ico',
@@ -599,16 +625,19 @@ const saveSeoFaviconAssets = async (file) => {
   };
 
   Object.values(files).forEach(removeExistingSeoAsset);
-  fs.writeFileSync(path.join(SEO_UPLOADS_DIR, files.faviconUrl), favicon32Buffer);
-  fs.writeFileSync(path.join(SEO_UPLOADS_DIR, files.favicon32Url), favicon32Buffer);
-  fs.writeFileSync(path.join(SEO_UPLOADS_DIR, files.favicon192Url), favicon192Buffer);
-  fs.writeFileSync(path.join(SEO_UPLOADS_DIR, files.appleTouchIconUrl), appleTouchBuffer);
+
+  const [seoFaviconUrl, seoFavicon32Url, seoFavicon192Url, seoAppleTouchIconUrl] = await Promise.all([
+    uploadToFirebase(favicon32Buffer, files.faviconUrl, 'image/x-icon', { folder: 'seo', allowLocalFallback: true }),
+    uploadToFirebase(favicon32Buffer, files.favicon32Url, 'image/png', { folder: 'seo', allowLocalFallback: true }),
+    uploadToFirebase(favicon192Buffer, files.favicon192Url, 'image/png', { folder: 'seo', allowLocalFallback: true }),
+    uploadToFirebase(appleTouchBuffer, files.appleTouchIconUrl, 'image/png', { folder: 'seo', allowLocalFallback: true }),
+  ]);
 
   return {
-    seoFaviconUrl: `/uploads/seo/${files.faviconUrl}`,
-    seoFavicon32Url: `/uploads/seo/${files.favicon32Url}`,
-    seoFavicon192Url: `/uploads/seo/${files.favicon192Url}`,
-    seoAppleTouchIconUrl: `/uploads/seo/${files.appleTouchIconUrl}`,
+    seoFaviconUrl,
+    seoFavicon32Url,
+    seoFavicon192Url,
+    seoAppleTouchIconUrl,
   };
 };
 
@@ -1154,7 +1183,7 @@ const updateSettings = async (req, res) => {
     if (frontendTypography && typeof frontendTypography === 'object') {
       settings.frontendTypography = sanitizeFrontendTypography(frontendTypography);
     }
-    if (footerLogo !== undefined) settings.footerLogo = String(footerLogo || '').trim();
+    if (footerLogo !== undefined) settings.footerLogo = await compressBase64LogoIfNeeded(footerLogo);
     if (footerBrandPrimaryText !== undefined) settings.footerBrandPrimaryText = String(footerBrandPrimaryText || '').trim();
     if (footerBrandAccentText !== undefined) settings.footerBrandAccentText = String(footerBrandAccentText || '').trim();
     if (footerDescription !== undefined) settings.footerDescription = String(footerDescription || '').trim();
