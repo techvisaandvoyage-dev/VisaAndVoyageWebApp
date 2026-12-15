@@ -71,8 +71,6 @@ const SeoManagerPanel = ({
     localPreviewUrl || toAbsoluteUrl(settings.seoFavicon32Url || settings.seoFaviconUrl, assetCacheBust);
   const favicon192 =
     localPreviewUrl || toAbsoluteUrl(settings.seoFavicon192Url || settings.seoFaviconUrl, assetCacheBust);
-  const appleIcon =
-    localPreviewUrl || toAbsoluteUrl(settings.seoAppleTouchIconUrl || settings.seoFaviconUrl, assetCacheBust);
 
   const titleLen = String(settings.seoWebsiteTitle || "").length;
   const descLen = String(settings.seoMetaDescription || "").length;
@@ -303,32 +301,6 @@ const SeoManagerPanel = ({
                   Recommended: Square PNG / SVG / WebP (at least 192×192px). Auto-generates 32px tab icon, 192px app icon, and 180px Apple icon.
                 </p>
               </div>
-            </div>
-
-            {/* Generated Size Previews */}
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                { label: "Browser Tab", size: "32×32", src: favicon32, boxClass: "w-6 h-6" },
-                { label: "App Icon", size: "192×192", src: favicon192, boxClass: "w-9 h-9" },
-                { label: "iOS / Apple", size: "180×180", src: appleIcon, boxClass: "w-9 h-9 rounded-lg" },
-              ].map((item) => (
-                <div
-                  key={item.label}
-                  className="rounded-xl border border-border bg-surface-2/35 p-3 flex items-center gap-2.5"
-                >
-                  <div className="w-11 h-11 rounded-xl border border-border bg-surface grid place-items-center shrink-0 overflow-hidden">
-                    {item.src ? (
-                      <img src={item.src} alt={item.label} className={`${item.boxClass} object-contain`} />
-                    ) : (
-                      <Globe size={16} className="text-text-muted" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-text-primary truncate">{item.label}</p>
-                    <p className="text-[10px] font-mono text-text-muted">{item.size}</p>
-                  </div>
-                </div>
-              ))}
             </div>
           </Card>
         </div>
