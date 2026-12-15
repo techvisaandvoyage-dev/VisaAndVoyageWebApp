@@ -130,7 +130,7 @@ router.post('/profile/delete/verify-security-check', protect, deleteAccountVerif
 router.delete('/profile', protect, deleteAccountLimiter, deleteUserAccount);
 
 // Application routes
-const userAppsCache = cacheResponse({ namespace: 'userApps', ttl: 300, l1Ttl: 30, perUser: true });
+const userAppsCache = cacheResponse({ namespace: 'userApps', ttl: 600, l1Ttl: 120, perUser: true });
 const invalidateUserApps = invalidateUserOnSuccess('userApps', 'userTx');
 
 router.post('/application', protect, uploadOptimizer.array('documents', 5), processFiles, invalidateUserApps, submitApplication);

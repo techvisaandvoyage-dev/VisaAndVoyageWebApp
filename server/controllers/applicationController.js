@@ -1099,7 +1099,7 @@ const submitApplication = async (req, res) => {
  */
 const getUserApplications = async (req, res) => {
   try {
-    const applications = await Application.find({ user: req.user.id }).sort({ createdAt: -1 });
+    const applications = await Application.find({ user: req.user.id }).sort({ createdAt: -1 }).lean();
     res.json({
       success: true,
       applications: await Promise.all(applications.map((application) => serializeApplicationWithPricing(application))),

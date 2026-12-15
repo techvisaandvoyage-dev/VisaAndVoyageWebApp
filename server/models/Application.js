@@ -260,4 +260,6 @@ applicationSchema.post('findOneAndUpdate', async function (doc, next) {
   }
 });
 
+applicationSchema.index({ user: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Application', applicationSchema);
