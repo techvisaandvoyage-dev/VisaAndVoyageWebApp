@@ -37,9 +37,25 @@ const deleteByPrefixL1 = (prefixes) => {
   }
 };
 
-const buildCacheKey = (req, namespace) => {
-  const url = req.originalUrl || req.url || '/';
-  return `cache:${namespace}:${url}`;
+const stripCacheBuster = (rawUrl) => {
+  const url = rawUrl || '/';
+  const qIndex = url.indexOf('?');
+  if (qIndex === -1) return url;
+  const base = url.slice(0, qIndex);
+  const params = new URLSearchParams(url.slice(qIndex + 1));
+  params.delete('_ts');
+  params.delete('ts');
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+};
+
+const buildCacheKey = (req, namespace, perUser = false) => {
+  const cleanUrl = stripCacheBuster(req.originalUrl || req.url || '/');
+  const host = (req.get('host') || 'default').toLowerCase();
+  if (perUser && req.user?.id) {
+    return `cache:${namespace}:u:${req.user.id}:h:${host}:${cleanUrl}`;
+  }
+  return `cache:${namespace}:h:${host}:${cleanUrl}`;
 };
 
 const sendCachedJson = (res, jsonString, cacheHeader) => {
@@ -55,14 +71,23 @@ const sendCachedJson = (res, jsonString, cacheHeader) => {
  * @param {number} [options.ttl=3600] - Redis TTL in seconds
  * @param {number} [options.l1Ttl=60] - In-memory L1 TTL in seconds
  */
-const cacheResponse = ({ namespace, ttl = 3600, l1Ttl = 60, skipIfAuthenticated = false }) => {
+const cacheResponse = ({
+  namespace,
+  ttl = 3600,
+  l1Ttl = 60,
+  skipIfAuthenticated = false,
+  perUser = false,
+}) => {
   return async (req, res, next) => {
     if (req.method !== 'GET') return next();
+    if (perUser && !req.user?.id) {
+      return next();
+    }
     if (skipIfAuthenticated && (req.headers.authorization || req.headers['x-auth-token'])) {
       return next();
     }
 
-    const key = buildCacheKey(req, namespace);
+    const key = buildCacheKey(req, namespace, perUser);
 
     // 1. Check L1 (< 1ms, pre-serialized JSON)
     const l1Hit = getL1(key);
@@ -139,6 +164,33 @@ const invalidateCache = async (...namespaces) => {
   }
 };
 
+const invalidateUserCache = async (userId, ...namespaces) => {
+  if (!userId) return;
+  const prefixes = namespaces.map((ns) => `cache:${ns}:u:${userId}:`);
+  deleteByPrefixL1(prefixes);
+
+  const redis = getRedisClient();
+  if (!redis) return;
+
+  try {
+    for (const prefix of prefixes) {
+      let cursor = '0';
+      do {
+        const reply = await redis.scan(cursor, {
+          MATCH: `${prefix}*`,
+          COUNT: 100,
+        });
+        cursor = String(reply.cursor);
+        if (reply.keys && reply.keys.length > 0) {
+          await redis.del(reply.keys);
+        }
+      } while (cursor !== '0');
+    }
+  } catch {
+    // Best-effort invalidation
+  }
+};
+
 /**
  * Middleware that invalidates specified cache namespaces after a successful mutation.
  * @param {...string} namespaces
@@ -154,8 +206,21 @@ const invalidateOnSuccess = (...namespaces) => {
   };
 };
 
+const invalidateUserOnSuccess = (...namespaces) => {
+  return (req, res, next) => {
+    res.on('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 400 && req.user?.id) {
+        invalidateUserCache(req.user.id, ...namespaces);
+      }
+    });
+    next();
+  };
+};
+
 module.exports = {
   cacheResponse,
   invalidateCache,
+  invalidateUserCache,
   invalidateOnSuccess,
+  invalidateUserOnSuccess,
 };

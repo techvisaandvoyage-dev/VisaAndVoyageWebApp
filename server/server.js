@@ -139,12 +139,18 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Optional request logger middleware. Keep disabled by default to avoid noisy terminals.
+// Optional request logger + slow-API (>200ms) monitor
 const requestLoggingEnabled = String(process.env.ENABLE_API_REQUEST_LOGS || "").trim() === "1";
 app.use((req, res, next) => {
-  if (requestLoggingEnabled) {
-    logger.request(req.method, req.originalUrl, '-', 0);
-  }
+  const start = performance.now();
+  res.on('finish', () => {
+    const ms = Math.round(performance.now() - start);
+    if (requestLoggingEnabled) {
+      logger.request(req.method, req.originalUrl, res.statusCode, ms);
+    } else if (ms > 200 && req.originalUrl.startsWith('/api/')) {
+      logger.warn(`[SLOW API] ${req.method} ${req.originalUrl} ${res.statusCode} - ${ms}ms`);
+    }
+  });
   next();
 });
 
@@ -1257,7 +1263,13 @@ app.post('/api/support/conversations/client/tickets', optionalAuth, async (req, 
   }
 });
 
-app.get('/api/support/conversations/client/chat', optionalAuth, async (req, res) => {
+app.use('/api/support/conversations', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    return invalidateOnSuccess('supportChat')(req, res, next);
+  }
+  return next();
+});
+app.get('/api/support/conversations/client/chat', optionalAuth, cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
   try {
     const isGuestMode = req.query.guest === "1";
     const effectiveUser = isGuestMode ? null : req.user;

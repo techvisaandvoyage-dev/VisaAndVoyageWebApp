@@ -5,6 +5,7 @@ const Application = require('../models/Application'); // For revenue, etc. if ne
 const User = require('../models/User');
 const TravelerProfile = require('../models/TravelerProfile');
 const { mergeVisitorOnLogin } = require('../utils/visitorMerge');
+const { resolveEffectiveApplicationStatus } = require('../utils/applicationStatus');
 
 // --- Client Endpoints ---
 
@@ -42,31 +43,53 @@ exports.startSession = async (req, res) => {
     const { visitorId, sessionId, userId, touchOnly } = req.body;
     if (!visitorId || !sessionId) return res.status(400).json({ success: false });
 
-    let visitor = await Visitor.findOne({ visitorId });
+    // Fast path: heartbeat / anonymous session does not need to block HTTP response
+    if (!userId || touchOnly) {
+      res.status(200).json({ success: true, visitorId });
+      setImmediate(async () => {
+        try {
+          const update = {
+            $set: { lastActiveAt: new Date(), ...(userId ? { userId } : {}) },
+            $setOnInsert: { visitorId },
+          };
+          if (!touchOnly) {
+            update.$inc = { sessionCount: 1 };
+          } else {
+            update.$setOnInsert.sessionCount = 1;
+          }
+          await Visitor.updateOne({ visitorId }, update, { upsert: true });
+        } catch (err) {
+          console.error("Background startSession error:", err);
+        }
+      });
+      return;
+    }
+
+    const [existingVisitor, userDoc] = await Promise.all([
+      Visitor.findOne({ visitorId }),
+      User.findById(userId).lean(),
+    ]);
+
+    let visitor = existingVisitor;
     if (!visitor) {
       visitor = new Visitor({
         visitorId,
         sessionCount: 1,
-        ...(userId ? { userId } : {}),
+        userId,
       });
       await visitor.save();
     } else {
       visitor.lastActiveAt = new Date();
-      if (!touchOnly) {
-        visitor.sessionCount += 1;
-      }
-      if (userId && (!visitor.userId || String(visitor.userId) !== String(userId))) {
+      visitor.sessionCount += 1;
+      if (!visitor.userId || String(visitor.userId) !== String(userId)) {
         visitor.userId = userId;
       }
       await visitor.save();
     }
 
     let resolvedVisitorId = visitorId;
-    if (userId) {
-      const userDoc = await User.findById(userId).lean();
-      if (userDoc) {
-        resolvedVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
-      }
+    if (userDoc && (!existingVisitor || String(existingVisitor.userId || '') !== String(userId))) {
+      resolvedVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
     }
 
     res.status(200).json({ success: true, visitorId: resolvedVisitorId });
@@ -84,114 +107,122 @@ exports.trackEvent = async (req, res) => {
       return res.status(400).json({ success: false, message: "Missing required fields" });
     }
 
-    let effectiveVisitorId = visitorId;
-    let visitor = await Visitor.findOne({ visitorId });
+    // Respond immediately (< 5ms) so analytics & Google Sheets sync never block UX
+    res.status(200).json({ success: true, visitorId });
 
-    if (userId) {
-      const alreadyLinkedToThisUser = visitor && String(visitor.userId) === String(userId);
-      if (!alreadyLinkedToThisUser) {
-        const userDoc = await User.findById(userId).lean();
-        if (userDoc) {
-          effectiveVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
-          visitor = await Visitor.findOne({ visitorId: effectiveVisitorId });
-        }
-      }
-    }
+    setImmediate(async () => {
+      try {
+        let effectiveVisitorId = visitorId;
+        let visitor = await Visitor.findOne({ visitorId });
 
-    const event = new AnalyticsEvent({
-      visitorId: effectiveVisitorId,
-      sessionId,
-      eventType,
-      page,
-      country,
-      visaType,
-      userId: userId || visitor?.userId || null,
-      applicationId,
-      metadata,
-    });
-    await event.save();
-
-    // Update Visitor details based on event
-    let updateFields = { lastActiveAt: new Date(), currentPage: page || '/' };
-    if (userId) updateFields.userId = userId;
-    if (country) updateFields.country = country;
-    
-    const actualDraftDetails = draftDetails || metadata?.draftDetails;
-    if (actualDraftDetails) {
-      if (actualDraftDetails.travelDate) updateFields.draftTravelDate = new Date(actualDraftDetails.travelDate);
-      if (actualDraftDetails.returnDate) updateFields.draftReturnDate = new Date(actualDraftDetails.returnDate);
-      if (actualDraftDetails.travellerCount !== undefined) updateFields.draftTravellerCount = Number(actualDraftDetails.travellerCount);
-      if (actualDraftDetails.nameEntered !== undefined) updateFields.draftNameEntered = actualDraftDetails.nameEntered;
-    }
-    
-    // Status resolution logic
-    const statusPriority = {
-      'Abandoned': 0,
-      'Active': 1,
-      'Registered': 2,
-      'Application Started': 3,
-      'Document Pending': 4,
-      'Payment Pending': 5,
-      'Payment Completed': 6,
-      'Submitted': 7,
-      'Under Review': 8,
-      'Rejected': 9,
-      'Approved': 10
-    };
-
-    let newStatus = 'Active';
-    if (eventType === 'registration_completed') newStatus = 'Registered';
-    else if (eventType === 'start_application') newStatus = 'Application Started';
-    else if (eventType === 'document_uploaded') newStatus = 'Payment Pending';
-    else if (eventType === 'payment_started') newStatus = 'Payment Pending';
-    else if (eventType === 'payment_completed') newStatus = 'Payment Completed';
-    else if (eventType === 'application_submitted') newStatus = 'Submitted';
-    else if (eventType === 'application_approved') newStatus = 'Approved';
-    else if (eventType === 'application_rejected') newStatus = 'Rejected';
-
-    if (!visitor) {
-      visitor = new Visitor({
-        visitorId: effectiveVisitorId,
-        currentPage: page || '/',
-        ...(userId ? { userId } : {}),
-      });
-      await visitor.save();
-    }
-    
-    if (visitor) {
-      const currentPriority = statusPriority[visitor.status] || 0;
-      const newPriority = statusPriority[newStatus] || 0;
-      if (newPriority > currentPriority) {
-        updateFields.status = newStatus;
-      }
-      const updatedVisitor = await Visitor.findOneAndUpdate(
-        { visitorId: effectiveVisitorId },
-        { $set: updateFields },
-        { new: true }
-      );
-
-      // Sync to Google Sheets instantly on important events to keep draft live
-      if (updatedVisitor && (['draft_updated', 'country_selected', 'start_application', 'login_completed', 'registration_completed'].includes(eventType))) {
-        try {
-          const googleSheetsService = require('../services/googleSheetsService');
-          let userObj = {};
-          if (updatedVisitor.userId) {
-             userObj = await User.findById(updatedVisitor.userId) || {};
+        if (userId) {
+          const alreadyLinkedToThisUser = visitor && String(visitor.userId) === String(userId);
+          if (!alreadyLinkedToThisUser) {
+            const userDoc = await User.findById(userId).lean();
+            if (userDoc) {
+              effectiveVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
+              visitor = await Visitor.findOne({ visitorId: effectiveVisitorId });
+            }
           }
-          await googleSheetsService.upsertRow(
-            { visitor: updatedVisitor, user: userObj, application: {}, transaction: {} },
-            process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o'
-          );
-        } catch(e) {
-          console.error("Failed to sync draft to Google Sheets:", e);
         }
-      }
-    }
 
-    res.status(200).json({ success: true, visitorId: effectiveVisitorId });
+        const event = new AnalyticsEvent({
+          visitorId: effectiveVisitorId,
+          sessionId,
+          eventType,
+          page,
+          country,
+          visaType,
+          userId: userId || visitor?.userId || null,
+          applicationId,
+          metadata,
+        });
+        await event.save();
+
+        // Update Visitor details based on event
+        let updateFields = { lastActiveAt: new Date(), currentPage: page || '/' };
+        if (userId) updateFields.userId = userId;
+        if (country) updateFields.country = country;
+        
+        const actualDraftDetails = draftDetails || metadata?.draftDetails;
+        if (actualDraftDetails) {
+          if (actualDraftDetails.travelDate) updateFields.draftTravelDate = new Date(actualDraftDetails.travelDate);
+          if (actualDraftDetails.returnDate) updateFields.draftReturnDate = new Date(actualDraftDetails.returnDate);
+          if (actualDraftDetails.travellerCount !== undefined) updateFields.draftTravellerCount = Number(actualDraftDetails.travellerCount);
+          if (actualDraftDetails.nameEntered !== undefined) updateFields.draftNameEntered = actualDraftDetails.nameEntered;
+        }
+        
+        const statusPriority = {
+          'Abandoned': 0,
+          'Active': 1,
+          'Registered': 2,
+          'Application Started': 3,
+          'Document Pending': 4,
+          'Payment Pending': 5,
+          'Payment Completed': 6,
+          'Submitted': 7,
+          'Under Review': 8,
+          'Rejected': 9,
+          'Approved': 10
+        };
+
+        let newStatus = 'Active';
+        if (eventType === 'registration_completed') newStatus = 'Registered';
+        else if (eventType === 'start_application') newStatus = 'Application Started';
+        else if (eventType === 'document_uploaded') newStatus = 'Payment Pending';
+        else if (eventType === 'payment_started') newStatus = 'Payment Pending';
+        else if (eventType === 'payment_completed') newStatus = 'Payment Completed';
+        else if (eventType === 'application_submitted') newStatus = 'Submitted';
+        else if (eventType === 'application_approved') newStatus = 'Approved';
+        else if (eventType === 'application_rejected') newStatus = 'Rejected';
+
+        if (!visitor) {
+          visitor = new Visitor({
+            visitorId: effectiveVisitorId,
+            currentPage: page || '/',
+            ...(userId ? { userId } : {}),
+          });
+          await visitor.save();
+        }
+        
+        if (visitor) {
+          const currentPriority = statusPriority[visitor.status] || 0;
+          const newPriority = statusPriority[newStatus] || 0;
+          if (newPriority > currentPriority) {
+            updateFields.status = newStatus;
+          }
+          const updatedVisitor = await Visitor.findOneAndUpdate(
+            { visitorId: effectiveVisitorId },
+            { $set: updateFields },
+            { new: true }
+          );
+
+          // Sync to Google Sheets in background on important events
+          if (updatedVisitor && (['draft_updated', 'country_selected', 'start_application', 'login_completed', 'registration_completed'].includes(eventType))) {
+            try {
+              const googleSheetsService = require('../services/googleSheetsService');
+              let userObj = {};
+              if (updatedVisitor.userId) {
+                userObj = await User.findById(updatedVisitor.userId).lean() || {};
+              }
+              await googleSheetsService.upsertRow(
+                { visitor: updatedVisitor, user: userObj, application: {}, transaction: {} },
+                process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o'
+              );
+            } catch (e) {
+              console.error("Failed to sync draft to Google Sheets:", e);
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Background trackEvent error:", err);
+      }
+    });
   } catch (error) {
     console.error("Error in trackEvent:", error);
-    res.status(500).json({ success: false });
+    if (!res.headersSent) {
+      res.status(500).json({ success: false });
+    }
   }
 };
 
@@ -1011,7 +1042,10 @@ exports.getRegisteredUserDetails = async (req, res) => {
         sessionsCount: visitors.reduce((s, v) => s + (Number(v.sessionCount) || 1), 0),
         eventsCount: events.length,
       },
-      applications,
+      applications: applications.map((a) => ({
+        ...a,
+        status: resolveEffectiveApplicationStatus(a),
+      })),
       travelerProfiles,
       visitors,
       journey,

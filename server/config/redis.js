@@ -1,8 +1,11 @@
 const { createClient } = require('redis');
 const logger = require('../utils/logger');
 
-const RAW_REDIS_URL = (process.env.REDIS_URL || '').trim();
-const REDIS_URL = RAW_REDIS_URL.replace(/^redis-cli\s+-u\s+/i, '').trim();
+const getRedisUrl = () =>
+  (process.env.REDIS_URL || '')
+    .trim()
+    .replace(/^redis-cli\s+-u\s+/i, '')
+    .trim();
 
 let client = null;
 let isConnected = false;
@@ -13,7 +16,8 @@ let hasLoggedUnavailable = false;
  * Never throws or blocks server startup if Redis is unreachable.
  */
 const initRedis = async () => {
-  if (!REDIS_URL) {
+  const redisUrl = getRedisUrl();
+  if (!redisUrl) {
     if (!hasLoggedUnavailable) {
       hasLoggedUnavailable = true;
       logger.warn('REDIS_URL not set — running with in-memory L1 cache only');
@@ -23,10 +27,10 @@ const initRedis = async () => {
 
   if (client) return client;
 
-  const isTls = REDIS_URL.startsWith('rediss://');
+  const isTls = redisUrl.startsWith('rediss://');
 
   client = createClient({
-    url: REDIS_URL,
+    url: redisUrl,
     socket: {
       connectTimeout: 3000,
       ...(isTls ? { tls: true, rejectUnauthorized: false } : {}),
@@ -70,7 +74,7 @@ const initRedis = async () => {
 const getRedisClient = () => (client && isConnected && client.isReady ? client : null);
 
 const getRedisStatus = () => {
-  if (!REDIS_URL) return 'disabled';
+  if (!getRedisUrl()) return 'disabled';
   return isConnected && client && client.isReady ? 'connected' : 'disconnected';
 };
 

@@ -15,6 +15,86 @@ import {
   resolveSyntheticRead,
 } from "../../utils/notifications";
 
+const NOTIF_CACHE_PREFIX = "vv_notif_cache_";
+const NOTIF_DEDUPE_MS = 10000;
+const notifInFlight = new Map();
+const notifLastFetched = new Map();
+
+const readCachedNotifications = (userId) => {
+  if (!userId || typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(`${NOTIF_CACHE_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeCachedNotifications = (userId, items) => {
+  if (!userId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${NOTIF_CACHE_PREFIX}${userId}`, JSON.stringify(items));
+    window.dispatchEvent(new CustomEvent("vv-notif-updated", { detail: { userId, items } }));
+  } catch {
+    /* ignore storage quota errors */
+  }
+};
+
+const fetchUserNotificationsShared = async (userId, userEmail) => {
+  const key = `${userId}:${userEmail || ""}`;
+  const lastAt = notifLastFetched.get(key) || 0;
+  if (Date.now() - lastAt < NOTIF_DEDUPE_MS) {
+    const cached = readCachedNotifications(userId);
+    if (cached.length > 0) return cached;
+  }
+
+  if (notifInFlight.has(key)) {
+    return notifInFlight.get(key);
+  }
+
+  const promise = (async () => {
+    const results = await Promise.allSettled([
+      api.get("/blog/me/notifications?limit=6"),
+      api.get("/users/applications"),
+      api.get("/users/payments/my-transactions"),
+      userEmail
+        ? api.get(`/support/conversations/client/chat?email=${encodeURIComponent(userEmail)}`)
+        : Promise.resolve({ data: { success: true, conversation: null } }),
+    ]);
+
+    const blogRes = results[0].status === "fulfilled" ? results[0].value : null;
+    const appRes = results[1].status === "fulfilled" ? results[1].value : null;
+    const txRes = results[2].status === "fulfilled" ? results[2].value : null;
+    const supportRes = results[3].status === "fulfilled" ? results[3].value : null;
+
+    const merged = [
+      ...mapBlogNotifications(blogRes?.data?.data || []),
+      ...mapApplicationNotifications(appRes?.data?.applications || []),
+      ...mapTransactionNotifications(txRes?.data?.transactions || []),
+      ...mapSupportNotifications(supportRes?.data?.conversation || null),
+    ]
+      .sort((a, b) => {
+        const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return bTime - aTime;
+      })
+      .slice(0, 12);
+
+    notifLastFetched.set(key, Date.now());
+    writeCachedNotifications(userId, merged);
+    return merged;
+  })();
+
+  notifInFlight.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    notifInFlight.delete(key);
+  }
+};
+
 const NotificationBell = ({ className = "", onOpen }) => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -23,12 +103,23 @@ const NotificationBell = ({ className = "", onOpen }) => {
 
   const buttonRef = useRef(null);
   const dropdownRef = useRef(null);
-  const [notifications, setNotifications] = useState([]);
+  const [notifications, setNotifications] = useState(() => readCachedNotifications(user?.id));
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [dropdownPosition, setDropdownPosition] = useState({ top: 76, right: 16 });
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [markingNotificationsRead, setMarkingNotificationsRead] = useState(false);
   const [notificationReadKeys, setNotificationReadKeys] = useState(() => readNotificationKeys());
+
+  useEffect(() => {
+    if (user?.id) {
+      const cached = readCachedNotifications(user.id);
+      if (cached.length > 0) {
+        setNotifications((prev) => (prev.length > 0 ? prev : cached));
+      }
+    } else {
+      setNotifications([]);
+    }
+  }, [user?.id]);
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
@@ -75,38 +166,20 @@ const NotificationBell = ({ className = "", onOpen }) => {
   useEffect(() => {
     let alive = true;
 
+    const handleSharedUpdate = (ev) => {
+      if (alive && ev?.detail?.userId === user?.id && Array.isArray(ev.detail.items)) {
+        setNotifications(ev.detail.items);
+      }
+    };
+    window.addEventListener("vv-notif-updated", handleSharedUpdate);
+
     const loadNotifications = async () => {
       if (!user?.id) return;
-      setNotificationsLoading(true);
+      // Only show spinner if we don't already have cached notifications
+      setNotificationsLoading((prev) => (notifications.length === 0 ? true : prev));
       try {
-        const [blogRes, appRes, txRes, supportRes] = await Promise.all([
-          api.get("/blog/me/notifications?limit=6"),
-          api.get("/users/applications"),
-          api.get("/users/payments/my-transactions"),
-          user?.email
-            ? api.get(`/support/conversations/client/chat?email=${encodeURIComponent(user.email)}`)
-            : Promise.resolve({ data: { success: true, conversation: null } }),
-        ]);
-
+        const merged = await fetchUserNotificationsShared(user.id, user.email);
         if (!alive) return;
-
-        const merged = [
-          ...mapBlogNotifications(blogRes.data?.data || []),
-          ...mapApplicationNotifications(appRes.data?.applications || []),
-          ...mapTransactionNotifications(txRes.data?.transactions || []),
-          ...mapSupportNotifications(supportRes.data?.conversation || null),
-        ]
-          .map((item) => ({
-            ...item,
-            read: resolveSyntheticRead(item, notificationReadKeys),
-          }))
-          .sort((a, b) => {
-            const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-            const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-            return bTime - aTime;
-          })
-          .slice(0, 12);
-
         setNotifications(merged);
       } catch (error) {
         if (alive) {
@@ -120,12 +193,17 @@ const NotificationBell = ({ className = "", onOpen }) => {
     loadNotifications();
     return () => {
       alive = false;
+      window.removeEventListener("vv-notif-updated", handleSharedUpdate);
     };
-  }, [user?.id, user?.email, notificationReadKeys]);
+  }, [user?.id, user?.email]);
 
   if (!isAuthenticated) return null;
 
-  const unreadNotifications = notifications.filter((item) => !item.read);
+  const resolvedNotifications = notifications.map((item) => ({
+    ...item,
+    read: resolveSyntheticRead(item, notificationReadKeys),
+  }));
+  const unreadNotifications = resolvedNotifications.filter((item) => !item.read);
 
   const handleNotificationClick = async (notification) => {
     try {
@@ -187,7 +265,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
         <div className="flex items-center justify-center px-5 py-8 text-[#607938]">
           <Loader2 size={18} className="animate-spin" />
         </div>
-      ) : notifications.length === 0 ? (
+      ) : resolvedNotifications.length === 0 ? (
         <div className="px-5 py-8 text-center">
           <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[#dfd2bc] text-[#6E6A59] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
             <Bell size={18} />
@@ -198,7 +276,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
           </p>
         </div>
       ) : (
-        notifications.map((notification) => {
+        resolvedNotifications.map((notification) => {
           const NotificationIcon = notification.icon || Bell;
           const isUnread = !notification.read;
           return (
@@ -224,7 +302,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
                   <span
-                    className={`truncate text-sm ${
+                    className={`notif-item-title truncate text-sm ${
                       isUnread ? "font-extrabold text-[#1a1813]" : "font-semibold text-[#6E6A59]"
                     }`}
                   >
@@ -233,7 +311,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
                   {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-[#607938]" />}
                 </span>
                 <span
-                  className={`mt-0.5 block text-xs leading-relaxed ${
+                  className={`notif-item-body mt-0.5 block text-xs leading-relaxed ${
                     isUnread ? "font-semibold text-[#2D2B22]" : "font-normal text-[#6E6A59]/90"
                   }`}
                 >
@@ -241,7 +319,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
                 </span>
                 {notification.body && (
                   <span
-                    className={`mt-1 block line-clamp-2 text-xs ${
+                    className={`notif-item-body mt-1 block line-clamp-2 text-xs ${
                       isUnread ? "font-medium text-[#3b382c]" : "text-[#6E6A59]/75"
                     }`}
                   >
@@ -249,7 +327,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
                   </span>
                 )}
                 <span
-                  className={`mt-1.5 block text-[11px] ${
+                  className={`notif-item-time mt-1.5 block text-[11px] ${
                     isUnread ? "font-bold text-[#607938]" : "font-medium text-[#6E6A59]/65"
                   }`}
                 >
@@ -289,13 +367,13 @@ const NotificationBell = ({ className = "", onOpen }) => {
       {notificationsOpen && createPortal(
         <div
           ref={dropdownRef}
-          className="fixed z-[300] w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-[20px] border border-[#2D2B22]/15 bg-[#EEDFC7] text-[#2D2B22] shadow-[0_22px_54px_rgba(45,43,34,0.3),0_4px_12px_rgba(45,43,34,0.14)]"
+          className="notif-dropdown fixed z-[300] w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-[20px] border border-[#2D2B22]/15 bg-[#EEDFC7] text-[#2D2B22] shadow-[0_22px_54px_rgba(45,43,34,0.3),0_4px_12px_rgba(45,43,34,0.14)]"
           style={{ top: dropdownPosition.top, right: dropdownPosition.right }}
         >
           <div className="flex items-center justify-between border-b border-[#2D2B22]/12 bg-[#EEDFC7] px-5 py-4">
             <div>
-              <h3 className="text-base font-extrabold text-[#2D2B22]">Notifications</h3>
-              <p className="text-xs font-medium text-[#6E6A59]">
+              <h3 className="notif-panel-heading text-base font-extrabold text-[#2D2B22]">Notifications</h3>
+              <p className="notif-panel-subtitle text-xs font-medium text-[#6E6A59]">
                 {unreadNotifications.length
                   ? `${unreadNotifications.length} unread update${unreadNotifications.length === 1 ? "" : "s"}`
                   : "You are all caught up"}
@@ -305,7 +383,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
               type="button"
               disabled={!unreadNotifications.length || markingNotificationsRead}
               onClick={handleMarkAllNotificationsRead}
-              className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#607938] transition-all hover:bg-[#607938]/12 hover:text-[#4e632d] active:translate-y-[1px] disabled:cursor-not-allowed disabled:text-[#6E6A59]/50 disabled:hover:bg-transparent"
+              className="notif-action-btn rounded-lg px-2.5 py-1 text-xs font-bold text-[#607938] transition-all hover:bg-[#607938]/12 hover:text-[#4e632d] active:translate-y-[1px] disabled:cursor-not-allowed disabled:text-[#6E6A59]/50 disabled:hover:bg-transparent"
             >
               Mark all read
             </button>

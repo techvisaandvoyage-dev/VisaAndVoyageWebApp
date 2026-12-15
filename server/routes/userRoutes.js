@@ -34,6 +34,7 @@ const {
   deleteAccountVerifyCaptcha
 } = require('../controllers/userController');
 const { protect } = require('../middleware/authMiddleware');
+const { cacheResponse, invalidateUserOnSuccess } = require('../middleware/cache');
 const upload = require('../utils/uploadConfig');
 const { uploadOptimizer, processFiles, saveDocumentsToDisk } = require('../utils/uploadOptimizer');
 const {
@@ -98,15 +99,18 @@ router.post('/popup/verify-otp', authVerifyLimiter, popupVerifyOtp);
 router.post('/popup/complete-signup', authVerifyLimiter, popupCompleteSignup);
 
 // Profile routes
-router.get('/profile', protect, getUserProfile);
-router.put('/profile/update', protect, updateUserProfile);
-router.put('/profile/complete', protect, completeUserProfile);
+const profileCache = cacheResponse({ namespace: 'userProfile', ttl: 300, l1Ttl: 30, perUser: true });
+const invalidateProfile = invalidateUserOnSuccess('userProfile');
+
+router.get('/profile', protect, profileCache, getUserProfile);
+router.put('/profile/update', protect, invalidateProfile, updateUserProfile);
+router.put('/profile/complete', protect, invalidateProfile, completeUserProfile);
 router.post('/profile/phone/request-otp', protect, otpSendLimiter, requestProfilePhoneOtp);
-router.post('/profile/phone/verify-otp', protect, authVerifyLimiter, verifyProfilePhoneOtp);
+router.post('/profile/phone/verify-otp', protect, authVerifyLimiter, invalidateProfile, verifyProfilePhoneOtp);
 router.post('/profile/email/request-otp', protect, otpSendLimiter, requestProfileEmailOtp);
-router.post('/profile/email/verify-otp', protect, authVerifyLimiter, verifyProfileEmailOtp);
-router.post('/profile/upload-image', protect, upload.single('profileImage'), uploadProfileImage);
-router.delete('/profile/remove-image', protect, removeProfileImage);
+router.post('/profile/email/verify-otp', protect, authVerifyLimiter, invalidateProfile, verifyProfileEmailOtp);
+router.post('/profile/upload-image', protect, upload.single('profileImage'), invalidateProfile, uploadProfileImage);
+router.delete('/profile/remove-image', protect, invalidateProfile, removeProfileImage);
 router.post('/profile/reset-request', protect, otpSendLimiter, resetPasswordRequest);
 router.put('/change-password', protect, authVerifyLimiter, changePassword);
 
@@ -126,27 +130,32 @@ router.post('/profile/delete/verify-security-check', protect, deleteAccountVerif
 router.delete('/profile', protect, deleteAccountLimiter, deleteUserAccount);
 
 // Application routes
-router.post('/application', protect, uploadOptimizer.array('documents', 5), processFiles, submitApplication);
-router.post('/application/checkout-draft', protect, createCheckoutDraft);
-router.put('/applications/:id', protect, updateUserApplication);
+const userAppsCache = cacheResponse({ namespace: 'userApps', ttl: 300, l1Ttl: 30, perUser: true });
+const invalidateUserApps = invalidateUserOnSuccess('userApps', 'userTx');
+
+router.post('/application', protect, uploadOptimizer.array('documents', 5), processFiles, invalidateUserApps, submitApplication);
+router.post('/application/checkout-draft', protect, invalidateUserApps, createCheckoutDraft);
+router.put('/applications/:id', protect, invalidateUserApps, updateUserApplication);
 router.post(
   '/applications/:id/documents',
   protect,
   handleDocumentUploadMiddleware,
   saveDocumentsToDisk,
+  invalidateUserApps,
   appendApplicationDocuments
 );
 router.get('/applications/:id/travelers/:travelerNo/visa-download', downloadTravelerVisaFile);
 router.get('/applications/:id/receipt', protect, downloadApplicationReceipt);
-router.get('/applications/:id', protect, getUserApplicationById);
-router.get('/applications', protect, getUserApplications);
+router.get('/applications/:id', protect, userAppsCache, getUserApplicationById);
+router.get('/applications', protect, userAppsCache, getUserApplications);
 
 // Payment Routes
-router.post('/payments/create-order', protect, createOrder);
-router.post('/payments/verify', protect, verifyPayment);
-router.post('/payments/reconcile', protect, reconcilePayment);
-router.post('/payments/cancel', protect, cancelPayment);
-router.post('/payments/fail', protect, failPayment);
-router.get('/payments/my-transactions', protect, getMyTransactions);
+const userTxCache = cacheResponse({ namespace: 'userTx', ttl: 300, l1Ttl: 30, perUser: true });
+router.post('/payments/create-order', protect, invalidateUserApps, createOrder);
+router.post('/payments/verify', protect, invalidateUserApps, verifyPayment);
+router.post('/payments/reconcile', protect, invalidateUserApps, reconcilePayment);
+router.post('/payments/cancel', protect, invalidateUserApps, cancelPayment);
+router.post('/payments/fail', protect, invalidateUserApps, failPayment);
+router.get('/payments/my-transactions', protect, userTxCache, getMyTransactions);
 
 module.exports = router;

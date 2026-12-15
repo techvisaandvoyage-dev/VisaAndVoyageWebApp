@@ -4,6 +4,7 @@ const { invalidateCache } = require('../middleware/cache');
 
 // Automatically invalidate relevant public caches after any successful admin mutation
 const ADMIN_MUTATION_CACHE_MAP = [
+  { prefix: '/applications', namespaces: ['userApps', 'userTx'] },
   { prefix: '/countries', namespaces: ['countries', 'config'] },
   { prefix: '/visa', namespaces: ['countries', 'visaTypes'] },
   { prefix: '/settings', namespaces: ['config', 'countries'] },

@@ -3,7 +3,7 @@ const router = express.Router();
 const { protect, requireAdmin } = require('../middleware/authMiddleware');
 const optionalAuth = require('../middleware/optionalAuth');
 const requireUser = require('../middleware/requireUser');
-const { cacheResponse, invalidateOnSuccess } = require('../middleware/cache');
+const { cacheResponse, invalidateOnSuccess, invalidateUserOnSuccess } = require('../middleware/cache');
 const {
   commentCreateLimiter,
   likeLimiter,
@@ -37,8 +37,8 @@ router.get('/me/bookmarks', protect, requireUser, extra.listBookmarks);
 router.post('/me/bookmarks/:blogId', protect, requireUser, likeLimiter, extra.addBookmark);
 router.delete('/me/bookmarks/:blogId', protect, requireUser, extra.removeBookmark);
 
-router.get('/me/notifications', protect, requireUser, extra.listNotifications);
-router.patch('/me/notifications/read', protect, requireUser, extra.markNotificationsRead);
+router.get('/me/notifications', protect, requireUser, cacheResponse({ namespace: 'userBlogNotif', ttl: 120, l1Ttl: 20, perUser: true }), extra.listNotifications);
+router.patch('/me/notifications/read', protect, requireUser, invalidateUserOnSuccess('userBlogNotif'), extra.markNotificationsRead);
 
 router.get('/', blogReadLimiter, blogCache, postCtrl.listBlogs);
 router.post('/', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, postCtrl.createBlog);
