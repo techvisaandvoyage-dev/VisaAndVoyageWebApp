@@ -16,9 +16,14 @@ import {
 } from "../../utils/notifications";
 
 const NOTIF_CACHE_PREFIX = "vv_notif_cache_";
-const NOTIF_DEDUPE_MS = 10000;
+const NOTIF_DEDUPE_MS = 20000;
 const notifInFlight = new Map();
 const notifLastFetched = new Map();
+
+const isValidReactComponent = (icon) =>
+  typeof icon === "function" || Boolean(icon && typeof icon === "object" && icon.$$typeof);
+
+const resolveNotificationIcon = (icon) => (isValidReactComponent(icon) ? icon : Bell);
 
 const readCachedNotifications = (userId) => {
   if (!userId || typeof window === "undefined") return [];
@@ -26,7 +31,12 @@ const readCachedNotifications = (userId) => {
     const raw = window.localStorage.getItem(`${NOTIF_CACHE_PREFIX}${userId}`);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) =>
+      item && typeof item === "object" && !isValidReactComponent(item.icon)
+        ? { ...item, icon: undefined }
+        : item
+    );
   } catch {
     return [];
   }
@@ -35,7 +45,10 @@ const readCachedNotifications = (userId) => {
 const writeCachedNotifications = (userId, items) => {
   if (!userId || typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(`${NOTIF_CACHE_PREFIX}${userId}`, JSON.stringify(items));
+    const serializable = Array.isArray(items)
+      ? items.map(({ icon: _ignoredIcon, ...rest }) => rest)
+      : [];
+    window.localStorage.setItem(`${NOTIF_CACHE_PREFIX}${userId}`, JSON.stringify(serializable));
     window.dispatchEvent(new CustomEvent("vv-notif-updated", { detail: { userId, items } }));
   } catch {
     /* ignore storage quota errors */
@@ -55,25 +68,13 @@ const fetchUserNotificationsShared = async (userId, userEmail) => {
   }
 
   const promise = (async () => {
-    const results = await Promise.allSettled([
-      api.get("/blog/me/notifications?limit=6"),
-      api.get("/users/applications"),
-      api.get("/users/payments/my-transactions"),
-      userEmail
-        ? api.get(`/support/conversations/client/chat?email=${encodeURIComponent(userEmail)}`)
-        : Promise.resolve({ data: { success: true, conversation: null } }),
-    ]);
-
-    const blogRes = results[0].status === "fulfilled" ? results[0].value : null;
-    const appRes = results[1].status === "fulfilled" ? results[1].value : null;
-    const txRes = results[2].status === "fulfilled" ? results[2].value : null;
-    const supportRes = results[3].status === "fulfilled" ? results[3].value : null;
+    const { data } = await api.get("/users/notifications-feed");
 
     const merged = [
-      ...mapBlogNotifications(blogRes?.data?.data || []),
-      ...mapApplicationNotifications(appRes?.data?.applications || []),
-      ...mapTransactionNotifications(txRes?.data?.transactions || []),
-      ...mapSupportNotifications(supportRes?.data?.conversation || null),
+      ...mapBlogNotifications(data?.blogNotifications || []),
+      ...mapApplicationNotifications(data?.applications || []),
+      ...mapTransactionNotifications(data?.transactions || []),
+      ...mapSupportNotifications(data?.conversation || null),
     ]
       .sort((a, b) => {
         const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
@@ -267,34 +268,34 @@ const NotificationBell = ({ className = "", onOpen }) => {
         </div>
       ) : resolvedNotifications.length === 0 ? (
         <div className="px-5 py-8 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[#dfd2bc] text-[#6E6A59] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--ink,#2D2B22)_10%,transparent)] bg-[var(--surface-bg,#E4D3B7)] text-[var(--mu,#6E6A59)]">
             <Bell size={18} />
           </div>
-          <p className="text-sm font-bold text-[#2D2B22]">No notifications yet</p>
-          <p className="mt-1 text-xs text-[#6E6A59]">
+          <p className="text-sm font-bold text-[var(--ink,#2D2B22)]">No notifications yet</p>
+          <p className="mt-1 text-xs text-[var(--mu,#6E6A59)]">
             Replies, application updates, payments, and support messages will show here.
           </p>
         </div>
       ) : (
         resolvedNotifications.map((notification) => {
-          const NotificationIcon = notification.icon || Bell;
+          const NotificationIcon = resolveNotificationIcon(notification.icon);
           const isUnread = !notification.read;
           return (
             <button
               key={notification.id}
               type="button"
               onClick={() => handleNotificationClick(notification)}
-              className={`flex w-full items-start gap-3 border-b border-[#2D2B22]/10 last:border-b-0 px-4 py-3 text-left transition-colors hover:bg-[#e5d4b7] active:bg-[#dfd2bc] ${
+              className={`flex w-full items-start gap-3 border-b border-[color-mix(in_srgb,var(--ink,#2D2B22)_9%,transparent)] last:border-b-0 border-l-[3px] px-4 py-3 text-left transition-colors ${
                 isUnread
-                  ? "bg-[#f6ebda] shadow-[inset_3px_0_0_#607938]"
-                  : "bg-[#EEDFC7]"
+                  ? "border-l-[var(--ac,#607938)] bg-[color-mix(in_srgb,var(--ac,#607938)_8%,var(--bg,#EEDFC7))] hover:bg-[color-mix(in_srgb,var(--ac,#607938)_13%,var(--bg,#EEDFC7))]"
+                  : "border-l-transparent bg-[var(--bg,#EEDFC7)] hover:bg-[color-mix(in_srgb,var(--ink,#2D2B22)_4%,var(--bg,#EEDFC7))]"
               }`}
             >
               <span
-                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border shadow-[inset_1px_2px_4px_rgba(45,43,34,0.14)] ${
+                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${
                   isUnread
-                    ? "border-[#607938]/35 bg-[#dfd2bc] text-[#4e632d]"
-                    : "border-[#2D2B22]/10 bg-[#dfd2bc]/70 text-[#6E6A59]"
+                    ? "border-[color-mix(in_srgb,var(--ac,#607938)_30%,transparent)] bg-[color-mix(in_srgb,var(--ac,#607938)_14%,var(--bg,#EEDFC7))] text-[var(--ac,#607938)]"
+                    : "border-[color-mix(in_srgb,var(--ink,#2D2B22)_10%,transparent)] bg-[color-mix(in_srgb,var(--ink,#2D2B22)_5%,var(--bg,#EEDFC7))] text-[var(--mu,#6E6A59)]"
                 }`}
               >
                 <NotificationIcon size={16} />
@@ -303,16 +304,16 @@ const NotificationBell = ({ className = "", onOpen }) => {
                 <span className="flex items-center gap-2">
                   <span
                     className={`notif-item-title truncate text-sm ${
-                      isUnread ? "font-extrabold text-[#1a1813]" : "font-semibold text-[#6E6A59]"
+                      isUnread ? "font-bold text-[var(--ink,#2D2B22)]" : "font-medium text-[var(--mu,#6E6A59)]"
                     }`}
                   >
                     {notification.title || "Notification"}
                   </span>
-                  {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-[#607938]" />}
+                  {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--ac,#607938)]" />}
                 </span>
                 <span
                   className={`notif-item-body mt-0.5 block text-xs leading-relaxed ${
-                    isUnread ? "font-semibold text-[#2D2B22]" : "font-normal text-[#6E6A59]/90"
+                    isUnread ? "font-semibold text-[var(--ink,#2D2B22)]" : "font-normal text-[var(--mu,#6E6A59)]"
                   }`}
                 >
                   {notification.subtitle || "You have a new update."}
@@ -320,7 +321,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
                 {notification.body && (
                   <span
                     className={`notif-item-body mt-1 block line-clamp-2 text-xs ${
-                      isUnread ? "font-medium text-[#3b382c]" : "text-[#6E6A59]/75"
+                      isUnread ? "font-medium text-[var(--ink,#2D2B22)] opacity-85" : "text-[var(--mu,#6E6A59)] opacity-80"
                     }`}
                   >
                     {notification.body}
@@ -328,7 +329,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
                 )}
                 <span
                   className={`notif-item-time mt-1.5 block text-[11px] ${
-                    isUnread ? "font-bold text-[#607938]" : "font-medium text-[#6E6A59]/65"
+                    isUnread ? "font-bold text-[var(--ac,#607938)]" : "font-medium text-[var(--mu,#6E6A59)] opacity-70"
                   }`}
                 >
                   {formatNotificationTime(notification.createdAt)}
@@ -367,13 +368,13 @@ const NotificationBell = ({ className = "", onOpen }) => {
       {notificationsOpen && createPortal(
         <div
           ref={dropdownRef}
-          className="notif-dropdown fixed z-[300] w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-[20px] border border-[#2D2B22]/15 bg-[#EEDFC7] text-[#2D2B22] shadow-[0_22px_54px_rgba(45,43,34,0.3),0_4px_12px_rgba(45,43,34,0.14)]"
+          className="notif-dropdown fixed z-[300] w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-[20px] border border-[color-mix(in_srgb,var(--ink,#2D2B22)_14%,transparent)] bg-[var(--bg,#EEDFC7)] text-[var(--ink,#2D2B22)] shadow-[0_22px_54px_rgba(45,43,34,0.24),0_4px_12px_rgba(45,43,34,0.12)]"
           style={{ top: dropdownPosition.top, right: dropdownPosition.right }}
         >
-          <div className="flex items-center justify-between border-b border-[#2D2B22]/12 bg-[#EEDFC7] px-5 py-4">
+          <div className="flex items-center justify-between border-b border-[color-mix(in_srgb,var(--ink,#2D2B22)_10%,transparent)] bg-[var(--surface-bg,#E4D3B7)] px-5 py-3.5">
             <div>
-              <h3 className="notif-panel-heading text-base font-extrabold text-[#2D2B22]">Notifications</h3>
-              <p className="notif-panel-subtitle text-xs font-medium text-[#6E6A59]">
+              <h3 className="notif-panel-heading text-base font-extrabold text-[var(--ink,#2D2B22)]">Notifications</h3>
+              <p className="notif-panel-subtitle text-xs font-medium text-[var(--mu,#6E6A59)]">
                 {unreadNotifications.length
                   ? `${unreadNotifications.length} unread update${unreadNotifications.length === 1 ? "" : "s"}`
                   : "You are all caught up"}
@@ -383,7 +384,7 @@ const NotificationBell = ({ className = "", onOpen }) => {
               type="button"
               disabled={!unreadNotifications.length || markingNotificationsRead}
               onClick={handleMarkAllNotificationsRead}
-              className="notif-action-btn rounded-lg px-2.5 py-1 text-xs font-bold text-[#607938] transition-all hover:bg-[#607938]/12 hover:text-[#4e632d] active:translate-y-[1px] disabled:cursor-not-allowed disabled:text-[#6E6A59]/50 disabled:hover:bg-transparent"
+              className="notif-action-btn rounded-lg px-2.5 py-1 text-xs font-bold text-[var(--ac,#607938)] transition-colors hover:bg-[color-mix(in_srgb,var(--ac,#607938)_12%,transparent)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
             >
               Mark all read
             </button>

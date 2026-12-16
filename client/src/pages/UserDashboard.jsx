@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   PlusCircle, Clock, CheckCircle, FileText, ChevronRight, ChevronDown, Check, Calendar, Search, Filter,
   TrendingUp, Globe, ArrowLeft, User, Mail, Smartphone, Download, Users, Star, Pencil, Trash2, ShieldCheck,
-  Upload, ExternalLink, LogOut, AlertTriangle, ArrowUpDown, Eye, Plane,
+  Upload, ExternalLink, LogOut, AlertTriangle, ArrowUpDown, Eye, Plane, X,
 } from "lucide-react";
 import CompactDateRangePicker from "../components/application/CompactDateRangePicker";
 import "../components/application/compactApplication.css";
@@ -151,12 +151,20 @@ const DEFAULT_DASHBOARD_PAGE_COPY = {
   stepVisaLabel: "Visa",
 };
 
+const hydratedDashboardUsers = new Set();
+const dashboardTravelersCache = new Map();
+const dashboardRequiredDocsCache = {};
+
 const UserDashboard = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, sessionAuthMethod, logout } = useAuthStore();
   const { bookings, fetchUserApplications } = useDataStore();
   const { showToast } = useUIStore();
+  const currentUserId = String(user?._id || user?.id || "").trim();
+  const hasWarmDashboard = Boolean(
+    currentUserId && (hydratedDashboardUsers.has(currentUserId) || bookings.length > 0)
+  );
 
   const [dashCopy, setDashCopy] = useState(() =>
     readConfigCache("dashboard-copy", DEFAULT_DASHBOARD_PAGE_COPY)
@@ -208,7 +216,14 @@ const UserDashboard = () => {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [sortBy, setSortBy] = useState("travel");
+  const [sortBy, setSortBy] = useState(() => {
+    try {
+      const saved = window.sessionStorage.getItem("vv_dashboard_sort");
+      return saved === "travel" || saved === "oldest" || saved === "applied" ? saved : "applied";
+    } catch {
+      return "applied";
+    }
+  });
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const sortMenuRef = useRef(null);
   const [travelRange, setTravelRange] = useState({ from: "", to: "" });
@@ -222,7 +237,7 @@ const UserDashboard = () => {
   });
   const [dateUpdating, setDateUpdating] = useState(false);
   const [payModalBooking, setPayModalBooking] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(user) && !hasWarmDashboard);
   const [dashContactOpen, setDashContactOpen] = useState(false);
   const [dashContactMode, setDashContactMode] = useState("phone");
   const [uploadSettings, setUploadSettings] = useState(() =>
@@ -232,9 +247,15 @@ const UserDashboard = () => {
       showTravelerDetails: true,
     })
   );
-  const [requiredDocsByCountry, setRequiredDocsByCountry] = useState({});
-  const [travelers, setTravelers] = useState([]);
-  const [travelersLoading, setTravelersLoading] = useState(true);
+  const [requiredDocsByCountry, setRequiredDocsByCountry] = useState(() => ({
+    ...dashboardRequiredDocsCache,
+  }));
+  const [travelers, setTravelers] = useState(() =>
+    currentUserId ? dashboardTravelersCache.get(currentUserId) || [] : []
+  );
+  const [travelersLoading, setTravelersLoading] = useState(() =>
+    currentUserId ? !dashboardTravelersCache.has(currentUserId) : false
+  );
   const [travelerModalOpen, setTravelerModalOpen] = useState(false);
   const [editingTravelerId, setEditingTravelerId] = useState("");
   const [travelerForm, setTravelerForm] = useState({ ...travelerFormDefaults });
@@ -261,37 +282,79 @@ const UserDashboard = () => {
   }, [sortMenuOpen]);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      import("./ProfilePage").catch(() => {});
+      import("./ApplicationDetails").catch(() => {});
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
     const loadData = async () => {
-      setLoading(true);
-      setTravelersLoading(true);
+      const uid = String(user?._id || user?.id || "").trim();
+      const warm = Boolean(
+        uid && (hydratedDashboardUsers.has(uid) || (useDataStore.getState().bookings?.length || 0) > 0)
+      );
+      if (!warm) {
+        setLoading(true);
+      }
+      if (uid && !dashboardTravelersCache.has(uid)) {
+        setTravelersLoading(true);
+      }
+
       try {
-        const cfg = await fetchAndCacheConfig(
-          "upload-settings",
-          "/config/upload-settings",
-          (d) => (d?.success && d?.config ? d.config : null),
-          true
-        );
+        const shouldSkipTravelers =
+          hasConfigCache("upload-settings") &&
+          readConfigCache("upload-settings", null)?.showTravelerDetails === false;
+
+        const [cfg, travelersRes] = await Promise.all([
+          fetchAndCacheConfig(
+            "upload-settings",
+            "/config/upload-settings",
+            (d) => (d?.success && d?.config ? d.config : null),
+            true
+          ),
+          shouldSkipTravelers
+            ? Promise.resolve(null)
+            : api.get("/travelers").catch(() => null),
+          fetchUserApplications(),
+        ]);
+
+        if (!alive) return;
         if (cfg) {
           setUploadSettings(cfg);
         }
         const shouldShowTravelerDetails = cfg?.showTravelerDetails !== false;
-        if (shouldShowTravelerDetails) {
-          const travelersRes = await api.get("/travelers");
-          setTravelers(Array.isArray(travelersRes?.data?.travelers) ? travelersRes.data.travelers : []);
-        } else {
+        if (shouldShowTravelerDetails && travelersRes) {
+          const nextTravelers = Array.isArray(travelersRes?.data?.travelers)
+            ? travelersRes.data.travelers
+            : [];
+          setTravelers(nextTravelers);
+          if (uid) dashboardTravelersCache.set(uid, nextTravelers);
+        } else if (!shouldShowTravelerDetails) {
           setTravelers([]);
         }
-        await fetchUserApplications();
+        if (uid) hydratedDashboardUsers.add(uid);
       } catch (error) {
         console.error("Failed to load dashboard data:", error);
       } finally {
-        setLoading(false);
-        setTravelersLoading(false);
+        if (alive) {
+          setLoading(false);
+          setTravelersLoading(false);
+        }
       }
     };
 
     if (user) loadData();
-    else setLoading(false);
+    else {
+      setLoading(false);
+      setTravelersLoading(false);
+    }
+
+    return () => {
+      alive = false;
+    };
   }, [user, fetchUserApplications]);
 
   useEffect(() => {
@@ -369,6 +432,7 @@ const UserDashboard = () => {
         const next = { ...prev };
         entries.forEach(([countryId, docs]) => {
           next[countryId] = docs;
+          dashboardRequiredDocsCache[countryId] = docs;
         });
         return next;
       });
@@ -427,6 +491,24 @@ const UserDashboard = () => {
     if (booking.status === "rejected" || resolvedStatus === "rejected") return "rejected";
     if (resolvedStatus === "review") return "review";
     return "pending";
+  };
+
+  const getAppliedTimestamp = (booking) => {
+    const raw = booking?.appliedAt || booking?.createdAt || booking?.submittedAt;
+    if (raw) {
+      const ms = new Date(raw).getTime();
+      if (Number.isFinite(ms)) return ms;
+    }
+    const oid = String(booking?._id || booking?.id || "").trim();
+    if (/^[a-fA-F0-9]{24}$/.test(oid)) {
+      return parseInt(oid.slice(0, 8), 16) * 1000;
+    }
+    return 0;
+  };
+
+  const getNumericAppId = (booking) => {
+    const num = Number(String(booking?.applicationId || "").replace(/\D/g, ""));
+    return Number.isFinite(num) ? num : 0;
   };
 
   const getTravelDaysDelta = (iso) => {
@@ -538,7 +620,10 @@ const UserDashboard = () => {
           booking.email,
           travelerText,
           namesText,
-          booking.googleDriveLink ? "drive link added" : "",
+          uploadSettings.enableGDriveUpload &&
+          (booking.googleDriveLink || booking.gdriveLink || docs.some((d) => String(d?.gdriveLink || "").trim()))
+            ? "drive link added"
+            : "",
           derivedProgress?.hasMissingPassport ? "no passport doc pending" : "",
           buildDateSearchText(booking.travelDate),
           buildDateSearchText(booking.returnDate),
@@ -568,10 +653,46 @@ const UserDashboard = () => {
     })
     .sort((a, b) => {
       if (sortBy === "travel") {
-        return getTravelDaysDelta(a.booking.travelDate) - getTravelDaysDelta(b.booking.travelDate);
+        const da = getTravelDaysDelta(a.booking.travelDate);
+        const db = getTravelDaysDelta(b.booking.travelDate);
+        const aFuture = Number.isFinite(da) && da >= 0;
+        const bFuture = Number.isFinite(db) && db >= 0;
+        if (aFuture !== bFuture) return aFuture ? -1 : 1;
+        if (aFuture && bFuture) return da - db;
+        const aPast = Number.isFinite(da);
+        const bPast = Number.isFinite(db);
+        if (aPast !== bPast) return aPast ? -1 : 1;
+        if (aPast && bPast && da !== db) return db - da;
       }
-      return new Date(b.booking.createdAt || 0) - new Date(a.booking.createdAt || 0);
+      const timeDiff = getAppliedTimestamp(b.booking) - getAppliedTimestamp(a.booking);
+      const idDiff = getNumericAppId(b.booking) - getNumericAppId(a.booking);
+      if (sortBy === "oldest") {
+        if (timeDiff !== 0) return -timeDiff;
+        return -idDiff;
+      }
+      if (timeDiff !== 0) return timeDiff;
+      return idDiff;
     });
+
+  const hasActiveFilters = Boolean(
+    statusFilter !== "all" || searchQuery.trim() || travelRange.from || travelRange.to
+  );
+
+  const clearAllFilters = () => {
+    setStatusFilter("all");
+    setSearchQuery("");
+    setTravelRange({ from: "", to: "" });
+  };
+
+  const handleSortChange = (nextSort) => {
+    setSortBy(nextSort);
+    setSortMenuOpen(false);
+    try {
+      window.sessionStorage.setItem("vv_dashboard_sort", nextSort);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const stats = {
     total: enrichedBookings.length,
@@ -690,14 +811,17 @@ const UserDashboard = () => {
     const todayYmd = toYmdString(new Date());
     const existingFrom = toYmdString(booking.travelDate);
     const existingTo = toYmdString(booking.returnDate);
+    const delta = getTravelDaysDelta(booking.travelDate);
+    const defaultNotice =
+      delta === 0
+        ? `Your selected travel date (${fmtDate(booking.travelDate)}) is today. Select a new travel date below if you want to reschedule before paying.`
+        : `Your selected travel date (${fmtDate(booking.travelDate)}) has already passed. Please select a future travel date to continue with payment.`;
     setDateModal({
       open: true,
       booking,
       from: existingFrom && existingFrom >= todayYmd ? existingFrom : "",
       to: existingTo && existingTo >= todayYmd ? existingTo : "",
-      notice:
-        options.notice ||
-        `Your selected travel date (${fmtDate(booking.travelDate)}) has already passed. Please select a future travel date to continue with payment.`,
+      notice: options.notice || defaultNotice,
       openPayAfterSave: Boolean(options.openPayAfterSave),
     });
   };
@@ -753,7 +877,7 @@ const UserDashboard = () => {
     }
   };
 
-  if (loading || !dashCopyReady) {
+  if (loading || (!dashCopyReady && !hasWarmDashboard)) {
     return <AtlasLoader />;
   }
 
@@ -777,21 +901,23 @@ const UserDashboard = () => {
         </button>
       </div>
       <main className="flex-1 min-w-0">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+        <div className="max-w-[1200px] mx-auto px-[14px] sm:px-6 pt-0 pb-8">
+          <div className="sticky top-[60px] sm:top-[72px] z-30 -mx-[14px] px-[14px] sm:-mx-4 sm:px-4 pt-3.5 pb-2.5 mb-2 bg-background flex items-center">
+            <button
+              type="button"
+              onClick={() => navigate("/", { replace: true })}
+              className="ud-back group"
+              id="back-to-home-btn"
+            >
+              <ArrowLeft size={18} className="group-hover:-translate-x-[3px] transition-transform duration-150" />
+              <span>Back</span>
+            </button>
+          </div>
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             className="ud-bp-wrap"
           >
-            <button
-              type="button"
-              onClick={() => navigate("/", { replace: true })}
-              className="ud-back"
-              id="back-to-home-btn"
-            >
-              <ArrowLeft size={16} />
-              {dashCopy.backToHomepageText || "Back to homepage"}
-            </button>
 
             <section className="ud-hero">
               <div>
@@ -928,7 +1054,8 @@ const UserDashboard = () => {
             <div className="ud-tabs-wrap">
               <div className="ud-tabs" role="group" aria-label="Filter applications by status">
                 {[
-                  { key: "pending", label: dashCopy.pendingActionLabel || "Pending", count: stats.pending },
+                  { key: "all", label: dashCopy.allStatusFilterLabel || "All", count: stats.total },
+                  { key: "pending", label: dashCopy.pendingActionLabel || "Pending Action", count: stats.pending },
                   { key: "review", label: dashCopy.underReviewLabel || "Under Review", count: stats.review },
                   { key: "approved", label: dashCopy.approvedLabel || "Approved", count: stats.approved },
                   { key: "rejected", label: dashCopy.rejectedFilterLabel || "Rejected", count: stats.rejected },
@@ -937,7 +1064,11 @@ const UserDashboard = () => {
                     key={tab.key}
                     type="button"
                     aria-pressed={statusFilter === tab.key}
-                    onClick={() => setStatusFilter((prev) => (prev === tab.key ? "all" : tab.key))}
+                    onClick={() =>
+                      setStatusFilter((prev) =>
+                        tab.key === "all" ? "all" : prev === tab.key ? "all" : tab.key
+                      )
+                    }
                   >
                     {tab.label} <span>{tab.count}</span>
                   </button>
@@ -996,22 +1127,44 @@ const UserDashboard = () => {
             {/* My Applications Toolbar & Boarding Pass Cards */}
             <div className="mb-8">
               <div className="ud-sec-h">
-                <h2 className="text-lg font-semibold text-text-primary">
-                  {dashCopy.myApplicationsTitle || "My Applications"}
-                </h2>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="text-lg font-semibold text-text-primary">
+                    {dashCopy.myApplicationsTitle || "My Applications"}
+                  </h2>
+                  <span className="ud-count-pill">
+                    {hasActiveFilters
+                      ? `${filteredBookings.length} of ${stats.total}`
+                      : stats.total}
+                  </span>
+                </div>
 
                 <div className="ud-tools">
-                  <label className="ud-field">
+                  <label className="ud-field ud-search-field">
                     <Search size={15} />
                     <input
                       type="text"
                       autoComplete="off"
-                      placeholder={dashCopy.searchCountryPlaceholder || "Search country..."}
+                      placeholder={
+                        dashCopy.searchCountryPlaceholder && dashCopy.searchCountryPlaceholder !== "Search country..."
+                          ? dashCopy.searchCountryPlaceholder
+                          : "Search country, App ID, status..."
+                      }
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       aria-label="Search applications"
                       id="dashboard-search"
                     />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        className="ud-search-clear"
+                        onClick={() => setSearchQuery("")}
+                        aria-label="Clear search"
+                        title="Clear search"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
                   </label>
                   <CompactDateRangePicker
                     departureDate={travelRange.from}
@@ -1042,8 +1195,10 @@ const UserDashboard = () => {
                       <ArrowUpDown size={15} />
                       <span>
                         {sortBy === "travel"
-                          ? dashCopy.sortTravelDateLabel || "Travel date"
-                          : dashCopy.sortRecentlyAppliedLabel || "Recently applied"}
+                          ? "Upcoming travel"
+                          : sortBy === "oldest"
+                            ? "Oldest applied"
+                            : dashCopy.sortRecentlyAppliedLabel || "Recently applied"}
                       </span>
                       <ChevronDown size={15} className="ud-sort-chevron" />
                     </button>
@@ -1051,8 +1206,9 @@ const UserDashboard = () => {
                     {sortMenuOpen && (
                       <div className="ud-sort-menu" role="listbox" aria-label="Sort options">
                         {[
-                          { value: "travel", label: dashCopy.sortTravelDateLabel || "Travel date" },
                           { value: "applied", label: dashCopy.sortRecentlyAppliedLabel || "Recently applied" },
+                          { value: "travel", label: "Upcoming travel" },
+                          { value: "oldest", label: "Oldest applied" },
                         ].map((opt) => (
                           <button
                             key={opt.value}
@@ -1060,10 +1216,7 @@ const UserDashboard = () => {
                             role="option"
                             aria-selected={sortBy === opt.value}
                             className={`ud-sort-option ${sortBy === opt.value ? "is-active" : ""}`}
-                            onClick={() => {
-                              setSortBy(opt.value);
-                              setSortMenuOpen(false);
-                            }}
+                            onClick={() => handleSortChange(opt.value)}
                           >
                             <span>{opt.label}</span>
                             {sortBy === opt.value && <Check size={14} />}
@@ -1075,20 +1228,87 @@ const UserDashboard = () => {
                 </div>
               </div>
 
+              {hasActiveFilters && (
+                <div className="ud-active-filters" aria-label="Active filters">
+                  {statusFilter !== "all" && (
+                    <button
+                      type="button"
+                      className="ud-filter-chip"
+                      onClick={() => setStatusFilter("all")}
+                    >
+                      <span>
+                        Status:{" "}
+                        {statusFilter === "pending"
+                          ? "Pending Action"
+                          : statusFilter === "review"
+                            ? "Under Review"
+                            : statusFilter === "approved"
+                              ? "Approved"
+                              : "Rejected"}
+                      </span>
+                      <X size={12} />
+                    </button>
+                  )}
+                  {searchQuery.trim() && (
+                    <button
+                      type="button"
+                      className="ud-filter-chip"
+                      onClick={() => setSearchQuery("")}
+                    >
+                      <span>Search: &ldquo;{searchQuery.trim()}&rdquo;</span>
+                      <X size={12} />
+                    </button>
+                  )}
+                  {(travelRange.from || travelRange.to) && (
+                    <button
+                      type="button"
+                      className="ud-filter-chip"
+                      onClick={() => setTravelRange({ from: "", to: "" })}
+                    >
+                      <span>
+                        Travel: {travelRange.from ? fmtDate(travelRange.from) : "Any"} →{" "}
+                        {travelRange.to ? fmtDate(travelRange.to) : "Any"}
+                      </span>
+                      <X size={12} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ud-clear-all-btn"
+                    onClick={clearAllFilters}
+                  >
+                    Clear all
+                  </button>
+                </div>
+              )}
+
               {filteredBookings.length === 0 ? (
                 <Card className="text-center py-12">
                   <Globe size={40} className="text-text-muted mx-auto mb-3" />
                   <p className="text-text-secondary">
-                    {dashCopy.noApplicationsFoundText || "No applications found."}
+                    {hasActiveFilters
+                      ? "No applications match your current filters."
+                      : dashCopy.noApplicationsFoundText || "No applications found."}
                   </p>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="mt-4"
-                    onClick={() => navigate("/", { replace: true })}
-                  >
-                    {dashCopy.startNewApplicationButtonText || "Start New Application"}
-                  </Button>
+                  {hasActiveFilters ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="mt-4"
+                      onClick={clearAllFilters}
+                    >
+                      Clear all filters
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="mt-4"
+                      onClick={() => navigate("/", { replace: true })}
+                    >
+                      {dashCopy.startNewApplicationButtonText || "Start New Application"}
+                    </Button>
+                  )}
                 </Card>
               ) : (
                 filteredBookings.map(({ booking, derivedProgress, resolvedStatus, category }, i) => {
@@ -1099,6 +1319,9 @@ const UserDashboard = () => {
                   const travellers = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
                   const hasDrive = Boolean(rootDrive) || travellers.some((entry) => String(entry?.gdriveLink || "").trim());
                   const countdown = getTravelCountdownText(booking.travelDate);
+                  const travelDelta = getTravelDaysDelta(booking.travelDate);
+                  const isTravelPassed = !isPaid && travelDelta < 0;
+                  const canUpdateTravelDate = !isPaid && travelDelta <= 0;
 
                   const tCount = Math.max(1, Number(booking?.travellerCount || 1), travellers.length);
                   const allTravelersApproved =
@@ -1171,7 +1394,7 @@ const UserDashboard = () => {
                         </span>
                         <span className="ud-ii">
                           <Calendar size={16} />
-                          <span>{dashCopy.appliedLabel || "Applied:"} {fmtDate(booking.createdAt)}</span>
+                          <span>{dashCopy.appliedLabel || "Applied:"} {fmtDate(booking.appliedAt || booking.createdAt)}</span>
                         </span>
                         <span className="ud-ii">
                           <Plane size={16} />
@@ -1257,7 +1480,7 @@ const UserDashboard = () => {
                           </div>
                         </div>
 
-                        {!isPaid && getTravelDaysDelta(booking.travelDate) < 0 ? (
+                        {isTravelPassed ? (
                           <span className="ud-expired-pill">{dashCopy.travelDatePassedText || "Travel date passed"}</span>
                         ) : (
                           countdown && <span className="ud-countdown">{countdown}</span>
@@ -1293,16 +1516,24 @@ const UserDashboard = () => {
                         </div>
                       </div>
 
-                      {/* Prominent Expired Travel Date Banner for Unpaid Applications */}
-                      {!isPaid && getTravelDaysDelta(booking.travelDate) < 0 && (
+                      {/* Prominent Update/Expired Travel Date Banner for Unpaid Applications */}
+                      {canUpdateTravelDate && (
                         <div className="ud-expired-banner" onClick={(e) => e.stopPropagation()}>
                           <div className="ud-expired-info">
                             <span className="ud-expired-ic" aria-hidden="true">
                               <AlertTriangle size={17} />
                             </span>
                             <div className="ud-expired-text">
-                              <strong>{dashCopy.travelDatePassedText || "Travel date passed"} ({fmtDate(booking.travelDate)})</strong>
-                              <span>{dashCopy.expiredDateSubtitle || "Update your travel date before completing payment."}</span>
+                              <strong>
+                                {travelDelta === 0
+                                  ? `Travel date is today (${fmtDate(booking.travelDate)})`
+                                  : `${dashCopy.travelDatePassedText || "Travel date passed"} (${fmtDate(booking.travelDate)})`}
+                              </strong>
+                              <span>
+                                {travelDelta === 0
+                                  ? "Update your travel date before payment if you need more processing time."
+                                  : dashCopy.expiredDateSubtitle || "Update your travel date before completing payment."}
+                              </span>
                             </div>
                           </div>
                           <button
@@ -1379,7 +1610,7 @@ const UserDashboard = () => {
               type="text"
               value={travelerForm.fullName}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, fullName: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             />
           </div>
           <div>
@@ -1388,7 +1619,7 @@ const UserDashboard = () => {
               type="date"
               value={travelerForm.dateOfBirth}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, dateOfBirth: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             />
           </div>
           <div>
@@ -1396,7 +1627,7 @@ const UserDashboard = () => {
             <select
               value={travelerForm.gender}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, gender: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             >
               <option value="">Select gender</option>
               <option value="Male">Male</option>
@@ -1410,7 +1641,7 @@ const UserDashboard = () => {
               type="text"
               value={travelerForm.passportNumber}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, passportNumber: e.target.value.toUpperCase() }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             />
           </div>
           <div>
@@ -1419,7 +1650,7 @@ const UserDashboard = () => {
               type="date"
               value={travelerForm.passportExpiryDate}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, passportExpiryDate: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             />
           </div>
           <div>
@@ -1428,7 +1659,7 @@ const UserDashboard = () => {
               type="text"
               value={travelerForm.nationality}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, nationality: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             />
           </div>
           <div>
@@ -1436,7 +1667,7 @@ const UserDashboard = () => {
             <select
               value={travelerForm.relationship}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, relationship: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             >
               <option value="Self">Self</option>
               <option value="Family member">Family member</option>
@@ -1449,7 +1680,7 @@ const UserDashboard = () => {
               type="text"
               value={travelerForm.mobileNumber}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, mobileNumber: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             />
           </div>
           <div className="sm:col-span-2">
@@ -1458,10 +1689,10 @@ const UserDashboard = () => {
               type="email"
               value={travelerForm.email}
               onChange={(e) => setTravelerForm((prev) => ({ ...prev, email: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-primary outline-none focus:border-cyan/50"
+              className="w-full rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-primary ![box-shadow:var(--master-inner-drop-shadow)] outline-none focus:border-cyan/50"
             />
           </div>
-          <label className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm text-text-secondary">
+          <label className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-border bg-[var(--bg,#EEDFC7)] px-3 py-2 text-sm text-text-secondary ![box-shadow:var(--master-inner-drop-shadow)]">
             <input
               type="checkbox"
               checked={travelerForm.isDefault}

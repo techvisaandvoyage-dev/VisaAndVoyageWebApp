@@ -139,22 +139,119 @@ const SkeletonCard = () => (
   </div>
 );
 
+const BLOG_LIST_STORAGE_KEY = "vv_blog_list_cache";
+
+const loadStoredBlogCache = () => {
+  try {
+    const raw = window.sessionStorage.getItem(BLOG_LIST_STORAGE_KEY);
+    if (!raw) return new Map();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Map(parsed) : new Map();
+  } catch {
+    return new Map();
+  }
+};
+
+const blogListCache =
+  typeof window !== "undefined" ? loadStoredBlogCache() : new Map();
+
+const saveBlogCache = (key, entry) => {
+  blogListCache.set(key, entry);
+  try {
+    window.sessionStorage.setItem(
+      BLOG_LIST_STORAGE_KEY,
+      JSON.stringify(Array.from(blogListCache.entries()).slice(-10))
+    );
+  } catch {
+    /* ignore storage quota errors */
+  }
+};
+
 const BlogListingPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeCategory = searchParams.get("category") || "all";
   const sortKey = searchParams.get("sort") || "latest";
   const searchTerm = searchParams.get("q") || "";
+  const listCacheKey = `${activeCategory}|${sortKey}|${searchTerm}`;
+  const cachedList = blogListCache.get(listCacheKey);
 
   const [categories, setCategories] = useState([]);
-  const [posts, setPosts] = useState([]);
-  const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
-  const [loading, setLoading] = useState(true);
+  const [posts, setPosts] = useState(() => cachedList?.posts || []);
+  const [page, setPage] = useState(() => cachedList?.page || 1);
+  const [pagination, setPagination] = useState(
+    () => cachedList?.pagination || { page: 1, pages: 1, total: 0 }
+  );
+  const [loading, setLoading] = useState(() => !cachedList);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchDraft, setSearchDraft] = useState(searchTerm);
   const catScrollRef = useRef(null);
+  const heroBackRef = useRef(null);
+  const searchWrapRef = useRef(null);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
+  const [showStickyBack, setShowStickyBack] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  useEffect(() => {
+    const q = searchDraft.trim().toLowerCase();
+    if (!q) {
+      setSuggestions([]);
+      return undefined;
+    }
+
+    const localMatches = posts
+      .filter((p) => {
+        const t = String(p.title || "").toLowerCase();
+        const c = String(p.category?.name || "").toLowerCase();
+        return t.includes(q) || c.includes(q);
+      })
+      .slice(0, 6);
+    setSuggestions(localMatches);
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const { data } = await api.get("/blog", { params: { q: searchDraft.trim(), limit: 6 } });
+        if (active && data?.success && Array.isArray(data.data)) {
+          setSuggestions(data.data.slice(0, 6));
+        }
+      } catch {
+        /* keep local matches */
+      }
+    }, 180);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchDraft, posts]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const el = heroBackRef.current;
+      if (!el) return;
+      const navHeight = window.innerWidth < 768 ? 60 : 72;
+      setShowStickyBack(el.getBoundingClientRect().bottom <= navHeight);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -181,8 +278,17 @@ const BlogListingPage = () => {
         const { data } = await api.get("/blog", { params });
         if (data.success) {
           const items = Array.isArray(data.data) ? data.data : [];
-          setPosts((prev) => (append ? [...prev, ...items] : items));
-          setPagination(data.pagination || { page: targetPage, pages: 1, total: items.length });
+          const nextPagination = data.pagination || { page: targetPage, pages: 1, total: items.length };
+          setPosts((prev) => {
+            const nextPosts = append ? [...prev, ...items] : items;
+            saveBlogCache(listCacheKey, {
+              posts: nextPosts,
+              page: targetPage,
+              pagination: nextPagination,
+            });
+            return nextPosts;
+          });
+          setPagination(nextPagination);
         }
       } catch (err) {
         if (!append) setPosts([]);
@@ -195,16 +301,24 @@ const BlogListingPage = () => {
   );
 
   useEffect(() => {
+    const cached = blogListCache.get(listCacheKey);
+    if (cached && Array.isArray(cached.posts) && cached.posts.length > 0) {
+      setPosts(cached.posts);
+      setPage(cached.page || 1);
+      setPagination(cached.pagination || { page: 1, pages: 1, total: cached.posts.length });
+      setLoading(false);
+      return;
+    }
     setPage(1);
     loadPosts(1, false);
-  }, [loadPosts]);
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, []);
+  }, [loadPosts, listCacheKey]);
 
   useEffect(() => {
     document.title = "Visa Blog | visavo.in";
+    const timer = window.setTimeout(() => {
+      import("./BlogDetailsPage").catch(() => {});
+    }, 150);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const navItems = useMemo(
@@ -253,6 +367,7 @@ const BlogListingPage = () => {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    setSearchFocused(false);
     setParam("q", searchDraft.trim());
   };
 
@@ -263,8 +378,8 @@ const BlogListingPage = () => {
       <Navbar />
 
       {/* ── Hero banner ─────────────────────────────────────── */}
-      <section className="relative overflow-hidden">
-        <div className="absolute inset-0">
+      <section className="relative z-20">
+        <div className="absolute inset-0 overflow-hidden">
           <img
             src={DEFAULT_HERO_IMAGE}
             alt=""
@@ -274,14 +389,14 @@ const BlogListingPage = () => {
           <div className="absolute inset-0 bg-gradient-to-br from-[#2D2B22]/85 via-[#2D2B22]/72 to-[#4e632d]/80" />
         </div>
 
-        <div className="relative mx-auto max-w-7xl px-4 pt-4 pb-12 sm:px-6 sm:pt-8 sm:pb-24 text-center text-white">
-          <div className="mb-5 sm:mb-10 flex justify-start">
+        <div className="relative mx-auto max-w-7xl px-4 pt-4 pb-12 sm:px-6 sm:pt-5 sm:pb-24 text-center text-white">
+          <div ref={heroBackRef} className="mb-5 sm:mb-12 flex justify-start">
             <Link
               to="/"
               className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border border-[#2D2B22]/15 bg-[#EEDFC7] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] shadow-[2px_4px_10px_rgba(45,43,34,0.28)] transition-all hover:-translate-y-px hover:bg-[#f5ead8] active:translate-y-[1px] active:bg-[#dfd2bc]"
             >
               <ArrowLeft size={15} />
-              <span>Back to Home</span>
+              <span>Back</span>
             </Link>
           </div>
 
@@ -303,28 +418,68 @@ const BlogListingPage = () => {
           </motion.div>
 
           {/* Search */}
-          <form
-            onSubmit={handleSearchSubmit}
-            className="mx-auto mt-6 sm:mt-8 flex max-w-xl items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7]/95 p-1 sm:p-1.5 shadow-[0_14px_36px_rgba(25,24,18,0.35)] backdrop-blur"
-          >
-            <span className="pl-2.5 sm:pl-3 text-[#607938] shrink-0">
-              <Search size={17} />
-            </span>
-            <input
-              type="search"
-              value={searchDraft}
-              onChange={(e) => setSearchDraft(e.target.value)}
-              placeholder="Search articles, countries, visas…"
-              className="blog-search-input min-w-0 flex-1 border-none bg-transparent px-1.5 py-2 sm:px-2 sm:py-2.5 text-[13.5px] sm:text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] outline-none"
-              aria-label="Search blog posts"
-            />
-            <button
-              type="submit"
-              className="blog-search-input shrink-0 rounded-lg sm:rounded-xl bg-[#607938] px-3.5 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-[2px_3px_6px_rgba(45,43,34,0.22)] transition-all hover:bg-[#536930] active:translate-y-[1px]"
+          <div ref={searchWrapRef} className="relative z-40 mx-auto mt-6 sm:mt-8 max-w-xl">
+            <form
+              onSubmit={handleSearchSubmit}
+              className="flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7]/95 p-1 sm:p-1.5 shadow-[0_14px_36px_rgba(25,24,18,0.35)] backdrop-blur"
             >
-              Search
-            </button>
-          </form>
+              <span className="pl-2.5 sm:pl-3 text-[#607938] shrink-0">
+                <Search size={17} />
+              </span>
+              <input
+                type="search"
+                value={searchDraft}
+                onFocus={() => setSearchFocused(true)}
+                onChange={(e) => {
+                  setSearchDraft(e.target.value);
+                  setSearchFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setSearchFocused(false);
+                }}
+                placeholder="Search articles, countries, visas…"
+                style={{ outline: "none", boxShadow: "none" }}
+                className="blog-search-input min-w-0 flex-1 border-none bg-transparent px-1.5 py-2 sm:px-2 sm:py-2.5 text-[13.5px] sm:text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                aria-label="Search blog posts"
+                autoComplete="off"
+              />
+              <button
+                type="submit"
+                className="blog-search-input shrink-0 rounded-lg sm:rounded-xl bg-[#607938] px-3.5 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-[2px_3px_6px_rgba(45,43,34,0.22)] transition-all hover:bg-[#536930] active:translate-y-[1px]"
+              >
+                Search
+              </button>
+            </form>
+
+            {searchFocused && searchDraft.trim().length > 0 && (
+              <div className="absolute left-0 right-0 top-full mt-2 overflow-hidden rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] text-left shadow-[0_18px_40px_rgba(25,24,18,0.28)]">
+                {suggestions.length > 0 ? (
+                  <div className="max-h-72 overflow-y-auto divide-y divide-[#2D2B22]/10">
+                    {suggestions.map((post) => (
+                      <Link
+                        key={post._id || post.slug}
+                        to={`/blog/${post.slug}`}
+                        onClick={() => setSearchFocused(false)}
+                        className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm text-[#2D2B22] transition-colors hover:bg-[#dfd2bc]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-[#2D2B22]">{post.title}</p>
+                          {post.category?.name && (
+                            <p className="text-[11px] font-medium text-[#607938]">{post.category.name}</p>
+                          )}
+                        </div>
+                        <ArrowRight size={14} className="shrink-0 text-[#6E6A59]" />
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="px-4 py-3 text-xs font-medium text-[#6E6A59]">
+                    No matching articles found for &ldquo;{searchDraft.trim()}&rdquo;
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Soft separator under hero */}
@@ -332,26 +487,38 @@ const BlogListingPage = () => {
       </section>
 
       {/* ── Category bar ────────────────────────────────────── */}
-      <div className="sticky top-[60px] md:top-[72px] z-30 bg-[#dfd2bc] shadow-[0_10px_20px_-6px_rgba(45,43,34,0.14)]">
-        <div className="relative mx-auto max-w-7xl flex items-center">
-          {canScrollPrev && (
-            <div className="absolute left-0 inset-y-0 z-10 flex items-center pl-2 pr-4 bg-gradient-to-r from-[#dfd2bc] via-[#dfd2bc]/95 to-transparent">
-              <button
-                type="button"
-                onClick={() => scrollCategoryBar(-1)}
-                aria-label="Previous categories"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#2D2B22]/15 bg-[#EEDFC7] text-[#607938] shadow-[2px_3px_6px_rgba(45,43,34,0.2)] transition-transform active:scale-95 hover:bg-[#f5ead8]"
+      <div className="sticky top-[60px] md:top-[72px] z-10 bg-[#dfd2bc] shadow-[0_10px_20px_-6px_rgba(45,43,34,0.14)]">
+        <div className="mx-auto max-w-7xl flex items-center">
+          {showStickyBack && (
+            <div className="shrink-0 pl-4 sm:pl-6 pr-2.5 py-2 sm:py-2.5 border-r border-[#2D2B22]/10">
+              <Link
+                to="/"
+                className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 rounded-[10px] sm:rounded-[12px] bg-[#EEDFC7] pl-2.5 pr-3 sm:pl-3 sm:pr-3.5 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] shadow-[2px_3px_6px_rgba(45,43,34,0.16)] transition-all hover:text-[#607938] active:translate-y-[1px] active:bg-[#dfd2bc]"
               >
-                <ChevronLeft size={16} strokeWidth={2.5} />
-              </button>
+                <ArrowLeft size={15} />
+                <span>Back</span>
+              </Link>
             </div>
           )}
+          <div className="relative flex-1 min-w-0 flex items-center">
+            {canScrollPrev && (
+              <div className="absolute left-0 inset-y-0 z-10 flex items-center pl-2 pr-4 bg-gradient-to-r from-[#dfd2bc] via-[#dfd2bc]/95 to-transparent">
+                <button
+                  type="button"
+                  onClick={() => scrollCategoryBar(-1)}
+                  aria-label="Previous categories"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[#2D2B22]/15 bg-[#EEDFC7] text-[#607938] shadow-[2px_3px_6px_rgba(45,43,34,0.2)] transition-transform active:scale-95 hover:bg-[#f5ead8]"
+                >
+                  <ChevronLeft size={16} strokeWidth={2.5} />
+                </button>
+              </div>
+            )}
 
-          <div
-            ref={catScrollRef}
-            onScroll={updateCatScrollButtons}
-            className="flex w-full items-center gap-1.5 sm:gap-2 overflow-x-auto px-3 py-2 sm:px-6 sm:py-2.5 no-scrollbar scroll-smooth"
-          >
+            <div
+              ref={catScrollRef}
+              onScroll={updateCatScrollButtons}
+              className="flex w-full items-center gap-1.5 sm:gap-2 overflow-x-auto px-3 py-2 sm:px-4 sm:py-2.5 no-scrollbar scroll-smooth"
+            >
             {navItems.map((item) => {
               const isActive = activeCategory === item.slug || activeCategory === item._id;
               return (
@@ -360,7 +527,7 @@ const BlogListingPage = () => {
                   onClick={() => setParam("category", item.slug)}
                   className={`blog-category-tab flex-none whitespace-nowrap h-[36px] sm:h-[44px] px-3.5 sm:px-[18px] rounded-[11px] sm:rounded-[14px] text-[13px] sm:text-[15px] transition-all duration-200 ${
                     isActive
-                      ? "bg-[#EEDFC7] font-semibold text-[#607938] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.28),inset_-1px_-1px_3px_rgba(110,106,89,0.25)]"
+                      ? "bg-[#EEDFC7] font-semibold text-[#607938] ![box-shadow:var(--master-inner-drop-shadow)]"
                       : "bg-transparent font-medium text-[#6E6A59] hover:text-[#2D2B22]"
                   }`}
                 >
@@ -382,6 +549,7 @@ const BlogListingPage = () => {
               </button>
             </div>
           )}
+          </div>
         </div>
       </div>
 

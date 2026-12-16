@@ -12,7 +12,7 @@
   --ac: var(--dp-accent);
   --ca-shadow: var(--master-outer-drop-shadow, 6px 6px 18px var(--dp-dark));
   --ca-raised: 2px 3px 6px color-mix(in srgb, var(--dp-ink, #2D2B22) 16%, transparent), 0 1px 2px color-mix(in srgb, var(--dp-ink, #2D2B22) 10%, transparent);
-  --ca-inset: inset 2px 3px 6px color-mix(in srgb, var(--dp-ink, #2D2B22) 22%, transparent), inset 0 1px 2px color-mix(in srgb, var(--dp-ink, #2D2B22) 14%, transparent);
+  --ca-inset: var(--master-inner-drop-shadow);
   --nb: var(--dp-header-bg);
   --nt: var(--dp-ink);
   --na: var(--dp-accent);
@@ -187,7 +187,7 @@
 .ca-page {
   max-width: 1200px;
   margin: auto;
-  padding: 24px 24px 64px;
+  padding: 0 24px 64px;
 }
 .ca-page *,
 .ca-page *::before,
@@ -213,9 +213,22 @@
    Heading & Back Button
    ========================================================================== */
 .ca-back-row {
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 72px;
+  z-index: 30;
   display: flex;
   align-items: center;
-  margin-bottom: 8px;
+  width: calc(100% + 32px);
+  margin: 0 -16px -8px;
+  padding: 14px 16px 10px;
+  background: var(--dp-bg, var(--bg));
+}
+@media (max-width: 640px) {
+  .ca-back-row {
+    top: 60px;
+    padding: 10px 16px 8px;
+  }
 }
 .ca-back {
   display: inline-flex;
@@ -263,7 +276,7 @@
 }
 .ca-back:active {
   transform: translateY(0);
-  box-shadow: inset 1px 2px 4px color-mix(in srgb, var(--dp-ink, #2D2B22) 22%, transparent);
+  box-shadow: var(--master-inner-drop-shadow);
 }
 .ca-heading h1 {
   font: 800 clamp(28px, 4vw, 38px)/1.15 var(--f);
@@ -489,7 +502,7 @@
 }
 .ca-input:focus {
   border-color: var(--dp-accent);
-  box-shadow: inset 2px 3px 6px color-mix(in srgb, var(--dp-ink, #2D2B22) 20%, transparent), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 25%, transparent);
+  box-shadow: var(--master-inner-drop-shadow, inset 3px 3px 7px var(--dp-dark), inset -3px -3px 7px var(--dp-light)), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 25%, transparent);
   background: var(--dp-bg, #EEDFC7);
 }
 .ca-input::placeholder {
@@ -521,7 +534,7 @@ select.ca-input {
 }
 .ca-select-trigger.is-open {
   border-color: var(--dp-accent);
-  box-shadow: inset 2px 3px 6px color-mix(in srgb, var(--dp-ink, #2D2B22) 20%, transparent), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 25%, transparent);
+  box-shadow: var(--master-inner-drop-shadow, inset 3px 3px 7px var(--dp-dark), inset -3px -3px 7px var(--dp-light)), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 25%, transparent);
 }
 .ca-select-chevron {
   flex: none;
@@ -624,7 +637,7 @@ select.ca-input {
 }
 .ca-date-trigger.is-active {
   border-color: var(--dp-accent);
-  box-shadow: inset 2px 3px 6px color-mix(in srgb, var(--dp-ink, #2D2B22) 20%, transparent), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 25%, transparent);
+  box-shadow: var(--master-inner-drop-shadow, inset 3px 3px 7px var(--dp-dark), inset -3px -3px 7px var(--dp-light)), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 25%, transparent);
 }
 .ca-date-val {
   color: var(--dp-ink);
@@ -747,7 +760,7 @@ select.ca-input {
   color: var(--dp-accent);
 }
 .ca-cal-nav-btn:active:not(:disabled) {
-  box-shadow: inset 1px 1px 3px color-mix(in srgb, var(--dp-ink, #2D2B22) 20%, transparent);
+  box-shadow: var(--master-inner-drop-shadow);
 }
 .ca-cal-nav-btn:disabled {
   opacity: 0.3;
@@ -924,7 +937,7 @@ select.ca-input {
   background: color-mix(in srgb, var(--dp-accent, #607938) 85%, #000000);
 }
 .ca-cal-done-btn:active {
-  box-shadow: inset 1px 2px 4px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--master-colored-btn-inner-drop-shadow);
 }
 .ca-stack {
   display: flex;
@@ -1090,7 +1103,7 @@ select.ca-input {
 }
 .ca-inline-name:focus {
   border-color: var(--dp-accent);
-  box-shadow: inset 2px 3px 6px color-mix(in srgb, var(--dp-ink, #2D2B22) 20%, transparent), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 25%, transparent);
+  box-shadow: var(--master-inner-drop-shadow, inset 3px 3px 7px var(--dp-dark), inset -3px -3px 7px var(--dp-light)), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 25%, transparent);
 }
 .ca-inline-name::placeholder {
   color: var(--dp-muted);
@@ -1289,7 +1302,7 @@ select.ca-input {
 .ca-upload.is-uploading {
   background: var(--dp-bg, #EEDFC7);
   border-color: color-mix(in srgb, var(--dp-accent, #607938) 55%, transparent);
-  box-shadow: inset 2px 3px 6px color-mix(in srgb, var(--dp-ink, #2D2B22) 20%, transparent), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 14%, transparent);
+  box-shadow: var(--master-inner-drop-shadow, inset 3px 3px 7px var(--dp-dark), inset -3px -3px 7px var(--dp-light)), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 14%, transparent);
 }
 .ca-upload.is-uploading::before {
   content: "";
@@ -1652,7 +1665,7 @@ select.ca-input {
 .ca-inline-name.is-invalid:focus {
   outline: none !important;
   border-color: #b91c1c !important;
-  box-shadow: inset 2px 3px 6px color-mix(in srgb, var(--dp-ink, #2D2B22) 20%, transparent), 0 0 0 2px rgba(185, 28, 28, 0.2) !important;
+  box-shadow: var(--master-inner-drop-shadow, inset 3px 3px 7px var(--dp-dark), inset -3px -3px 7px var(--dp-light)), 0 0 0 2px rgba(185, 28, 28, 0.2) !important;
 }
 .ca-inline-alert {
   display: flex;
@@ -1818,7 +1831,7 @@ select.ca-input {
    ========================================================================== */
 .ca-summary {
   position: sticky;
-  top: 88px;
+  top: 136px;
 }
 .ca-summary h2 {
   font-size: 20px;
@@ -1832,7 +1845,7 @@ select.ca-input {
   border-radius: 20px;
   padding: 20px 18px;
   text-align: center;
-  box-shadow: var(--master-outer-drop-shadow);
+  box-shadow: var(--master-outer-drop-shadow), var(--master-colored-inner-drop-shadow);
 }
 .ca-amount > * {
   display: block;
@@ -1923,10 +1936,11 @@ select.ca-input {
 .ca-fee-tooltip {
   pointer-events: none;
   position: absolute;
-  right: 0;
+  left: 0;
   top: 100%;
   margin-top: 6px;
-  width: 250px;
+  width: 224px;
+  max-width: calc(100vw - 3rem);
   border-radius: 16px;
   background: var(--dp-bg, #FAF3E8);
   border: 1px solid color-mix(in srgb, var(--dp-ink, #2D2B22) 14%, transparent);
@@ -2112,7 +2126,7 @@ body:has(.compact-application) .fab {
     border-radius: 20px;
     background: var(--dp-bg, #EEDFC7);
     border: 1px solid color-mix(in srgb, var(--dp-ink, #2D2B22) 12%, transparent);
-    box-shadow: 0 -4px 20px rgba(45, 43, 34, 0.22), 6px 6px 18px var(--dp-dark);
+    box-shadow: var(--master-outer-drop-shadow);
   }
   .ca-mobile-sticky-total {
     min-width: 0;

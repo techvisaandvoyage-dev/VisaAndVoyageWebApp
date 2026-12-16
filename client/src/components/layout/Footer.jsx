@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Mail, Shield, Lock, Globe, Link as LinkIcon, MessageCircle, Send, ChevronDown } from "lucide-react";
 import { SERVER_URL } from "../../store/authStore";
-import { useSiteLogo } from "../../hooks/useSiteLogo";
+import { useLogoConfig } from "../../hooks/useSiteLogo";
 import { useCountries } from "../../hooks/useCountries";
 import { fetchAndCacheConfig } from "../../utils/configCache";
 import brandLogo from "../../assets/visa-voyage-logo.webp";
@@ -140,7 +140,7 @@ const loadCachedFooter = () => {
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();
-  const siteLogo = useSiteLogo();
+  const { footerLogo, footerLogoHeight, footerLogoOffsetX } = useLogoConfig();
   const { countries } = useCountries();
   const [pages, setPages] = useState(() => {
     try {
@@ -288,14 +288,18 @@ const Footer = () => {
           <div>
             <Link to="/" replace className="inline-flex items-center shrink-0" style={{ marginBottom: 16 }}>
               <img
-                src={siteLogo}
+                src={footerLogo}
                 width={168}
-                height={56}
+                height={footerLogoHeight}
                 onError={(e) => {
                   if (e.currentTarget.src !== brandLogo) e.currentTarget.src = brandLogo;
                 }}
                 alt={`${footerContent.brandPrimaryText} ${footerContent.brandAccentText}`}
-                className="h-12 sm:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain object-left"
+                className="w-auto max-w-[240px] sm:max-w-[280px] object-contain object-left transition-transform"
+                style={{
+                  height: `${footerLogoHeight}px`,
+                  ...(footerLogoOffsetX ? { transform: `translateX(${footerLogoOffsetX}px)` } : {}),
+                }}
                 loading="lazy"
                 decoding="async"
               />

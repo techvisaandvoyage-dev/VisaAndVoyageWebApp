@@ -170,6 +170,7 @@ const applicationSchema = new mongoose.Schema({
   approvedDate: { type: Date },
   approvedBy: { type: String },
   rejectReason: { type: String, default: '' },
+  appliedAt: { type: Date, default: null },
   
   /** Timeline for the user dashboard */
   timeline: [{

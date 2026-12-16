@@ -7,13 +7,41 @@ const EXIT_INTENT_PENDING_KEY = "exitIntentPendingContext";
 const REVISIT_THRESHOLD_MS = 5 * 60 * 1000;
 const REVISIT_BANNER_DELAY_MS = 1200;
 
-const buildPendingContext = (pathname, search = "") => {
+const SECTION_PRIORITY_IDS = [
+  "ca-travel-date-card",
+  "document-upload-section",
+  "ca-drive",
+  "travel-details",
+];
+
+const detectActiveSectionId = () => {
+  if (typeof document === "undefined") return "";
+  const active = document.activeElement;
+  if (active && active !== document.body) {
+    const tagged = active.closest(
+      "#ca-travel-date-card, #document-upload-section, #ca-drive, #travel-details, [id^='document-upload-section']"
+    );
+    if (tagged?.id) return tagged.id;
+  }
+  return "";
+};
+
+const buildPendingContext = (pathname, search = "", hash = "", extra = {}) => {
   const fullPath = `${pathname}${search || ""}`;
+  const liveHash =
+    hash ||
+    (typeof window !== "undefined" ? window.location.hash : "");
+  const isTravelDetailsDomOpen =
+    typeof document !== "undefined" &&
+    Boolean(document.getElementById("ca-travel-date-card") || document.getElementById("document-upload-section"));
+
   const applyMatch = pathname.match(/^\/apply\/([^/]+)/);
   if (applyMatch) {
     return {
       type: "apply",
       targetPath: fullPath,
+      sectionId: extra.sectionId || detectActiveSectionId() || "document-upload-section",
+      scrollY: typeof extra.scrollY === "number" ? extra.scrollY : (typeof window !== "undefined" ? window.scrollY : 0),
       updatedAt: Date.now(),
     };
   }
@@ -23,6 +51,8 @@ const buildPendingContext = (pathname, search = "") => {
     return {
       type: "application-details",
       targetPath: `/dashboard/application/${detailsMatch[1]}#document-upload-section`,
+      sectionId: extra.sectionId || detectActiveSectionId() || "document-upload-section",
+      scrollY: typeof extra.scrollY === "number" ? extra.scrollY : (typeof window !== "undefined" ? window.scrollY : 0),
       updatedAt: Date.now(),
     };
   }
@@ -32,6 +62,8 @@ const buildPendingContext = (pathname, search = "") => {
     return {
       type: "destination-apply",
       targetPath: fullPath,
+      sectionId: extra.sectionId || detectActiveSectionId() || "ca-travel-date-card",
+      scrollY: typeof extra.scrollY === "number" ? extra.scrollY : (typeof window !== "undefined" ? window.scrollY : 0),
       updatedAt: Date.now(),
     };
   }
@@ -41,20 +73,90 @@ const buildPendingContext = (pathname, search = "") => {
     return {
       type: "payment-summary",
       targetPath: fullPath,
+      sectionId: extra.sectionId || detectActiveSectionId(),
+      scrollY: typeof extra.scrollY === "number" ? extra.scrollY : (typeof window !== "undefined" ? window.scrollY : 0),
       updatedAt: Date.now(),
     };
   }
 
   const destinationMatch = pathname.match(/^\/destination\/([^/]+)$/);
   if (destinationMatch) {
+    const hasTravelHash = liveHash === "#travel-details" || isTravelDetailsDomOpen;
     return {
       type: "destination",
-      targetPath: fullPath,
+      targetPath: hasTravelHash ? `${fullPath}#travel-details` : fullPath,
+      sectionId:
+        extra.sectionId ||
+        detectActiveSectionId() ||
+        (hasTravelHash ? "ca-travel-date-card" : ""),
+      scrollY: typeof extra.scrollY === "number" ? extra.scrollY : (typeof window !== "undefined" ? window.scrollY : 0),
       updatedAt: Date.now(),
     };
   }
 
   return null;
+};
+
+const findResumeTargetElement = (preferredSectionId) => {
+  if (typeof document === "undefined") return null;
+
+  const invalidCard = document.querySelector(".is-invalid-card");
+  if (invalidCard) return invalidCard;
+
+  if (preferredSectionId) {
+    const preferred = document.getElementById(preferredSectionId);
+    if (preferred) return preferred;
+  }
+
+  // Prefer the first incomplete field inside the application sections
+  for (const id of SECTION_PRIORITY_IDS) {
+    const section = document.getElementById(id);
+    if (!section) continue;
+    const emptyInput = section.querySelector(
+      'input:not([type="hidden"]):not([type="file"]):not([disabled])'
+    );
+    if (emptyInput && !String(emptyInput.value || "").trim()) {
+      return section;
+    }
+  }
+
+  const dynamicUploadSection = document.querySelector('[id^="document-upload-section"]');
+  if (dynamicUploadSection) return dynamicUploadSection;
+
+  for (const id of SECTION_PRIORITY_IDS) {
+    const el = document.getElementById(id);
+    if (el) return el;
+  }
+
+  return null;
+};
+
+const scrollToResumeSection = (preferredSectionId = "", fallbackScrollY = 0) => {
+  if (typeof window === "undefined") return false;
+  const targetEl = findResumeTargetElement(preferredSectionId);
+  if (targetEl) {
+    const stickyOffset = window.innerWidth < 640 ? 124 : 148;
+    const targetTop = Math.max(0, window.scrollY + targetEl.getBoundingClientRect().top - stickyOffset);
+    window.scrollTo({ top: targetTop, behavior: "smooth" });
+    const focusable = targetEl.querySelector(
+      'input:not([type="hidden"]):not([type="file"]):not([disabled]), button:not([disabled])'
+    );
+    if (focusable && focusable.tagName === "INPUT" && !String(focusable.value || "").trim()) {
+      window.setTimeout(() => {
+        try {
+          focusable.focus({ preventScroll: true });
+        } catch {
+          /* ignore */
+        }
+      }, 220);
+    }
+    return true;
+  }
+  if (fallbackScrollY > 0) {
+    window.scrollTo({ top: fallbackScrollY, behavior: "smooth" });
+    return true;
+  }
+  return false;
 };
 
 const readPendingContext = () => {
@@ -92,11 +194,60 @@ const ExitIntentBanner = () => {
   }, []);
 
   useEffect(() => {
-    const context = buildPendingContext(location.pathname, location.search);
-    if (context) {
-      writePendingContext(context);
-    }
-  }, [location.pathname, location.search]);
+    const syncContext = (extra = {}) => {
+      const existing = readPendingContext();
+      const context = buildPendingContext(
+        location.pathname,
+        location.search,
+        location.hash,
+        {
+          sectionId: extra.sectionId || (existing?.targetPath?.split("#")[0] === `${location.pathname}${location.search || ""}` ? existing?.sectionId : ""),
+          scrollY: typeof extra.scrollY === "number" ? extra.scrollY : window.scrollY,
+        }
+      );
+      if (context) {
+        writePendingContext(context);
+      }
+    };
+
+    syncContext();
+
+    const handleInteraction = (event) => {
+      const target = event?.target;
+      const tagged = target?.closest?.(
+        "#ca-travel-date-card, #document-upload-section, #ca-drive, #travel-details, [id^='document-upload-section']"
+      );
+      syncContext({
+        sectionId: tagged?.id || undefined,
+        scrollY: window.scrollY,
+      });
+    };
+
+    const handleHashOrScroll = () => {
+      syncContext({ scrollY: window.scrollY });
+    };
+
+    document.addEventListener("focusin", handleInteraction, true);
+    document.addEventListener("pointerdown", handleInteraction, true);
+    window.addEventListener("hashchange", handleHashOrScroll);
+    return () => {
+      document.removeEventListener("focusin", handleInteraction, true);
+      document.removeEventListener("pointerdown", handleInteraction, true);
+      window.removeEventListener("hashchange", handleHashOrScroll);
+    };
+  }, [location.pathname, location.search, location.hash]);
+
+  useEffect(() => {
+    if (!location.state?.resumedFromExitIntent) return undefined;
+    const preferredId = location.state?.resumeSectionId || "";
+    const fallbackY = Number(location.state?.resumeScrollY || 0);
+    const timers = [140, 380, 720].map((delay) =>
+      window.setTimeout(() => {
+        scrollToResumeSection(preferredId, fallbackY);
+      }, delay)
+    );
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, [location.pathname, location.search, location.hash, location.state]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -188,13 +339,36 @@ const ExitIntentBanner = () => {
     const pendingContext = readPendingContext();
     const currentFull = `${location.pathname}${location.search || ""}`;
     if (pendingContext && pendingContext.targetPath) {
-      const targetWithoutHash = String(pendingContext.targetPath).split("#")[0];
+      const [targetWithoutHash, targetHash] = String(pendingContext.targetPath).split("#");
+      const hasTravelHash = targetHash === "travel-details";
       if (targetWithoutHash === currentFull || targetWithoutHash === location.pathname) {
-        // Already on the exact page — dismissing preserves unsaved form state.
+        if (hasTravelHash && !document.getElementById("travel-details")) {
+          navigate(pendingContext.targetPath, {
+            replace: true,
+            state: {
+              resumedFromExitIntent: true,
+              openApplication: true,
+              restoreTravelDetails: true,
+              resumeSectionId: pendingContext.sectionId || "ca-travel-date-card",
+              resumeScrollY: pendingContext.scrollY || 0,
+            },
+          });
+          return;
+        }
+        // Already on the exact page — scroll right to the section to continue
+        window.setTimeout(() => {
+          scrollToResumeSection(pendingContext.sectionId || "", pendingContext.scrollY || 0);
+        }, 60);
         return;
       }
       navigate(pendingContext.targetPath, {
-        state: { resumedFromExitIntent: true },
+        state: {
+          resumedFromExitIntent: true,
+          openApplication: hasTravelHash,
+          restoreTravelDetails: hasTravelHash,
+          resumeSectionId: pendingContext.sectionId || "",
+          resumeScrollY: pendingContext.scrollY || 0,
+        },
       });
       return;
     }
@@ -202,7 +376,7 @@ const ExitIntentBanner = () => {
     const lastCountryId = localStorage.getItem("lastActiveCountryId");
     if (lastCountryId) {
       navigate(`/destination/${lastCountryId}/apply`, {
-        state: { resumedFromExitIntent: true },
+        state: { resumedFromExitIntent: true, resumeSectionId: "ca-travel-date-card" },
       });
       return;
     }

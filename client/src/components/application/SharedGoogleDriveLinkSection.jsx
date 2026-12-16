@@ -99,7 +99,7 @@ export default function SharedGoogleDriveLinkSection({
       className={`rounded-[20px] border border-[#2D2B22]/12 bg-[#EEDFC7] p-5 shadow-[4px_4px_14px_#948a7b,-4px_-4px_14px_#d6c9b3] ${className}`}
     >
       <div className="flex items-start gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#607938]/25 bg-[#dfd2bc] text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.14)]">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#607938]/25 bg-[#dfd2bc] text-[#607938] ![box-shadow:var(--master-inner-drop-shadow)]">
           <Link2 size={18} />
         </span>
         <div className="min-w-0 flex-1">
@@ -148,7 +148,7 @@ export default function SharedGoogleDriveLinkSection({
             placeholder="https://drive.google.com/your-folder-link"
             disabled={disabled || loading || localSaving}
             autoComplete="off"
-            className="mt-4 w-full rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-4 py-3 text-sm font-medium text-[#2D2B22] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.2),inset_0_1px_2px_rgba(45,43,34,0.12)] outline-none transition-all placeholder:text-[#6E6A59] focus:border-[#607938] focus:ring-2 focus:ring-[#607938]/25 disabled:opacity-50"
+            className="mt-4 w-full rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-4 py-3 text-sm font-medium text-[#2D2B22] ![box-shadow:var(--master-inner-drop-shadow)] outline-none transition-all placeholder:text-[#6E6A59] focus:border-[#607938] focus:ring-2 focus:ring-[#607938]/25 disabled:opacity-50"
           />
 
           {localSaving && !showSaved ? (

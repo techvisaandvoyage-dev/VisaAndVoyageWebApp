@@ -94,7 +94,12 @@ const markApplicationPaidAndFinalize = async ({
 
   application.transactionId = normalizedPaymentId;
   application.paymentMethod = 'Razorpay';
+  const wasAlreadyPaid = application.paymentStatus === 'completed';
   application.paymentStatus = 'completed';
+  const paidNow = new Date();
+  if (!wasAlreadyPaid) {
+    application.appliedAt = paidNow;
+  }
 
   const settings = await Settings.findOne({}) || {};
   const incoming = Array.isArray(application.requiredDocuments) && application.requiredDocuments.length
@@ -144,8 +149,15 @@ const markApplicationPaidAndFinalize = async ({
   if (normalizedOrderId) {
     appendApplicationNote(application, `Razorpay order: ${normalizedOrderId}`);
   }
-  appendApplicationNote(application, `Payment completed on ${new Date().toISOString()}`);
+  appendApplicationNote(application, `Payment completed on ${paidNow.toISOString()}`);
   await application.save();
+  if (!wasAlreadyPaid) {
+    await Application.collection.updateOne(
+      { _id: application._id },
+      { $set: { createdAt: paidNow, appliedAt: paidNow } }
+    );
+    application.createdAt = paidNow;
+  }
 
   if (user) {
     sendPaymentReceiptEmail({
@@ -453,7 +465,7 @@ const verifyPayment = async (req, res) => {
  */
 const getMyTransactions = async (req, res) => {
   try {
-    const transactions = await Transaction.find({ user: req.user.id }).populate('application', 'applicationId countryName flagEmoji visaType').sort({ createdAt: -1 });
+    const transactions = await Transaction.find({ user: req.user.id }).populate('application', 'applicationId countryName flagEmoji visaType').sort({ createdAt: -1 }).lean();
     res.json({ success: true, transactions });
   } catch (error) {
     console.error('Error fetching user transactions:', error);

@@ -10,7 +10,7 @@ body{font-family:var(--f);background-color:var(--pbg);color:var(--ink);line-heig
 .b.rb{width:48px;height:48px;min-height:48px;padding:0;border-radius:var(--rb);flex-shrink:0}
 .b.rb.sm{width:36px;height:36px;min-height:36px;border-radius:calc(var(--rb) - 3px)}
 .ib{width:48px;height:48px;border-radius:min(var(--rb),50%);border:0;background:var(--bg);color:var(--na);display:grid;place-items:center;cursor:pointer;padding:0;box-shadow:var(--master-btn-outer-drop-shadow)}
-.cd{background:var(--bg);border:0;border-radius:var(--r);box-shadow:3px 3px 10px color-mix(in srgb,var(--lo) 40%,transparent),-3px -3px 10px var(--hi)}
+.cd{background:var(--bg);border:0;border-radius:var(--r);box-shadow:var(--master-outer-drop-shadow)}
 .nh{position:sticky;top:0;z-index:40;background:var(--surface-bg);color:var(--nt);border-bottom:0;box-shadow:none}
 .nv{display:flex;align-items:center;gap:32px;height:72px}.nv.w{width:100%;max-width:1440px;padding:0 clamp(36px,5.5vw,84px);margin:0 auto}
 .nv .ns{flex:1;max-width:760px;margin:0 auto;opacity:0;visibility:hidden}
@@ -22,7 +22,7 @@ body{font-family:var(--f);background-color:var(--pbg);color:var(--ink);line-heig
 .sbx input{flex:1;min-width:0;border:0;outline:0;background:none;font:500 20px var(--f);color:var(--ink);height:44px}
 .sbx button[type="submit"],.sbx button.b{background:var(--dp-accent,var(--bb,#607938));color:#fff;box-shadow:var(--master-btn-outer-drop-shadow);border-radius:var(--rb)}
 .fw{margin:0 auto 48px;width:min(980px,calc(100% - 48px));container-type:inline-size}
-.feat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 22px;padding:24px 28px;background:var(--bg);border-radius:var(--r);box-shadow:3px 3px 10px color-mix(in srgb,var(--lo) 40%,transparent),-3px -3px 10px var(--hi)}
+.feat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 22px;padding:24px 28px;background:var(--bg);border-radius:var(--r);box-shadow:var(--master-outer-drop-shadow)}
 @container (max-width:860px){.feat{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container (max-width:340px){.feat{grid-template-columns:1fr}}
 .feat>div{display:flex;gap:14px;align-items:flex-start}.feat p,.feat>div>div{display:flex;flex-direction:column;gap:2px;min-width:0}.feat svg{color:var(--ac);flex:none;margin-top:2px}

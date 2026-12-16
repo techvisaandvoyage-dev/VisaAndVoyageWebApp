@@ -28,6 +28,42 @@ export const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
+export const INACTIVITY_LOGOUT_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const LAST_ACTIVE_AT_KEY = "vv_last_active_at";
+const LAST_ACTIVITY_WRITE_THROTTLE_MS = 30 * 1000;
+let lastActivityWriteAt = 0;
+
+export const isSessionInactivityExpired = () => {
+  if (typeof window === "undefined") return false;
+  const token = localStorage.getItem("token");
+  if (!token) return false;
+  const raw = localStorage.getItem(LAST_ACTIVE_AT_KEY);
+  if (!raw) return false;
+  const lastActiveAt = Number(raw);
+  if (!Number.isFinite(lastActiveAt) || lastActiveAt <= 0) return false;
+  return Date.now() - lastActiveAt > INACTIVITY_LOGOUT_MS;
+};
+
+export const touchSessionActivity = ({ force = false } = {}) => {
+  if (typeof window === "undefined") return;
+  const token = localStorage.getItem("token");
+  if (!token) return;
+  const now = Date.now();
+  if (!force && now - lastActivityWriteAt < LAST_ACTIVITY_WRITE_THROTTLE_MS) return;
+  lastActivityWriteAt = now;
+  try {
+    localStorage.setItem(LAST_ACTIVE_AT_KEY, String(now));
+  } catch {
+    /* ignore storage errors */
+  }
+};
+
+const persistAuthToken = (token) => {
+  if (typeof window === "undefined" || !token) return;
+  localStorage.setItem("token", token);
+  touchSessionActivity({ force: true });
+};
+
 export const isJwtTokenExpired = (token) => {
   if (!token || typeof token !== "string") return true;
   const parts = token.split(".");
@@ -46,6 +82,11 @@ export const isJwtTokenExpired = (token) => {
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
   if (token) {
+    if (isJwtTokenExpired(token) || isSessionInactivityExpired()) {
+      useAuthStore?.getState?.()?.logout?.();
+      return config;
+    }
+    touchSessionActivity();
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
@@ -189,7 +230,7 @@ export const useAuthStore = create(
               set({ isLoading: false });
               return { success: true, verified: true, needsProfile: true };
             }
-            localStorage.setItem("token", data.token);
+            persistAuthToken(data.token);
             const refreshed = await get().refreshUserFromServer({ sessionAuthMethod: "password" });
             if (!refreshed) {
               const fallback = mapApiUserToAuthState(data.user || data.admin);
@@ -288,7 +329,7 @@ export const useAuthStore = create(
 
           const { data } = await api.post("/auth/verify-otp", payload);
           if (data.success && data.token) {
-            localStorage.setItem("token", data.token);
+            persistAuthToken(data.token);
             const refreshed = await get().refreshUserFromServer({ sessionAuthMethod: "otp" });
             if (!refreshed) {
               const fallback = mapApiUserToAuthState(data.user);
@@ -359,7 +400,7 @@ export const useAuthStore = create(
             visitorId: localStorage.getItem("visitorId") || undefined
           });
           if (data.success) {
-            localStorage.setItem("token", data.token);
+            persistAuthToken(data.token);
             let userFromProfile = await get().refreshUserFromServer({ sessionAuthMethod: "otp" });
             if (!userFromProfile) {
               const fallback = mapApiUserToAuthState(data.user);
@@ -421,7 +462,7 @@ export const useAuthStore = create(
               set({ isLoading: false });
               return { success: true, isNewUser: true, user: null };
             }
-            localStorage.setItem("token", data.token);
+            persistAuthToken(data.token);
             const initial = mapApiUserToAuthState(data.user);
             if (initial) {
               set({
@@ -580,7 +621,9 @@ export const useAuthStore = create(
       logout: () => {
         localStorage.removeItem("token");
         localStorage.removeItem("visitorId");
+        localStorage.removeItem(LAST_ACTIVE_AT_KEY);
         sessionStorage.removeItem("sessionId");
+        lastActivityWriteAt = 0;
         set({ user: null, isAuthenticated: false, error: null, sessionAuthMethod: null, isLoading: false });
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("vv-visitor-reset"));
@@ -837,7 +880,7 @@ export const useAuthStore = create(
           const visitorId = localStorage.getItem("visitorId") || undefined;
           const { data } = await api.post("/auth/verify-otp", { identifier: phone, otp, purpose: "auth", visitorId });
           if (data.success && data.userExists) {
-            localStorage.setItem("token", data.token);
+            persistAuthToken(data.token);
             let userFromProfile = await get().refreshUserFromServer({ sessionAuthMethod: "otp" });
             if (!userFromProfile) {
               const fallback = mapApiUserToAuthState(data.user);
@@ -877,7 +920,7 @@ export const useAuthStore = create(
             visitorId: localStorage.getItem("visitorId") || undefined,
           });
           if (data.success) {
-            localStorage.setItem("token", data.token);
+            persistAuthToken(data.token);
             let userFromProfile = await get().refreshUserFromServer({ sessionAuthMethod: "otp" });
             if (!userFromProfile) {
               const fallback = mapApiUserToAuthState(data.user);
@@ -981,17 +1024,32 @@ export const useAuthStore = create(
         isAuthenticated: state.isAuthenticated,
         sessionAuthMethod: state.sessionAuthMethod,
       }),
-      // Auto-heal corrupted state: if token says "logged in" but user object
-      // is missing, reset to logged-out so ProtectedRoute sends to /login
+      // Auto-heal corrupted or 24h-idle sessions synchronously on boot so
+      // Navbar shows "Sign In" immediately without flashing authenticated UI.
       onRehydrateStorage: () => (state) => {
         const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-        if (state && state.isAuthenticated && (!state.user || !token || isJwtTokenExpired(token))) {
-          state.isAuthenticated = false;
-          state.user = null;
-          state.sessionAuthMethod = null;
+        const idleExpired = isSessionInactivityExpired();
+        if (
+          idleExpired ||
+          (state && state.isAuthenticated && (!state.user || !token || isJwtTokenExpired(token)))
+        ) {
+          if (state) {
+            state.isAuthenticated = false;
+            state.user = null;
+            state.sessionAuthMethod = null;
+            state.error = null;
+            state.isLoading = false;
+          }
           if (typeof window !== "undefined") {
             localStorage.removeItem("token");
+            localStorage.removeItem("visitorId");
+            localStorage.removeItem(LAST_ACTIVE_AT_KEY);
+            sessionStorage.removeItem("sessionId");
           }
+          return;
+        }
+        if (token && !isJwtTokenExpired(token)) {
+          touchSessionActivity({ force: true });
         }
       },
     }

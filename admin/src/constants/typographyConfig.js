@@ -1170,6 +1170,13 @@ const PAYMENT_SUMMARY_KEYS = new Set([
   "paySummaryButtonSize",
 ]);
 
+const FOOTER_KEYS = new Set([
+  "footerDescriptionSize",
+  "footerColumnHeadingSize",
+  "footerLinkSize",
+  "footerBottomSize",
+]);
+
 export const BLOG_PAGE_TOKENS = ALL_TYPOGRAPHY_TOKENS.filter((t) => BLOG_PAGE_KEYS.has(t.key));
 export const INSIDE_BLOG_TOKENS = ALL_TYPOGRAPHY_TOKENS.filter((t) => INSIDE_BLOG_KEYS.has(t.key));
 export const NAVBAR_TOKENS = ALL_TYPOGRAPHY_TOKENS.filter((t) => NAVBAR_KEYS.has(t.key));
@@ -1183,4 +1190,5 @@ export const COUNTRY_CARDS_TOKENS = ALL_TYPOGRAPHY_TOKENS.filter((t) => COUNTRY_
 export const INFO_PAGE_TOKENS = ALL_TYPOGRAPHY_TOKENS.filter((t) => INFO_PAGE_KEYS.has(t.key));
 export const START_APP_TOKENS = ALL_TYPOGRAPHY_TOKENS.filter((t) => START_APP_KEYS.has(t.key));
 export const PAYMENT_SUMMARY_TOKENS = ALL_TYPOGRAPHY_TOKENS.filter((t) => PAYMENT_SUMMARY_KEYS.has(t.key));
+export const FOOTER_TOKENS = ALL_TYPOGRAPHY_TOKENS.filter((t) => FOOTER_KEYS.has(t.key));
 

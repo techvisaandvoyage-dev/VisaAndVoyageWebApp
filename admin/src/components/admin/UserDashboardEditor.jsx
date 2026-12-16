@@ -154,14 +154,25 @@ const DEFAULT_DASHBOARD_COPY = {
   detailsHideDocsPrefix: "Hide docs",
   detailsReplaceButtonText: "Replace",
   detailsDriveTitle: "Documents & Google Drive",
+  detailsDriveSubtitle: "One shared folder for all travelers",
   detailsDriveSubtitlePrefix: "One shared Drive folder for all",
+  detailsChecklistTitle: "Documents Checklist",
+  detailsChecklistSubtitle: "Required & optional documents for all travelers",
+  detailsDriveAlertHighlight: "Documents are not uploaded on this page.",
+  detailsDriveAlertBody: "Add them to your Google Drive folder, then",
+  detailsDriveAlertBold: "upload the folder link in Step 2 below.",
+  detailsDriveGoToStep2Text: "Go to step 2",
   detailsDriveLinkSavedChip: "Link saved",
   detailsDriveLinkNeededChip: "Link needed",
   detailsDriveStep1Title: "Add these documents to your Drive folder",
-  detailsDriveStep1Subtitle: "Upload the files below for each traveler.",
+  detailsDriveStep1Subtitle: "Create one folder in your Google Drive and add these files in it for every traveler. Name files like Aarav_BirthCertificate.pdf.",
+  detailsDriveSameFolderNote: "Required and optional documents go in the same Drive folder.",
   detailsDriveTipText: "Tip: name files with the traveler's name (for example Aarav_Aadhaar.pdf) and set sharing to \"Anyone with the link can view\".",
-  detailsDriveStep2Title: "Paste your Google Drive link here",
-  detailsDriveStep2Subtitle: "Share the folder as \"Anyone with the link can view\", then paste its link in the box below.",
+  detailsDriveStep2Title: "Upload your Drive folder link here",
+  detailsDriveStep2Subtitle: "Paste the link of your Drive folder in the box below. First make sure the folder is shared with this setting:",
+  detailsDriveSetSharingLabel: "Set sharing to",
+  detailsDriveSharingAccessBadge: "Anyone with the link",
+  detailsDriveSharingRoleBadge: "Viewer",
   detailsSavedLabel: "Saved",
   detailsActionNeededLabel: "Action needed",
   detailsDriveSavedConfirmText: "Google Drive link saved",
@@ -169,6 +180,15 @@ const DEFAULT_DASHBOARD_COPY = {
   detailsPasteButtonText: "Paste",
   detailsSaveLinkButtonText: "Save link",
   detailsUpdateLinkButtonText: "Update link",
+  detailsDriveDashboardLaterNote: "You can also add this link later from your application dashboard.",
+  detailsDriveGuideTitle: "How to share your documents",
+  detailsDriveGuideStep1: "Create one folder in your Google Drive.",
+  detailsDriveGuideStep2: "Upload every document listed in step 1 for each traveler, with the traveler's name in the file name.",
+  detailsDriveGuideStep3: "Right-click the folder, choose Share, and select Anyone with the link.",
+  detailsDriveGuideStep4: "Set the role to Viewer, click Copy link and paste it in step 2.",
+  detailsDriveGuideGeneralAccessLabel: "General access",
+  detailsDriveGuideRestrictedLabel: "Restricted",
+  detailsDriveGuideFooterNote: "Use the link of the folder, not of a single file.",
   detailsFurtherInfoTitle: "Further information",
   detailsMessageLabel: "Message for our team (optional)",
   detailsMessagePlaceholder: "Special requests, travel context, document explanations",
@@ -293,14 +313,25 @@ const FIELD_TAB_MAP = {
   detailsHideDocsPrefix: ["details", "travelers"],
   detailsReplaceButtonText: ["details", "travelers"],
   detailsDriveTitle: ["details", "drive"],
+  detailsDriveSubtitle: ["details", "drive"],
   detailsDriveSubtitlePrefix: ["details", "drive"],
+  detailsChecklistTitle: ["details", "drive"],
+  detailsChecklistSubtitle: ["details", "drive"],
+  detailsDriveAlertHighlight: ["details", "drive"],
+  detailsDriveAlertBody: ["details", "drive"],
+  detailsDriveAlertBold: ["details", "drive"],
+  detailsDriveGoToStep2Text: ["details", "drive"],
   detailsDriveLinkSavedChip: ["details", "drive"],
   detailsDriveLinkNeededChip: ["details", "drive"],
   detailsDriveStep1Title: ["details", "drive"],
   detailsDriveStep1Subtitle: ["details", "drive"],
+  detailsDriveSameFolderNote: ["details", "drive"],
   detailsDriveTipText: ["details", "drive"],
   detailsDriveStep2Title: ["details", "drive"],
   detailsDriveStep2Subtitle: ["details", "drive"],
+  detailsDriveSetSharingLabel: ["details", "drive"],
+  detailsDriveSharingAccessBadge: ["details", "drive"],
+  detailsDriveSharingRoleBadge: ["details", "drive"],
   detailsSavedLabel: ["details", "drive"],
   detailsActionNeededLabel: ["details", "drive"],
   detailsDriveSavedConfirmText: ["details", "drive"],
@@ -308,6 +339,15 @@ const FIELD_TAB_MAP = {
   detailsPasteButtonText: ["details", "drive"],
   detailsSaveLinkButtonText: ["details", "drive"],
   detailsUpdateLinkButtonText: ["details", "drive"],
+  detailsDriveDashboardLaterNote: ["details", "drive"],
+  detailsDriveGuideTitle: ["details", "drive"],
+  detailsDriveGuideStep1: ["details", "drive"],
+  detailsDriveGuideStep2: ["details", "drive"],
+  detailsDriveGuideStep3: ["details", "drive"],
+  detailsDriveGuideStep4: ["details", "drive"],
+  detailsDriveGuideGeneralAccessLabel: ["details", "drive"],
+  detailsDriveGuideRestrictedLabel: ["details", "drive"],
+  detailsDriveGuideFooterNote: ["details", "drive"],
   detailsFurtherInfoTitle: ["details", "further"],
   detailsMessageLabel: ["details", "further"],
   detailsMessagePlaceholder: ["details", "further"],
@@ -1737,24 +1777,23 @@ export default function UserDashboardEditor({ showToast }) {
                     <div className="border-b border-border pb-3">
                       <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
                         <Link2 size={15} className="text-cyan" />
-                        5. Documents &amp; Google Drive Header &amp; Step 1
+                        5. Documents &amp; Google Drive Header &amp; Alert Banner
                       </h3>
                     </div>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <FieldInput
                         fieldKey="detailsDriveTitle"
-                        label="Section Heading"
+                        label="Section Heading (Drive Enabled)"
                         value={formData.detailsDriveTitle}
                         onChange={(e) => handleChange("detailsDriveTitle", e.target.value)}
                         placeholder="Documents & Google Drive"
                       />
                       <FieldInput
-                        fieldKey="detailsDriveSubtitlePrefix"
-                        label="Subtitle Prefix"
-                        helper='Followed by "1 traveler." or "2 travelers."'
-                        value={formData.detailsDriveSubtitlePrefix}
-                        onChange={(e) => handleChange("detailsDriveSubtitlePrefix", e.target.value)}
-                        placeholder="One shared Drive folder for all"
+                        fieldKey="detailsDriveSubtitle"
+                        label="Section Subtitle (Drive Enabled)"
+                        value={formData.detailsDriveSubtitle}
+                        onChange={(e) => handleChange("detailsDriveSubtitle", e.target.value)}
+                        placeholder="One shared folder for all travelers"
                       />
                       <FieldInput
                         fieldKey="detailsDriveLinkSavedChip"
@@ -1771,26 +1810,32 @@ export default function UserDashboardEditor({ showToast }) {
                         placeholder="Link needed"
                       />
                       <FieldInput
-                        fieldKey="detailsDriveStep1Title"
-                        label="Step 1 Heading"
-                        value={formData.detailsDriveStep1Title}
-                        onChange={(e) => handleChange("detailsDriveStep1Title", e.target.value)}
-                        placeholder="Add these documents to your Drive folder"
+                        fieldKey="detailsDriveAlertHighlight"
+                        label="Amber Banner — Highlighted Lead"
+                        value={formData.detailsDriveAlertHighlight}
+                        onChange={(e) => handleChange("detailsDriveAlertHighlight", e.target.value)}
+                        placeholder="Documents are not uploaded on this page."
                       />
                       <FieldInput
-                        fieldKey="detailsDriveStep1Subtitle"
-                        label="Step 1 Subtitle"
-                        value={formData.detailsDriveStep1Subtitle}
-                        onChange={(e) => handleChange("detailsDriveStep1Subtitle", e.target.value)}
-                        placeholder="Upload the files below for each traveler."
+                        fieldKey="detailsDriveAlertBody"
+                        label="Amber Banner — Middle Text"
+                        value={formData.detailsDriveAlertBody}
+                        onChange={(e) => handleChange("detailsDriveAlertBody", e.target.value)}
+                        placeholder="Add them to your Google Drive folder, then"
                       />
                       <FieldInput
-                        fieldKey="detailsDriveTipText"
-                        className="sm:col-span-2"
-                        label="Sharing Tip Banner Text"
-                        value={formData.detailsDriveTipText}
-                        onChange={(e) => handleChange("detailsDriveTipText", e.target.value)}
-                        placeholder='Tip: name files with the traveler name and set sharing to "Anyone with the link can view".'
+                        fieldKey="detailsDriveAlertBold"
+                        label="Amber Banner — Bold Ending Text"
+                        value={formData.detailsDriveAlertBold}
+                        onChange={(e) => handleChange("detailsDriveAlertBold", e.target.value)}
+                        placeholder="upload the folder link in Step 2 below."
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveGoToStep2Text"
+                        label="Amber Banner — Scroll Button Text"
+                        value={formData.detailsDriveGoToStep2Text}
+                        onChange={(e) => handleChange("detailsDriveGoToStep2Text", e.target.value)}
+                        placeholder="Go to step 2"
                       />
                     </div>
                   </Card>
@@ -1798,7 +1843,63 @@ export default function UserDashboardEditor({ showToast }) {
                   <Card className="border border-border bg-surface p-5 sm:p-6 shadow-sm space-y-4">
                     <div className="border-b border-border pb-3">
                       <h3 className="text-sm font-bold text-text-primary">
-                        Step 2 — Paste &amp; Save Google Drive Link
+                        Non-Drive Mode (When Google Drive Upload Toggle is OFF)
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <FieldInput
+                        fieldKey="detailsChecklistTitle"
+                        label="Section Heading (Drive Disabled)"
+                        value={formData.detailsChecklistTitle}
+                        onChange={(e) => handleChange("detailsChecklistTitle", e.target.value)}
+                        placeholder="Documents Checklist"
+                      />
+                      <FieldInput
+                        fieldKey="detailsChecklistSubtitle"
+                        label="Section Subtitle (Drive Disabled)"
+                        value={formData.detailsChecklistSubtitle}
+                        onChange={(e) => handleChange("detailsChecklistSubtitle", e.target.value)}
+                        placeholder="Required & optional documents for all travelers"
+                      />
+                    </div>
+                  </Card>
+
+                  <Card className="border border-border bg-surface p-5 sm:p-6 shadow-sm space-y-4">
+                    <div className="border-b border-border pb-3">
+                      <h3 className="text-sm font-bold text-text-primary">
+                        Step 1 — Add Documents to Drive Folder
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <FieldInput
+                        fieldKey="detailsDriveStep1Title"
+                        label="Step 1 Heading"
+                        value={formData.detailsDriveStep1Title}
+                        onChange={(e) => handleChange("detailsDriveStep1Title", e.target.value)}
+                        placeholder="Add these documents to your Drive folder"
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveSameFolderNote"
+                        label="Caption Below Document Panels"
+                        value={formData.detailsDriveSameFolderNote}
+                        onChange={(e) => handleChange("detailsDriveSameFolderNote", e.target.value)}
+                        placeholder="Required and optional documents go in the same Drive folder."
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveStep1Subtitle"
+                        className="sm:col-span-2"
+                        label="Step 1 Subtitle"
+                        value={formData.detailsDriveStep1Subtitle}
+                        onChange={(e) => handleChange("detailsDriveStep1Subtitle", e.target.value)}
+                        placeholder="Create one folder in your Google Drive and add these files in it for every traveler. Name files like Aarav_BirthCertificate.pdf."
+                      />
+                    </div>
+                  </Card>
+
+                  <Card className="border border-border bg-surface p-5 sm:p-6 shadow-sm space-y-4">
+                    <div className="border-b border-border pb-3">
+                      <h3 className="text-sm font-bold text-text-primary">
+                        Step 2 — Upload &amp; Share Google Drive Link
                       </h3>
                     </div>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1807,29 +1908,38 @@ export default function UserDashboardEditor({ showToast }) {
                         label="Step 2 Heading"
                         value={formData.detailsDriveStep2Title}
                         onChange={(e) => handleChange("detailsDriveStep2Title", e.target.value)}
-                        placeholder="Paste your Google Drive link here"
+                        placeholder="Upload your Drive folder link here"
                       />
                       <FieldInput
                         fieldKey="detailsDriveStep2Subtitle"
                         label="Step 2 Subtitle"
                         value={formData.detailsDriveStep2Subtitle}
                         onChange={(e) => handleChange("detailsDriveStep2Subtitle", e.target.value)}
-                        placeholder='Share the folder as "Anyone with the link can view"...'
+                        placeholder="Paste the link of your Drive folder in the box below. First make sure the folder is shared with this setting:"
                       />
                       <FieldInput
-                        fieldKey="detailsSavedLabel"
-                        label="Badge — Saved"
-                        value={formData.detailsSavedLabel}
-                        onChange={(e) => handleChange("detailsSavedLabel", e.target.value)}
-                        placeholder="Saved"
+                        fieldKey="detailsDriveSetSharingLabel"
+                        label="Sharing Prefix Label"
+                        value={formData.detailsDriveSetSharingLabel}
+                        onChange={(e) => handleChange("detailsDriveSetSharingLabel", e.target.value)}
+                        placeholder="Set sharing to"
                       />
-                      <FieldInput
-                        fieldKey="detailsActionNeededLabel"
-                        label="Badge — Action Needed"
-                        value={formData.detailsActionNeededLabel}
-                        onChange={(e) => handleChange("detailsActionNeededLabel", e.target.value)}
-                        placeholder="Action needed"
-                      />
+                      <div className="grid grid-cols-2 gap-3">
+                        <FieldInput
+                          fieldKey="detailsDriveSharingAccessBadge"
+                          label="Access Pill"
+                          value={formData.detailsDriveSharingAccessBadge}
+                          onChange={(e) => handleChange("detailsDriveSharingAccessBadge", e.target.value)}
+                          placeholder="Anyone with the link"
+                        />
+                        <FieldInput
+                          fieldKey="detailsDriveSharingRoleBadge"
+                          label="Role Pill"
+                          value={formData.detailsDriveSharingRoleBadge}
+                          onChange={(e) => handleChange("detailsDriveSharingRoleBadge", e.target.value)}
+                          placeholder="Viewer"
+                        />
+                      </div>
                       <FieldInput
                         fieldKey="detailsDriveSavedConfirmText"
                         label="Saved Confirmation Banner Title"
@@ -1867,6 +1977,80 @@ export default function UserDashboardEditor({ showToast }) {
                           placeholder="Update link"
                         />
                       </div>
+                      <FieldInput
+                        fieldKey="detailsDriveDashboardLaterNote"
+                        className="sm:col-span-2"
+                        label="Dashboard Later Note (Below Input)"
+                        value={formData.detailsDriveDashboardLaterNote}
+                        onChange={(e) => handleChange("detailsDriveDashboardLaterNote", e.target.value)}
+                        placeholder="You can also add this link later from your application dashboard."
+                      />
+                    </div>
+                  </Card>
+
+                  <Card className="border border-border bg-surface p-5 sm:p-6 shadow-sm space-y-4">
+                    <div className="border-b border-border pb-3">
+                      <h3 className="text-sm font-bold text-text-primary">
+                        Share Guide Popover (&ldquo;ⓘ&rdquo; Tooltip)
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <FieldInput
+                        fieldKey="detailsDriveGuideTitle"
+                        label="Popover Heading"
+                        value={formData.detailsDriveGuideTitle}
+                        onChange={(e) => handleChange("detailsDriveGuideTitle", e.target.value)}
+                        placeholder="How to share your documents"
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveGuideFooterNote"
+                        label="Popover Footer Note"
+                        value={formData.detailsDriveGuideFooterNote}
+                        onChange={(e) => handleChange("detailsDriveGuideFooterNote", e.target.value)}
+                        placeholder="Use the link of the folder, not of a single file."
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveGuideStep1"
+                        label="Guide Step 1"
+                        value={formData.detailsDriveGuideStep1}
+                        onChange={(e) => handleChange("detailsDriveGuideStep1", e.target.value)}
+                        placeholder="Create one folder in your Google Drive."
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveGuideStep2"
+                        label="Guide Step 2"
+                        value={formData.detailsDriveGuideStep2}
+                        onChange={(e) => handleChange("detailsDriveGuideStep2", e.target.value)}
+                        placeholder="Upload every document listed in step 1 for each traveler..."
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveGuideStep3"
+                        label="Guide Step 3"
+                        value={formData.detailsDriveGuideStep3}
+                        onChange={(e) => handleChange("detailsDriveGuideStep3", e.target.value)}
+                        placeholder="Right-click the folder, choose Share, and select Anyone with the link."
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveGuideStep4"
+                        label="Guide Step 4"
+                        value={formData.detailsDriveGuideStep4}
+                        onChange={(e) => handleChange("detailsDriveGuideStep4", e.target.value)}
+                        placeholder="Set the role to Viewer, click Copy link and paste it in step 2."
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveGuideGeneralAccessLabel"
+                        label="General Access Label"
+                        value={formData.detailsDriveGuideGeneralAccessLabel}
+                        onChange={(e) => handleChange("detailsDriveGuideGeneralAccessLabel", e.target.value)}
+                        placeholder="General access"
+                      />
+                      <FieldInput
+                        fieldKey="detailsDriveGuideRestrictedLabel"
+                        label="Restricted Pill Label"
+                        value={formData.detailsDriveGuideRestrictedLabel}
+                        onChange={(e) => handleChange("detailsDriveGuideRestrictedLabel", e.target.value)}
+                        placeholder="Restricted"
+                      />
                     </div>
                   </Card>
                 </div>

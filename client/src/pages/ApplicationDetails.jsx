@@ -33,6 +33,8 @@ import {
   MessageSquare,
   Link2,
   Clipboard,
+  ArrowDown,
+  Paperclip,
   Eye,
   Trash2,
   PlusCircle,
@@ -144,14 +146,25 @@ const DEFAULT_APP_DETAILS_COPY = {
   detailsHideDocsPrefix: "Hide docs",
   detailsReplaceButtonText: "Replace",
   detailsDriveTitle: "Documents & Google Drive",
+  detailsDriveSubtitle: "One shared folder for all travelers",
   detailsDriveSubtitlePrefix: "One shared Drive folder for all",
+  detailsChecklistTitle: "Documents Checklist",
+  detailsChecklistSubtitle: "Required & optional documents for all travelers",
+  detailsDriveAlertHighlight: "Documents are not uploaded on this page.",
+  detailsDriveAlertBody: "Add them to your Google Drive folder, then",
+  detailsDriveAlertBold: "upload the folder link in Step 2 below.",
+  detailsDriveGoToStep2Text: "Go to step 2",
   detailsDriveLinkSavedChip: "Link saved",
   detailsDriveLinkNeededChip: "Link needed",
   detailsDriveStep1Title: "Add these documents to your Drive folder",
-  detailsDriveStep1Subtitle: "Upload the files below for each traveler.",
+  detailsDriveStep1Subtitle: "Create one folder in your Google Drive and add these files in it for every traveler. Name files like Aarav_BirthCertificate.pdf.",
+  detailsDriveSameFolderNote: "Required and optional documents go in the same Drive folder.",
   detailsDriveTipText: "Tip: name files with the traveler's name (for example Aarav_Aadhaar.pdf) and set sharing to \"Anyone with the link can view\".",
-  detailsDriveStep2Title: "Paste your Google Drive link here",
-  detailsDriveStep2Subtitle: "Share the folder as \"Anyone with the link can view\", then paste its link in the box below.",
+  detailsDriveStep2Title: "Upload your Drive folder link here",
+  detailsDriveStep2Subtitle: "Paste the link of your Drive folder in the box below. First make sure the folder is shared with this setting:",
+  detailsDriveSetSharingLabel: "Set sharing to",
+  detailsDriveSharingAccessBadge: "Anyone with the link",
+  detailsDriveSharingRoleBadge: "Viewer",
   detailsSavedLabel: "Saved",
   detailsActionNeededLabel: "Action needed",
   detailsDriveSavedConfirmText: "Google Drive link saved",
@@ -159,6 +172,15 @@ const DEFAULT_APP_DETAILS_COPY = {
   detailsPasteButtonText: "Paste",
   detailsSaveLinkButtonText: "Save link",
   detailsUpdateLinkButtonText: "Update link",
+  detailsDriveDashboardLaterNote: "You can also add this link later from your application dashboard.",
+  detailsDriveGuideTitle: "How to share your documents",
+  detailsDriveGuideStep1: "Create one folder in your Google Drive.",
+  detailsDriveGuideStep2: "Upload every document listed in step 1 for each traveler, with the traveler's name in the file name.",
+  detailsDriveGuideStep3: "Right-click the folder, choose Share, and select Anyone with the link.",
+  detailsDriveGuideStep4: "Set the role to Viewer, click Copy link and paste it in step 2.",
+  detailsDriveGuideGeneralAccessLabel: "General access",
+  detailsDriveGuideRestrictedLabel: "Restricted",
+  detailsDriveGuideFooterNote: "Use the link of the folder, not of a single file.",
   detailsFurtherInfoTitle: "Further information",
   detailsMessageLabel: "Message for our team (optional)",
   detailsMessagePlaceholder: "Special requests, travel context, document explanations",
@@ -402,6 +424,135 @@ const OTHER_DOCUMENT_LIBRARY_KEYS = [
   "birthCertificate",
   "travelInsurance",
 ];
+
+const DEFAULT_DRIVE_GUIDE = {
+  step1: "Create one folder in your Google Drive.",
+  step2: "Upload every document listed in step 1 for each traveler, with the traveler's name in the file name.",
+  step3: "Right-click the folder, choose Share, and select Anyone with the link.",
+  step4: "Set the role to Viewer, click Copy link and paste it in step 2.",
+};
+
+const DriveShareGuideTrigger = ({ align = "right", copy = {} }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  const closeTimerRef = useRef(null);
+
+  const guideTitle = copy.detailsDriveGuideTitle || "How to share your documents";
+  const accessBadge = copy.detailsDriveSharingAccessBadge || "Anyone with the link";
+  const steps = [
+    copy.detailsDriveGuideStep1 && copy.detailsDriveGuideStep1 !== DEFAULT_DRIVE_GUIDE.step1 ? (
+      copy.detailsDriveGuideStep1
+    ) : (
+      <>
+        Create one folder in your <strong>Google Drive</strong>.
+      </>
+    ),
+    copy.detailsDriveGuideStep2 || DEFAULT_DRIVE_GUIDE.step2,
+    copy.detailsDriveGuideStep3 && copy.detailsDriveGuideStep3 !== DEFAULT_DRIVE_GUIDE.step3 ? (
+      copy.detailsDriveGuideStep3
+    ) : (
+      <>
+        Right-click the folder, choose <strong>Share</strong>, and select <strong>{accessBadge}</strong>.
+      </>
+    ),
+    copy.detailsDriveGuideStep4 && copy.detailsDriveGuideStep4 !== DEFAULT_DRIVE_GUIDE.step4 ? (
+      copy.detailsDriveGuideStep4
+    ) : (
+      <>
+        Set the role to <strong>{copy.detailsDriveSharingRoleBadge || "Viewer"}</strong>, click{" "}
+        <strong>Copy link</strong> and paste it in step 2.
+      </>
+    ),
+  ];
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [open]);
+
+  useEffect(() => () => clearCloseTimer(), []);
+
+  return (
+    <span
+      ref={wrapRef}
+      className={`ad-guide-wrap ${open ? "is-open" : ""}`}
+      onMouseEnter={() => {
+        clearCloseTimer();
+        setOpen(true);
+      }}
+      onMouseLeave={() => {
+        clearCloseTimer();
+        closeTimerRef.current = window.setTimeout(() => setOpen(false), 120);
+      }}
+    >
+      <button
+        type="button"
+        className="ad-guide-btn"
+        aria-label={guideTitle}
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          clearCloseTimer();
+          setOpen((prev) => !prev);
+        }}
+      >
+        <Info size={14} />
+      </button>
+
+      {open && (
+        <div
+          className={`ad-guide-pop align-${align}`}
+          role="dialog"
+          aria-label={guideTitle}
+        >
+          <span className="ad-guide-caret" aria-hidden="true" />
+          <div className="ad-guide-title">{guideTitle}</div>
+          <ol className="ad-guide-list">
+            {steps.map((content, idx) => (
+              <li key={idx}>
+                <span className="ad-guide-num">{idx + 1}</span>
+                <span>{content}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="ad-guide-access">
+            <span className="ad-guide-access-lbl">
+              {copy.detailsDriveGuideGeneralAccessLabel || "General access"}
+            </span>
+            <span className="ad-guide-pill is-restricted">
+              {copy.detailsDriveGuideRestrictedLabel || "Restricted"}
+            </span>
+            <span className="ad-guide-arrow" aria-hidden="true">→</span>
+            <span className="ad-guide-pill is-anyone">{accessBadge}</span>
+          </div>
+          <p className="ad-guide-foot">
+            {copy.detailsDriveGuideFooterNote || "Use the link of the folder, not of a single file."}
+          </p>
+        </div>
+      )}
+    </span>
+  );
+};
 
 const ApplicationDetails = () => {
   const { id } = useParams();
@@ -1402,7 +1553,12 @@ const ApplicationDetails = () => {
               ? ""
               : getStoredDocumentValue(savedDocuments, field.key);
             if (!savedUrl) {
-              showToast(`Traveler ${travelerNo}: ${field.label} is required, or provide a Google Drive link.`, "error");
+              showToast(
+                uploadSettings.enableGDriveUpload
+                  ? `Traveler ${travelerNo}: ${field.label} is required, or provide a Google Drive link.`
+                  : `Traveler ${travelerNo}: ${field.label} is required.`,
+                "error"
+              );
               return;
             }
           }
@@ -1970,13 +2126,16 @@ const ApplicationDetails = () => {
     const todayYmd = toYmdString(new Date());
     const existingFrom = toYmdString(targetBooking.travelDate);
     const existingTo = toYmdString(targetBooking.returnDate);
+    const delta = getTravelDaysDelta(targetBooking.travelDate);
+    const defaultNotice =
+      delta === 0
+        ? `Your selected travel date (${formatOrdinalDate(targetBooking.travelDate)}) is today. Select a new travel date below if you want to reschedule before paying.`
+        : `Your selected travel date (${formatOrdinalDate(targetBooking.travelDate)}) has already passed. Please select a future travel date to continue with payment.`;
     setDateModal({
       open: true,
       from: existingFrom && existingFrom >= todayYmd ? existingFrom : "",
       to: existingTo && existingTo >= todayYmd ? existingTo : "",
-      notice:
-        options.notice ||
-        `Your selected travel date (${formatOrdinalDate(targetBooking.travelDate)}) has already passed. Please select a future travel date to continue with payment.`,
+      notice: options.notice || defaultNotice,
       openPayAfterSave: Boolean(options.openPayAfterSave),
     });
   };
@@ -2159,7 +2318,9 @@ const ApplicationDetails = () => {
     });
 
   const isPaymentDone = booking.paymentStatus === "completed";
-  const isTravelDatePassed = !isPaymentDone && getTravelDaysDelta(booking.travelDate) < 0;
+  const travelDelta = getTravelDaysDelta(booking.travelDate);
+  const isTravelDatePassed = !isPaymentDone && travelDelta < 0;
+  const canUpdateTravelDate = !isPaymentDone && travelDelta <= 0;
   const isDocsDone = allTravelersComplete || (uploadedPassportCount === travelerCount && (!uploadSettings.enableGDriveUpload || driveLinkSaved));
   const isApprovedOrVisaReady = booking.status === "approved" || Boolean(booking.visaFilePath) || allTravelersApproved;
   const isVisaStepComplete = Boolean(booking.visaFilePath) || allTravelersHaveVisa || allTravelersApproved;
@@ -2293,10 +2454,12 @@ const ApplicationDetails = () => {
     <div className="ad-page">
       <Navbar />
       <main className="ad-main">
-        <button onClick={handleBack} type="button" className="ad-back">
-          <ArrowLeft size={16} />
-          {dashCopy.detailsBackToAppsText || "Back to applications"}
-        </button>
+        <div className="ad-back-row">
+          <button onClick={handleBack} type="button" className="ad-back group">
+            <ArrowLeft size={18} className="group-hover:-translate-x-[3px] transition-transform duration-150" />
+            <span>{dashCopy.detailsBackToAppsText || "Back to applications"}</span>
+          </button>
+        </div>
 
         <div className="ad-sp">
           {/* Left Sticky Accent Panel */}
@@ -2335,7 +2498,7 @@ const ApplicationDetails = () => {
               </div>
               <div>
                 <span>{dashCopy.detailsAppliedOnLabel || "Applied On"}</span>
-                <b>{formatOrdinalDate(booking.createdAt)}</b>
+                <b>{formatOrdinalDate(booking.appliedAt || booking.createdAt)}</b>
               </div>
               <div>
                 <span>{dashCopy.detailsTravelDateLabel || "Travel Date"}</span>
@@ -2544,16 +2707,24 @@ const ApplicationDetails = () => {
               </section>
             )}
 
-            {/* Expired Travel Date Banner for Unpaid Applications */}
-            {isTravelDatePassed && (
-              <section className="ad-expired-banner" aria-label="Travel date passed">
+            {/* Update/Expired Travel Date Banner for Unpaid Applications */}
+            {canUpdateTravelDate && (
+              <section className="ad-expired-banner" aria-label="Travel date notice">
                 <div className="ad-expired-info">
                   <span className="ad-expired-ic" aria-hidden="true">
                     <AlertTriangle size={18} />
                   </span>
                   <div className="ad-expired-text">
-                    <strong>{dashCopy.travelDatePassedText || "Travel date passed"} ({formatOrdinalDate(booking.travelDate)})</strong>
-                    <span>{dashCopy.expiredDateSubtitle || "Update your travel date before completing payment."}</span>
+                    <strong>
+                      {travelDelta === 0
+                        ? `Travel date is today (${formatOrdinalDate(booking.travelDate)})`
+                        : `${dashCopy.travelDatePassedText || "Travel date passed"} (${formatOrdinalDate(booking.travelDate)})`}
+                    </strong>
+                    <span>
+                      {travelDelta === 0
+                        ? "Update your travel date before payment if you need more processing time."
+                        : dashCopy.expiredDateSubtitle || "Update your travel date before completing payment."}
+                    </span>
                   </div>
                 </div>
                 <button
@@ -3238,244 +3409,335 @@ const ApplicationDetails = () => {
             </section>
 
             {/* 3. Documents & Google Drive */}
-            {(uploadSettings.enableGDriveUpload || requiredDriveDocs.length > 0 || optionalDriveDocs.length > 0) && (
-              <section className="ad-card ad-sec" id="drive">
-                <div className="flex flex-wrap items-start justify-between gap-3 mb-1">
-                  <div className="flex items-center gap-3">
-                    <div className="ad-ic">
-                      <Link2 size={20} />
-                    </div>
-                    <div>
-                      <h2 className="ad-sh" style={{ margin: 0 }}>
-                        {dashCopy.detailsDriveTitle || "Documents & Google Drive"}
-                      </h2>
-                      <p className="ad-drive-sub text-xs opacity-70 mt-0.5">
-                        {dashCopy.detailsDriveSubtitlePrefix || "One shared Drive folder for all"} {travelerCount} {travelerCount === 1 ? "traveler" : "travelers"}.
-                      </p>
-                    </div>
-                  </div>
-                  {uploadSettings.enableGDriveUpload && (
-                    <span className={`ad-chip ${driveLinkSaved ? "c-ok" : "c-doc"}`}>
-                      {driveLinkSaved ? (dashCopy.detailsDriveLinkSavedChip || "Link saved") : (dashCopy.detailsDriveLinkNeededChip || "Link needed")}
-                    </span>
-                  )}
-                </div>
+            {(() => {
+              const gdriveEnabled = Boolean(uploadSettings.enableGDriveUpload);
+              const hasVisibleReqDocs = requiredDriveDocs.length > 0 && display?.showDestinationRequiredDocs !== false;
+              const hasVisibleOptDocs = optionalDriveDocs.length > 0 && display?.showDestinationOptionalDocs !== false;
+              if (!gdriveEnabled && !hasVisibleReqDocs && !hasVisibleOptDocs) return null;
 
-                {(requiredDriveDocs.length > 0 || optionalDriveDocs.length > 0) && (
-                  <>
-                    <div className="ad-dstep">
-                      <i className="ad-sn">1</i>
-                      <div>
-                        <div>{dashCopy.detailsDriveStep1Title || "Add these documents to your Drive folder"}</div>
-                        <p className="ad-dsub">{dashCopy.detailsDriveStep1Subtitle || "Upload the files below for each traveler."}</p>
-                      </div>
-                    </div>
+              const cleanNonDriveText = (raw, fallback) => {
+                const txt = String(raw || "").trim();
+                if (!txt || (!gdriveEnabled && /\b(drive|folder)\b/i.test(txt))) return fallback;
+                return txt;
+              };
 
-                    <div className="ad-dwrap">
-                      <div
-                        className={`ad-dcols ${
-                          requiredDriveDocs.length > 4 ||
-                          optionalDriveDocs.length > 4 ||
-                          requiredDriveDocs.length === 0 ||
-                          optionalDriveDocs.length === 0
-                            ? "stacked"
-                            : ""
-                        }`}
-                      >
-                        {requiredDriveDocs.length > 0 && display?.showDestinationRequiredDocs !== false && (
-                          <div className="ad-dpan rq">
-                            <div className="ad-dpan-h">
-                              <span className="ad-dpan-ic">
-                                <ShieldCheck size={18} />
-                              </span>
-                              <div className="ad-dpan-t">
-                                <h3>{documentSectionCopy?.requiredHeading || "Required documents"}</h3>
-                                <p>{documentSectionCopy?.requiredDescription || "Must be added for every traveler"}</p>
-                              </div>
-                              <em className="ad-dpan-n">{requiredDriveDocs.length}</em>
-                            </div>
-                            <div className="ad-dpan-l">
-                              {requiredDriveDocs.map((field) => {
-                                const Icon = field.Icon || FileText;
-                                const handleDownloadReceipt = async () => {
-    const appId = booking?._id || booking?.id;
-    if (!appId || downloadingReceipt) return;
-    setDownloadingReceipt(true);
-    try {
-      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
-        responseType: "blob",
-      });
-      const blob = new Blob([response.data], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
-    } finally {
-      setDownloadingReceipt(false);
-    }
-  };
+              const sectionTitle = gdriveEnabled
+                ? dashCopy.detailsDriveTitle || "Documents & Google Drive"
+                : cleanNonDriveText(dashCopy.detailsChecklistTitle, "Documents Checklist");
+              const sectionSubText = gdriveEnabled
+                ? dashCopy.detailsDriveSubtitle || "One shared folder for all travelers"
+                : cleanNonDriveText(
+                    dashCopy.detailsChecklistSubtitle,
+                    "Required & optional documents for all travelers"
+                  );
 
-  return (
-                                  <div key={`req-doc-${field.key}`} className="ad-doc">
-                                    <Icon size={18} />
-                                    <div>
-                                      <b>{getDocumentDisplayName(field.label)}</b>
-                                      {field.description && <span>{field.description}</span>}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
+              const step1SubRaw = String(dashCopy.detailsDriveStep1Subtitle || "").trim();
+              const isDefaultStep1Sub =
+                !step1SubRaw ||
+                step1SubRaw === "Upload the files below for each traveler." ||
+                step1SubRaw ===
+                  "Create one folder in your Google Drive and add these files in it for every traveler. Name files like Aarav_BirthCertificate.pdf.";
+
+              const step2Title =
+                dashCopy.detailsDriveStep2Title &&
+                dashCopy.detailsDriveStep2Title !== "Paste your Google Drive link here"
+                  ? dashCopy.detailsDriveStep2Title
+                  : "Upload your Drive folder link here";
+
+              const step2SubRaw = String(dashCopy.detailsDriveStep2Subtitle || "").trim();
+              const isDefaultStep2Sub =
+                !step2SubRaw ||
+                step2SubRaw ===
+                  "Share the folder as “Anyone with the link can view”, then paste its link in the box below." ||
+                step2SubRaw ===
+                  'Share the folder as "Anyone with the link can view", then paste its link in the box below.' ||
+                step2SubRaw ===
+                  "Paste the link of your Drive folder in the box below. First make sure the folder is shared with this setting:";
+
+              const docPanels = [
+                hasVisibleReqDocs && {
+                  key: "required",
+                  variant: "rq",
+                  Icon: ShieldCheck,
+                  heading:
+                    documentSectionCopy?.requiredHeading === "Documents Required"
+                      ? "Required documents"
+                      : documentSectionCopy?.requiredHeading || "Required documents",
+                  description:
+                    documentSectionCopy?.requiredDescription &&
+                    documentSectionCopy.requiredDescription !==
+                      "These are the country documents required for this application."
+                      ? documentSectionCopy.requiredDescription
+                      : "These are the documents required for this application.",
+                  items: requiredDriveDocs,
+                },
+                hasVisibleOptDocs && {
+                  key: "optional",
+                  variant: "op",
+                  Icon: Paperclip,
+                  heading:
+                    documentSectionCopy?.optionalHeading === "Optional Documents"
+                      ? "Optional documents"
+                      : documentSectionCopy?.optionalHeading || "Optional documents",
+                  description: gdriveEnabled
+                    ? cleanNonDriveText(
+                        documentSectionCopy?.optionalDescription ===
+                          "You can also attach other documents in the same Drive link."
+                          ? "You can also add these in the same Drive folder."
+                          : documentSectionCopy?.optionalDescription,
+                        "You can also add these in the same Drive folder."
+                      )
+                    : cleanNonDriveText(
+                        documentSectionCopy?.optionalDescription,
+                        "Add only if applicable"
+                      ),
+                  items: optionalDriveDocs,
+                },
+              ].filter(Boolean);
+
+              const shouldStackPanels =
+                docPanels.length === 1 ||
+                requiredDriveDocs.length > 4 ||
+                optionalDriveDocs.length > 4;
+
+              const renderDocColumns = () => (
+                <div className={`ad-dcols ${shouldStackPanels ? "stacked" : ""}`}>
+                  {docPanels.map((panel) => {
+                    const PanelIcon = panel.Icon;
+                    return (
+                      <div key={panel.key} className={`ad-dpan ${panel.variant}`}>
+                        <div className="ad-dpan-h">
+                          <span className="ad-dpan-ic">
+                            <PanelIcon size={17} />
+                          </span>
+                          <div className="ad-dpan-t">
+                            <h3>{panel.heading}</h3>
+                            <p>{panel.description}</p>
                           </div>
-                        )}
-
-                        {optionalDriveDocs.length > 0 && display?.showDestinationOptionalDocs !== false && (
-                          <div className="ad-dpan op">
-                            <div className="ad-dpan-h">
-                              <span className="ad-dpan-ic">
-                                <PlusCircle size={18} />
-                              </span>
-                              <div className="ad-dpan-t">
-                                <h3>{documentSectionCopy?.optionalHeading || "Optional documents"}</h3>
-                                <p>{documentSectionCopy?.optionalDescription || "Add only if applicable"}</p>
+                          <em className="ad-dpan-n">{panel.items.length}</em>
+                        </div>
+                        <div className="ad-dpan-l">
+                          {panel.items.map((field) => {
+                            const Icon = field.Icon || FileText;
+                            return (
+                              <div key={`${panel.key}-doc-${field.key}`} className="ad-doc">
+                                <Icon size={17} />
+                                <div>
+                                  <b>{getDocumentDisplayName(field.label)}</b>
+                                  {field.description && <span>{field.description}</span>}
+                                </div>
                               </div>
-                              <em className="ad-dpan-n">{optionalDriveDocs.length}</em>
-                            </div>
-                            <div className="ad-dpan-l">
-                              {optionalDriveDocs.map((field) => {
-                                const Icon = field.Icon || FileText;
-                                const handleDownloadReceipt = async () => {
-    const appId = booking?._id || booking?.id;
-    if (!appId || downloadingReceipt) return;
-    setDownloadingReceipt(true);
-    try {
-      const response = await api.get(`/users/applications/${encodeURIComponent(appId)}/receipt`, {
-        responseType: "blob",
-      });
-      const blob = new Blob([response.data], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Visa-Voyage-Receipt-${booking?.applicationId || appId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      showToast(err?.response?.data?.message || "Could not download receipt.", "error");
-    } finally {
-      setDownloadingReceipt(false);
-    }
-  };
-
-  return (
-                                  <div key={`opt-doc-${field.key}`} className="ad-doc">
-                                    <Icon size={18} />
-                                    <div>
-                                      <b>{getDocumentDisplayName(field.label)}</b>
-                                      {field.description && <span>{field.description}</span>}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="ad-tips">
-                      <Info size={18} />
-                      <span>
-                        {dashCopy.detailsDriveTipText ||
-                          "Tip: name files with the traveler's name (for example Aarav_Aadhaar.pdf) and set sharing to “Anyone with the link can view”."}
-                      </span>
-                    </div>
-                  </>
-                )}
-
-                {uploadSettings.enableGDriveUpload && (
-                  <div className={`ad-dpaste ${driveLinkSaved ? "ok" : ""}`}>
-                    <div className="ad-dpaste-h">
-                      <i className="ad-sn">2</i>
-                      <div className="flex-1 min-w-0">
-                        <div className="ad-dpaste-t">{dashCopy.detailsDriveStep2Title || "Paste your Google Drive link here"}</div>
-                        <p className="ad-dsub">
-                          {dashCopy.detailsDriveStep2Subtitle ||
-                            "Share the folder as “Anyone with the link can view”, then paste its link in the box below."}
-                        </p>
-                      </div>
-                      <span className="ad-dpaste-b">{driveLinkSaved ? (dashCopy.detailsSavedLabel || "Saved") : (dashCopy.detailsActionNeededLabel || "Action needed")}</span>
-                    </div>
-
-                    {driveLinkSaved && (
-                      <div className="ad-saved">
-                        <CheckCircle size={18} />
-                        <div className="min-w-0">
-                          <b>{dashCopy.detailsDriveSavedConfirmText || "Google Drive link saved"}</b>
-                          <br />
-                          <span className="font-mono text-xs break-all">{savedDriveLink}</span>
+                            );
+                          })}
                         </div>
                       </div>
-                    )}
+                    );
+                  })}
+                </div>
+              );
 
-                    <div className="ad-dpaste-r">
-                      <input
-                        className="ad-inp"
-                        id="drv"
-                        type="url"
-                        value={sharedDriveLink}
-                        onChange={(e) => setSharedDriveLink(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            if (canUploadDocuments) handleSaveSharedDriveLink();
-                          }
-                        }}
-                        placeholder={dashCopy.detailsDriveInputPlaceholder || "https://drive.google.com/drive/folders/…"}
-                        disabled={!canUploadDocuments || docUploading}
-                        aria-label="Google Drive link"
-                      />
-                      <button
-                        type="button"
-                        className="ad-btn sec"
-                        disabled={!canUploadDocuments || docUploading}
-                        onClick={() => {
-                          if (navigator.clipboard?.readText) {
-                            navigator.clipboard
-                              .readText()
-                              .then((text) => setSharedDriveLink(text.trim()))
-                              .catch(() => document.getElementById("drv")?.focus());
-                          } else {
-                            document.getElementById("drv")?.focus();
-                          }
-                        }}
-                      >
-                        <Clipboard size={15} />
-                        {dashCopy.detailsPasteButtonText || "Paste"}
-                      </button>
-                      <button
-                        type="button"
-                        className="ad-btn pri"
-                        disabled={!canUploadDocuments || docUploading || isUploadingState("shared-gdrive")}
-                        onClick={handleSaveSharedDriveLink}
-                      >
-                        {isUploadingState("shared-gdrive") ? (
-                          <Loader2 size={15} className="animate-spin" />
-                        ) : null}
-                        {driveLinkSaved ? (dashCopy.detailsUpdateLinkButtonText || "Update link") : (dashCopy.detailsSaveLinkButtonText || "Save link")}
-                      </button>
+              return (
+                <section className="ad-card ad-sec ad-drive-card" id="drive">
+                  <div className="ad-drive-head">
+                    <div className="ad-drive-head-l">
+                      <div className="ad-ic">
+                        {gdriveEnabled ? <Link2 size={19} /> : <FileText size={19} />}
+                      </div>
+                      <div>
+                        <h2 className="ad-sh" style={{ margin: 0 }}>
+                          {sectionTitle}
+                        </h2>
+                        <p className="ad-drive-sub">{sectionSubText}</p>
+                      </div>
                     </div>
+                    {gdriveEnabled && (
+                      <span className={`ad-chip ${driveLinkSaved ? "c-ok" : "c-doc"}`}>
+                        {driveLinkSaved
+                          ? dashCopy.detailsDriveLinkSavedChip || "Link saved"
+                          : dashCopy.detailsDriveLinkNeededChip || "Link needed"}
+                      </span>
+                    )}
                   </div>
-                )}
-              </section>
-            )}
+
+                  {gdriveEnabled && (
+                    <div className="ad-drive-alert">
+                      <div className="ad-drive-alert-l">
+                        <span className="ad-drive-alert-ic" aria-hidden="true">
+                          <ArrowDown size={16} />
+                        </span>
+                        <p className="ad-drive-alert-txt">
+                          <span className="ad-hl ad-hl-amber">
+                            {dashCopy.detailsDriveAlertHighlight || "Documents are not uploaded on this page."}
+                          </span>{" "}
+                          {dashCopy.detailsDriveAlertBody || "Add them to your Google Drive folder, then"}{" "}
+                          <strong>{dashCopy.detailsDriveAlertBold || "upload the folder link in Step 2 below."}</strong>
+                        </p>
+                      </div>
+                      <div className="ad-drive-alert-r">
+                        <button
+                          type="button"
+                          className="ad-drive-go-btn"
+                          onClick={() => {
+                            const target = document.getElementById("drv-step2");
+                            if (target) {
+                              target.scrollIntoView({ behavior: "smooth", block: "center" });
+                            }
+                            window.setTimeout(() => document.getElementById("drv")?.focus(), 260);
+                          }}
+                        >
+                          {dashCopy.detailsDriveGoToStep2Text || "Go to step 2"}
+                        </button>
+                        <DriveShareGuideTrigger align="right" copy={dashCopy} />
+                      </div>
+                    </div>
+                  )}
+
+                  {gdriveEnabled ? (
+                    <div className="ad-tl">
+                      {(hasVisibleReqDocs || hasVisibleOptDocs) && (
+                        <div className="ad-tl-row">
+                          <div className="ad-tl-rail">
+                            <i className="ad-sn">1</i>
+                            <span className="ad-tl-line" aria-hidden="true" />
+                          </div>
+                          <div className="ad-tl-body">
+                            <h3 className="ad-tl-title">
+                              {dashCopy.detailsDriveStep1Title || "Add these documents to your Drive folder"}
+                            </h3>
+                            <p className="ad-tl-sub">
+                              {isDefaultStep1Sub ? (
+                                <>
+                                  Create one folder in your <span className="ad-hl">Google Drive</span> and
+                                  add these files in it for every traveler. Name files like{" "}
+                                  <strong>Aarav_BirthCertificate.pdf</strong>.
+                                </>
+                              ) : (
+                                step1SubRaw
+                              )}
+                            </p>
+
+                            <div className="ad-dwrap">{renderDocColumns()}</div>
+
+                            <p className="ad-dnote">
+                              {dashCopy.detailsDriveSameFolderNote ||
+                                "Required and optional documents go in the same Drive folder."}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="ad-tl-row is-last" id="drv-step2">
+                        <div className="ad-tl-rail">
+                          <i className="ad-sn">2</i>
+                        </div>
+                        <div className="ad-tl-body">
+                          <div className="ad-dstep2-head">
+                            <h3 className="ad-tl-title">{step2Title}</h3>
+                            <DriveShareGuideTrigger align="step2" copy={dashCopy} />
+                          </div>
+                          <p className="ad-tl-sub">
+                            {isDefaultStep2Sub ? (
+                              <>
+                                Paste the link of your Drive folder in the{" "}
+                                <span className="ad-hl">box below</span>. First make sure the folder is
+                                shared with this setting:
+                              </>
+                            ) : (
+                              step2SubRaw
+                            )}
+                          </p>
+
+                          <div className="ad-sharing-row">
+                            <span className="ad-sharing-lbl">
+                              {dashCopy.detailsDriveSetSharingLabel || "Set sharing to"}
+                            </span>
+                            <span className="ad-pill-green">
+                              {dashCopy.detailsDriveSharingAccessBadge || "Anyone with the link"}
+                            </span>
+                            <span className="ad-pill-green">
+                              {dashCopy.detailsDriveSharingRoleBadge || "Viewer"}
+                            </span>
+                          </div>
+
+                          {driveLinkSaved && (
+                            <div className="ad-saved ad-saved-tl">
+                              <CheckCircle size={18} />
+                              <div className="min-w-0">
+                                <b>{dashCopy.detailsDriveSavedConfirmText || "Google Drive link saved"}</b>
+                                <br />
+                                <span className="font-mono text-xs break-all">{savedDriveLink}</span>
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="ad-dpaste-r ad-dpaste-r-tl">
+                            <input
+                              className="ad-inp ad-inp-clean"
+                              id="drv"
+                              type="url"
+                              value={sharedDriveLink}
+                              onChange={(e) => setSharedDriveLink(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  if (canUploadDocuments) handleSaveSharedDriveLink();
+                                }
+                              }}
+                              placeholder={
+                                dashCopy.detailsDriveInputPlaceholder ||
+                                "https://drive.google.com/drive/folders/…"
+                              }
+                              disabled={!canUploadDocuments || docUploading}
+                              aria-label="Google Drive link"
+                            />
+                            <button
+                              type="button"
+                              className="ad-btn sec"
+                              disabled={!canUploadDocuments || docUploading}
+                              onClick={() => {
+                                if (navigator.clipboard?.readText) {
+                                  navigator.clipboard
+                                    .readText()
+                                    .then((text) => setSharedDriveLink(text.trim()))
+                                    .catch(() => document.getElementById("drv")?.focus());
+                                } else {
+                                  document.getElementById("drv")?.focus();
+                                }
+                              }}
+                            >
+                              <Clipboard size={15} />
+                              {dashCopy.detailsPasteButtonText || "Paste"}
+                            </button>
+                            <button
+                              type="button"
+                              className="ad-btn pri"
+                              disabled={!canUploadDocuments || docUploading || isUploadingState("shared-gdrive")}
+                              onClick={handleSaveSharedDriveLink}
+                            >
+                              {isUploadingState("shared-gdrive") ? (
+                                <Loader2 size={15} className="animate-spin" />
+                              ) : null}
+                              {driveLinkSaved
+                                ? dashCopy.detailsUpdateLinkButtonText || "Update link"
+                                : dashCopy.detailsSaveLinkButtonText || "Save link"}
+                            </button>
+                          </div>
+
+                          <p className="ad-dfoot-note">
+                            {dashCopy.detailsDriveDashboardLaterNote ||
+                              "You can also add this link later from your application dashboard."}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    (hasVisibleReqDocs || hasVisibleOptDocs) && (
+                      <div className="ad-dwrap mt-5 mb-0">{renderDocColumns()}</div>
+                    )
+                  )}
+                </section>
+              );
+            })()}
 
             {/* 4. Further information */}
             {showFurtherInfoCard && (

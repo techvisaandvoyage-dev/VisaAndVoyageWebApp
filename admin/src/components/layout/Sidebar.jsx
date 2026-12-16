@@ -174,10 +174,9 @@ const Sidebar = () => {
     if (user?.role !== "admin") return;
     const fetchUnread = async () => {
       try {
-        const { data } = await api.get("/support/conversations");
-        if (data?.success && data?.conversations) {
-          const total = data.conversations.reduce((sum, c) => sum + (c.unread || 0), 0);
-          setUnreadCount(total);
+        const { data } = await api.get("/support/conversations/unread-count");
+        if (data?.success && typeof data?.unreadCount === "number") {
+          setUnreadCount(data.unreadCount);
         }
       } catch (err) {
         console.error("Failed to load live unread count:", err);

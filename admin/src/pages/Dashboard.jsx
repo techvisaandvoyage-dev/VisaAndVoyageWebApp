@@ -1591,6 +1591,18 @@ const mapApiSettingsToFormState = (s, activeCountryIds = []) => ({
     muted: s.frontendTheme?.muted || "#6E6A59",
     accent: s.frontendTheme?.accent || "#607938",
     buttonText: s.frontendTheme?.buttonText || "#FFFFFF",
+    innerShadow: {
+      intensity: Number.isFinite(Number(s.frontendTheme?.innerShadow?.intensity)) ? Number(s.frontendTheme.innerShadow.intensity) : 100,
+      feather: Number.isFinite(Number(s.frontendTheme?.innerShadow?.feather)) ? Number(s.frontendTheme.innerShadow.feather) : 7,
+      distance: Number.isFinite(Number(s.frontendTheme?.innerShadow?.distance)) ? Number(s.frontendTheme.innerShadow.distance) : 3,
+      spread: Number.isFinite(Number(s.frontendTheme?.innerShadow?.spread)) ? Number(s.frontendTheme.innerShadow.spread) : 0,
+    },
+    outerShadow: {
+      intensity: Number.isFinite(Number(s.frontendTheme?.outerShadow?.intensity)) ? Number(s.frontendTheme.outerShadow.intensity) : 100,
+      feather: Number.isFinite(Number(s.frontendTheme?.outerShadow?.feather)) ? Number(s.frontendTheme.outerShadow.feather) : 12,
+      distance: Number.isFinite(Number(s.frontendTheme?.outerShadow?.distance)) ? Number(s.frontendTheme.outerShadow.distance) : 4,
+      spread: Number.isFinite(Number(s.frontendTheme?.outerShadow?.spread)) ? Number(s.frontendTheme.outerShadow.spread) : 0,
+    },
   },
   frontendThemePresets: Array.isArray(s.frontendThemePresets)
     ? s.frontendThemePresets.map((item) => ({
@@ -1602,10 +1614,27 @@ const mapApiSettingsToFormState = (s, activeCountryIds = []) => ({
         muted: item?.muted || "#6E6A59",
         accent: item?.accent || "#607938",
         buttonText: item?.buttonText || "#FFFFFF",
+        innerShadow: {
+          intensity: Number.isFinite(Number(item?.innerShadow?.intensity)) ? Number(item.innerShadow.intensity) : 100,
+          feather: Number.isFinite(Number(item?.innerShadow?.feather)) ? Number(item.innerShadow.feather) : 7,
+          distance: Number.isFinite(Number(item?.innerShadow?.distance)) ? Number(item.innerShadow.distance) : 3,
+          spread: Number.isFinite(Number(item?.innerShadow?.spread)) ? Number(item.innerShadow.spread) : 0,
+        },
+        outerShadow: {
+          intensity: Number.isFinite(Number(item?.outerShadow?.intensity)) ? Number(item.outerShadow.intensity) : 100,
+          feather: Number.isFinite(Number(item?.outerShadow?.feather)) ? Number(item.outerShadow.feather) : 12,
+          distance: Number.isFinite(Number(item?.outerShadow?.distance)) ? Number(item.outerShadow.distance) : 4,
+          spread: Number.isFinite(Number(item?.outerShadow?.spread)) ? Number(item.outerShadow.spread) : 0,
+        },
       }))
     : [],
   frontendTypography: sanitizeFrontendTypographyState(s.frontendTypography),
+  navbarLogo: s.navbarLogo || "",
+  navbarLogoHeight: Number.isFinite(Number(s.navbarLogoHeight)) ? Number(s.navbarLogoHeight) : 48,
+  navbarLogoOffsetX: Number.isFinite(Number(s.navbarLogoOffsetX)) ? Number(s.navbarLogoOffsetX) : 0,
   footerLogo: s.footerLogo || "",
+  footerLogoHeight: Number.isFinite(Number(s.footerLogoHeight)) ? Number(s.footerLogoHeight) : 52,
+  footerLogoOffsetX: Number.isFinite(Number(s.footerLogoOffsetX)) ? Number(s.footerLogoOffsetX) : 0,
   footerDescription: s.footerDescription || "",
   footerShowSupportedBy: s.footerShowSupportedBy !== false,
   footerSupportedByText: s.footerSupportedByText ?? "",
@@ -2127,10 +2156,17 @@ const Dashboard = () => {
       muted: "#6E6A59",
       accent: "#607938",
       buttonText: "#FFFFFF",
+      innerShadow: { intensity: 100, feather: 7, distance: 3, spread: 0 },
+      outerShadow: { intensity: 100, feather: 12, distance: 4, spread: 0 },
     },
     frontendThemePresets: [],
     frontendTypography: { ...DEFAULT_FRONTEND_TYPOGRAPHY },
+    navbarLogo: "",
+    navbarLogoHeight: 48,
+    navbarLogoOffsetX: 0,
     footerLogo: "",
+    footerLogoHeight: 52,
+    footerLogoOffsetX: 0,
     footerDescription: "",
     footerShowSupportedBy: true,
     footerSupportedByText: "Supported by Krishna Agarwal & Associates",
@@ -2150,6 +2186,7 @@ const Dashboard = () => {
   const [otpSettingsForm, setOtpSettingsForm] = useState(DEFAULT_OTP_SETTINGS);
   const [savingSettingsKey, setSavingSettingsKey] = useState(null);
   const [siteLogoMeta, setSiteLogoMeta] = useState(null);
+  const [footerLogoMeta, setFooterLogoMeta] = useState(null);
   const [activeAuthSettingTab, setActiveAuthSettingTab] = useState("auth-controls");
   const [activeNotifSectionTab, setActiveNotifSectionTab] = useState("manage");
   const [activeProfileSectionTab, setActiveProfileSectionTab] = useState("manage");
@@ -2415,6 +2452,7 @@ const Dashboard = () => {
         { key: "static-pages", label: "Static Pages" },
         { key: "dynamic-page", label: "Dynamic Page" },
         { key: "footer-legal", label: "Legal" },
+        { key: "footer-font-size", label: "Font Size" },
       ],
     },
     {
@@ -6112,7 +6150,10 @@ const Dashboard = () => {
       img.src = objectUrl;
     });
 
-  const handleSiteLogoFileChange = async (file) => {
+  const handleSiteLogoFileChange = async (file, targetField = "navbarLogo") => {
+    const isFooter = targetField === "footerLogo";
+    const setMeta = isFooter ? setFooterLogoMeta : setSiteLogoMeta;
+    const saveLabel = isFooter ? "Save Footer Settings" : "Save Navbar Logo";
     if (!file) return false;
     const isWebp = file.type === "image/webp" || /\.webp$/i.test(file.name || "");
     const isSupportedImage =
@@ -6135,17 +6176,17 @@ const Dashboard = () => {
       try {
         const result = await compressLogoToWebp(file, 50 * 1024);
         const compressedKb = (result.bytes / 1024).toFixed(1);
-        setSiteLogoMeta({
+        setMeta({
           width: result.width,
           height: result.height,
           sizeKb: compressedKb,
           originalSizeKb,
           compressed: true,
         });
-        setSettingsForm((prev) => ({ ...prev, footerLogo: result.dataUrl }));
+        setSettingsForm((prev) => ({ ...prev, [targetField]: result.dataUrl }));
         showToast(
           !isWebp
-            ? `Converted to WEBP (${compressedKb} KB). Click "Save Site Logo" to apply.`
+            ? `Converted to WEBP (${compressedKb} KB). Click "${saveLabel}" to apply.`
             : `Logo compressed from ${originalSizeKb} KB to ${compressedKb} KB.`,
           "success"
         );
@@ -6161,13 +6202,13 @@ const Dashboard = () => {
       const dataUrl = String(ev?.target?.result || "");
       const probe = new Image();
       probe.onload = () => {
-        setSiteLogoMeta({
+        setMeta({
           width: probe.naturalWidth || 0,
           height: probe.naturalHeight || 0,
           sizeKb: originalSizeKb,
           compressed: false,
         });
-        setSettingsForm((prev) => ({ ...prev, footerLogo: dataUrl }));
+        setSettingsForm((prev) => ({ ...prev, [targetField]: dataUrl }));
       };
       probe.onerror = () => {
         showToast("Invalid or corrupted WEBP image.", "error");
@@ -8334,14 +8375,14 @@ const Dashboard = () => {
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <h2 className="text-base font-bold text-text-primary">
-                              Site Logo &amp; Branding
+                              Navbar Logo &amp; Position
                             </h2>
                             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-surface-3 text-cyan border border-[#cfe0ff]">
-                              {String(settingsForm.footerLogo || "").trim() ? "Custom Logo Active" : "Built-in Default"}
+                              {String(settingsForm.navbarLogo || "").trim() ? "Custom Navbar Logo" : "Shared / Default"}
                             </span>
                           </div>
                           <p className="text-xs text-text-muted mt-1 max-w-2xl leading-relaxed">
-                            Upload one shared brand logo for the public website header, user dashboard, and footer. Removing it restores the default Visa &amp; Voyage logo.
+                            Upload a separate logo for the website Navbar &amp; Header and adjust its height and left/right position. Footer has its own separate logo control under Footer Settings.
                           </p>
                           <div className="flex flex-wrap items-center gap-2 mt-3">
                             <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
@@ -8351,7 +8392,7 @@ const Dashboard = () => {
                               Output: <strong className="text-text-primary">Auto-WEBP Under 50 KB</strong>
                             </span>
                             <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
-                              Recommended: <strong className="text-text-primary">480Ãƒâ€”160 or 600Ãƒâ€”180 px</strong>
+                              Recommended: <strong className="text-text-primary">480×160 or 600×180 px</strong>
                             </span>
                           </div>
                         </div>
@@ -8381,25 +8422,79 @@ const Dashboard = () => {
                             onChange={async (e) => {
                               const inputEl = e.target;
                               const file = inputEl.files?.[0];
-                              await handleSiteLogoFileChange(file);
+                              await handleSiteLogoFileChange(file, "navbarLogo");
                               inputEl.value = "";
                             }}
                             className="sr-only"
                           />
                         </label>
 
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-border bg-background p-3.5">
+                          <div>
+                            <div className="flex items-center justify-between text-xs font-semibold text-text-primary mb-1">
+                              <span>Navbar Logo Height</span>
+                              <span className="text-cyan">{settingsForm.navbarLogoHeight ?? 48}px</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={24}
+                              max={96}
+                              value={settingsForm.navbarLogoHeight ?? 48}
+                              onChange={(e) =>
+                                setSettingsForm((prev) => ({
+                                  ...prev,
+                                  navbarLogoHeight: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-cyan cursor-pointer"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between text-xs font-semibold text-text-primary mb-1">
+                              <span>Move Left / Right</span>
+                              <div className="flex items-center gap-2">
+                                <span className="text-cyan">{settingsForm.navbarLogoOffsetX ?? 0}px</span>
+                                {(settingsForm.navbarLogoOffsetX ?? 0) !== 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSettingsForm((prev) => ({ ...prev, navbarLogoOffsetX: 0 }))
+                                    }
+                                    className="text-[11px] font-semibold text-text-muted hover:text-text-primary underline cursor-pointer"
+                                  >
+                                    Center
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <input
+                              type="range"
+                              min={-120}
+                              max={120}
+                              value={settingsForm.navbarLogoOffsetX ?? 0}
+                              onChange={(e) =>
+                                setSettingsForm((prev) => ({
+                                  ...prev,
+                                  navbarLogoOffsetX: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-cyan cursor-pointer"
+                            />
+                          </div>
+                        </div>
+
                         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                           <Button
                             variant="danger"
                             size="sm"
                             leftIcon={<Trash2 size={14} />}
-                            disabled={!String(settingsForm.footerLogo || "").trim()}
+                            disabled={!String(settingsForm.navbarLogo || "").trim()}
                             onClick={() => {
                               setSiteLogoMeta(null);
-                              setSettingsForm((prev) => ({ ...prev, footerLogo: "" }));
+                              setSettingsForm((prev) => ({ ...prev, navbarLogo: "" }));
                             }}
                           >
-                            Reset to Default
+                            Reset Navbar Logo
                           </Button>
                           <Button
                             variant="primary"
@@ -8409,12 +8504,16 @@ const Dashboard = () => {
                             onClick={() =>
                               saveSettingsPartial(
                                 "site-logo",
-                                { footerLogo: settingsForm.footerLogo },
-                                "Site logo updated successfully."
+                                {
+                                  navbarLogo: settingsForm.navbarLogo ?? "",
+                                  navbarLogoHeight: settingsForm.navbarLogoHeight ?? 48,
+                                  navbarLogoOffsetX: settingsForm.navbarLogoOffsetX ?? 0,
+                                },
+                                "Navbar logo updated successfully."
                               )
                             }
                           >
-                            Save Site Logo
+                            Save Navbar Logo
                           </Button>
                         </div>
                       </div>
@@ -8450,20 +8549,26 @@ const Dashboard = () => {
                         <div
                           data-tone-preserve="true"
                           style={{ backgroundColor: logoPreviewDark ? "#18191c" : "#ffffff" }}
-                          className="min-h-[140px] rounded-xl border border-border px-5 py-6 flex items-center justify-center transition-colors"
+                          className="min-h-[140px] rounded-xl border border-border px-5 py-6 flex items-center justify-center overflow-hidden transition-colors"
                         >
                           <img
-                            src={settingsForm.footerLogo || "/images/visa-voyage-logo.webp"}
-                            alt="Site logo preview"
-                            className="block h-12 sm:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain"
+                            src={settingsForm.navbarLogo || settingsForm.footerLogo || "/images/visa-voyage-logo.webp"}
+                            alt="Navbar logo preview"
+                            style={{
+                              height: `${settingsForm.navbarLogoHeight ?? 48}px`,
+                              transform: settingsForm.navbarLogoOffsetX
+                                ? `translateX(${settingsForm.navbarLogoOffsetX}px)`
+                                : undefined,
+                            }}
+                            className="block w-auto max-w-[240px] object-contain transition-transform"
                           />
                         </div>
 
                         <p className="text-[11px] text-text-muted text-center">
                           {siteLogoMeta?.width
                             ? siteLogoMeta.compressed
-                              ? `Compressed: ${siteLogoMeta.width}Ãƒâ€”${siteLogoMeta.height} px Ã‚Â· ${siteLogoMeta.sizeKb} KB (from ${siteLogoMeta.originalSizeKb} KB)`
-                              : `Selected: ${siteLogoMeta.width}Ãƒâ€”${siteLogoMeta.height} px Ã‚Â· ${siteLogoMeta.sizeKb} KB (rendered at navbar height)`
+                              ? `Compressed: ${siteLogoMeta.width}×${siteLogoMeta.height} px · ${siteLogoMeta.sizeKb} KB (from ${siteLogoMeta.originalSizeKb} KB)`
+                              : `Selected: ${siteLogoMeta.width}×${siteLogoMeta.height} px · ${siteLogoMeta.sizeKb} KB (rendered at navbar height)`
                             : "Toggle Light/Dark preview to check contrast at actual navbar size."}
                         </p>
                       </div>
@@ -8678,6 +8783,20 @@ const Dashboard = () => {
                 )}
               </div>
 
+              <div className={isControlSectionVisible("footer-font-size") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+                {isControlSectionVisible("footer-font-size") && (
+                  <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading footer font settings...</div>}>
+                    <HeaderTypographyStudio
+                      mode="footer"
+                      settingsForm={settingsForm}
+                      setSettingsForm={setSettingsForm}
+                      savingSettingsKey={savingSettingsKey}
+                      saveSettingsPartial={saveSettingsPartial}
+                    />
+                  </Suspense>
+                )}
+              </div>
+
               <Suspense fallback={null}>
                 <FooterAdminSections
                 isControlSectionVisible={isControlSectionVisible}
@@ -8687,6 +8806,9 @@ const Dashboard = () => {
                 savingSettingsKey={savingSettingsKey}
                 saveSettingsPartial={saveSettingsPartial}
                 DisplayToggle={DisplayToggle}
+                handleSiteLogoFileChange={handleSiteLogoFileChange}
+                footerLogoMeta={footerLogoMeta}
+                setFooterLogoMeta={setFooterLogoMeta}
                 footerSocialIcons={footerSocialIcons}
                 footerSocialIconsLoading={footerSocialIconsLoading}
                 openCreateFooterSocialIconModal={openCreateFooterSocialIconModal}

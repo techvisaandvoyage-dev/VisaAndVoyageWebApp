@@ -4,6 +4,9 @@ const Settings = require('../models/Settings');
 const TravelerProfile = require('../models/TravelerProfile');
 const Application = require('../models/Application');
 const Conversation = require('../models/Conversation');
+const Message = require('../models/Message');
+const Transaction = require('../models/Transaction');
+const BlogNotification = require('../models/BlogNotification');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -2028,6 +2031,78 @@ const deleteUserAccount = async (req, res) => {
   }
 };
 
+const getUserNotificationsFeed = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Not authorized' });
+    }
+    const email = String(req.user?.email || '').trim().toLowerCase();
+
+    const [blogNotifications, applications, transactions, convo] = await Promise.all([
+      BlogNotification.find({ user: userId })
+        .sort({ createdAt: -1 })
+        .limit(6)
+        .populate({ path: 'blog', select: 'title slug' })
+        .populate({ path: 'comment', select: 'content createdAt' })
+        .lean()
+        .catch(() => []),
+      Application.find({ user: userId })
+        .sort({ updatedAt: -1 })
+        .limit(8)
+        .select('applicationId countryName flagEmoji visaType status paymentStatus paidAt createdAt updatedAt adminRemark travelers.visaStatus')
+        .lean()
+        .catch(() => []),
+      Transaction.find({ user: userId })
+        .sort({ createdAt: -1 })
+        .limit(8)
+        .populate('application', 'applicationId countryName flagEmoji visaType')
+        .lean()
+        .catch(() => []),
+      Conversation.findOne({
+        hiddenFromUser: { $ne: true },
+        $or: [{ userId }, ...(email ? [{ userEmail: email }] : [])],
+      })
+        .sort({ updatedAt: -1 })
+        .select('_id ticketId status updatedAt')
+        .lean()
+        .catch(() => null),
+    ]);
+
+    let conversation = null;
+    if (convo?._id) {
+      const msgs = await Message.find({ conversationId: convo._id, senderType: 'admin' })
+        .sort({ createdAt: -1 })
+        .limit(6)
+        .select('_id senderType text createdAt')
+        .lean()
+        .catch(() => []);
+      conversation = {
+        id: String(convo._id),
+        ticketId: convo.ticketId || `TKT-${String(convo._id).slice(-6).toUpperCase()}`,
+        status: convo.status,
+        messages: msgs.reverse().map((m) => ({
+          id: String(m._id),
+          sender: m.senderType,
+          text: m.text,
+          createdAt: m.createdAt,
+        })),
+      };
+    }
+
+    res.json({
+      success: true,
+      blogNotifications,
+      applications,
+      transactions,
+      conversation,
+    });
+  } catch (error) {
+    console.error('Error fetching notifications feed:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
 module.exports = {
   popupRequestOtp,
   popupVerifyOtp,
@@ -2058,5 +2133,6 @@ module.exports = {
   deleteAccountSendOtp,
   deleteAccountVerifyOtp,
   deleteAccountGenerateCaptcha,
-  deleteAccountVerifyCaptcha
+  deleteAccountVerifyCaptcha,
+  getUserNotificationsFeed
 };

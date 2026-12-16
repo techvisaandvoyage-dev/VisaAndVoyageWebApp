@@ -6,7 +6,7 @@
 //  Adds: Like toggle, related posts, and a paginated nested
 //  comment thread powered by /api/blog/:id/comments.
 // ============================================================
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -250,7 +250,7 @@ const SectionRenderer = ({ section }) => {
           {items.map((qa, idx) => (
             <details
               key={idx}
-              className="rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/70 p-4 transition-all open:bg-[#dfd2bc] open:shadow-[inset_1px_2px_5px_rgba(45,43,34,0.16)]"
+              className="rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/70 p-4 transition-all open:bg-[#dfd2bc] open:![box-shadow:var(--master-inner-drop-shadow)]"
             >
               <summary className="cursor-pointer font-bold text-[#2D2B22] list-none flex items-center justify-between">
                 <span>{qa.question || qa.q || ""}</span>
@@ -284,7 +284,7 @@ const SectionRenderer = ({ section }) => {
       const headers = Array.isArray(payload.headers) ? payload.headers : [];
       if (!rows.length && !headers.length) return null;
       return (
-        <div className="my-8 overflow-x-auto rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] shadow-[inset_1px_2px_6px_rgba(45,43,34,0.12)]">
+        <div className="my-8 overflow-x-auto rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] ![box-shadow:var(--master-inner-drop-shadow)]">
           <table className="w-full text-left text-sm">
             {headers.length ? (
               <thead className="border-b border-[#2D2B22]/12 bg-[#dfd2bc]">
@@ -540,6 +540,27 @@ const BlogDetailsPage = () => {
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentDraft, setCommentDraft] = useState("");
   const [posting, setPosting] = useState(false);
+  const heroBackRef = useRef(null);
+  const [showStickyBack, setShowStickyBack] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const el = heroBackRef.current;
+      if (!el) {
+        setShowStickyBack(false);
+        return;
+      }
+      const navHeight = window.innerWidth < 768 ? 60 : 72;
+      setShowStickyBack(el.getBoundingClientRect().bottom <= navHeight);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [loading, slug]);
 
   // Hydrate post + bump views via the public endpoint
   useEffect(() => {
@@ -728,8 +749,8 @@ const BlogDetailsPage = () => {
           <div className="absolute inset-0 bg-gradient-to-t from-[#141510]/95 via-[#1b1c15]/75 to-[#141510]/35" />
         </div>
 
-        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 pt-16 sm:pt-28 pb-16 sm:pb-32 text-white">
-          <div className="mb-4 sm:mb-5">
+        <div className="relative mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-5">
+          <div ref={heroBackRef} className="flex justify-start">
             <button
               type="button"
               onClick={() => {
@@ -745,6 +766,9 @@ const BlogDetailsPage = () => {
               Back
             </button>
           </div>
+        </div>
+
+        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-12 pb-16 sm:pb-32 text-white">
 
           {/* Breadcrumb */}
           <nav className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-white/75 mb-4 sm:mb-5">
@@ -837,16 +861,26 @@ const BlogDetailsPage = () => {
 
       {/* ── Body ─────────────────────────────────────────────── */}
       <main className="flex-1">
-        {/* Floating action bar — lifts above the hero / article seam */}
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 -mt-8 sm:-mt-12 relative z-10">
-          <div className="bg-surface rounded-xl sm:rounded-2xl shadow-modal border border-border-light px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-            <Link
-              to="/blog"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-text-secondary hover:text-cyan transition-colors"
-            >
-              <ArrowLeft size={15} /> All articles
-            </Link>
-            <div className="flex items-center gap-1.5">
+        {/* Sticky Back & action row — full-width solid bar aligned with content, locks below navbar */}
+        <div className="sticky top-[60px] md:top-[72px] z-30 w-full bg-background">
+          <div className="max-w-7xl mx-auto px-4 pt-4 pb-2.5 sm:px-6 sm:pt-5 sm:pb-3 flex items-center justify-between gap-3">
+            {showStickyBack ? (
+              <Link
+                to="/blog"
+                onClick={(e) => {
+                  if (window.history.state && window.history.state.idx > 0) {
+                    e.preventDefault();
+                    navigate(-1);
+                  }
+                }}
+                className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] bg-background pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] shadow-[var(--master-btn-outer-drop-shadow)] transition-all hover:text-[#607938] active:translate-y-[1px] active:shadow-[var(--master-inner-drop-shadow)]"
+              >
+                <ArrowLeft size={15} /> Back
+              </Link>
+            ) : (
+              <div className="h-[34px] sm:h-[38px]" aria-hidden="true" />
+            )}
+            <div className="flex items-center gap-1.5 ml-auto">
               <button
                 type="button"
                 onClick={handleToggleLike}
@@ -871,7 +905,7 @@ const BlogDetailsPage = () => {
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 lg:pt-12 pb-10 sm:pb-16 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 lg:gap-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-2 sm:pt-3 pb-10 sm:pb-16 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 lg:gap-12">
           <article className="bg-surface rounded-2xl sm:rounded-3xl shadow-card border border-border-light overflow-hidden">
             {/* Featured image inside article body — uses card thumbnail when set so both images render distinctly */}
             <div className="relative">
@@ -934,7 +968,7 @@ const BlogDetailsPage = () => {
               ) : null}
 
               {/* Inline like CTA at the bottom of the article */}
-              <div className="mt-7 sm:mt-10 flex flex-wrap items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/75 p-4 sm:p-5 shadow-[inset_1px_2px_5px_rgba(45,43,34,0.14)]">
+              <div className="mt-7 sm:mt-10 flex flex-wrap items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/75 p-4 sm:p-5 ![box-shadow:var(--master-inner-drop-shadow)]">
                 <div>
                   <h3 className="text-base font-extrabold text-[#2D2B22]">
                     Found this helpful?
@@ -979,7 +1013,7 @@ const BlogDetailsPage = () => {
             {/* Related articles */}
             <div className="rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] p-6 shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
               <div className="mb-5 flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#dfd2bc] text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#dfd2bc] text-[#607938] ![box-shadow:var(--master-inner-drop-shadow)]">
                   <BookOpen size={16} />
                 </div>
                 <h3 className="inside-blog-sidebar-heading text-sm font-extrabold uppercase tracking-wider text-[#2D2B22]">
@@ -1080,7 +1114,7 @@ const BlogDetailsPage = () => {
                 className="mb-6 sm:mb-8 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/55 p-3 sm:p-4"
               >
                 <div className="flex items-start gap-3">
-                  <div className="hidden sm:flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#dfd2bc] font-extrabold text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.18)]">
+                  <div className="hidden sm:flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#dfd2bc] font-extrabold text-[#607938] ![box-shadow:var(--master-inner-drop-shadow)]">
                     {(user?.name || "?").charAt(0).toUpperCase()}
                   </div>
                   <textarea
@@ -1088,7 +1122,7 @@ const BlogDetailsPage = () => {
                     value={commentDraft}
                     onChange={(e) => setCommentDraft(e.target.value)}
                     placeholder={`Comment as ${user?.name || "you"}…`}
-                    className="flex-1 resize-none rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18)] transition-colors focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
+                    className="flex-1 resize-none rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] transition-colors focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
                   />
                 </div>
                 <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-2 sm:pl-[3.25rem]">
@@ -1110,7 +1144,7 @@ const BlogDetailsPage = () => {
             ) : (
               <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/70 p-5 text-sm">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EEDFC7] text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EEDFC7] text-[#607938] ![box-shadow:var(--master-inner-drop-shadow)]">
                     <UserIcon size={18} />
                   </div>
                   <div>

@@ -367,6 +367,129 @@ const mapConversation = async (convo) => {
   };
 };
 
+// Batched conversation loader (avoids N+1 Message/Application queries & document hydration)
+const fetchMappedConversations = async () => {
+  const convos = await Conversation.find().sort({ updatedAt: -1 }).lean();
+  if (!convos.length) return [];
+
+  const convoIds = convos.map((c) => c._id);
+  const appIds = [...new Set(convos.map((c) => c.selectedApplicationId).filter(Boolean))];
+
+  const [allMessages, allApps] = await Promise.all([
+    Message.find({ conversationId: { $in: convoIds } }).sort({ createdAt: 1 }).lean(),
+    appIds.length
+      ? Application.find({ applicationId: { $in: appIds } })
+          .select("applicationId countryName visaType status paymentStatus travelDate firstName lastName fee")
+          .lean()
+      : Promise.resolve([]),
+  ]);
+
+  const messagesByConvo = new Map();
+  for (const m of allMessages) {
+    const key = String(m.conversationId);
+    let arr = messagesByConvo.get(key);
+    if (!arr) {
+      arr = [];
+      messagesByConvo.set(key, arr);
+    }
+    arr.push(m);
+  }
+
+  const appById = new Map();
+  for (const appDoc of allApps) {
+    appById.set(appDoc.applicationId, {
+      applicationId: appDoc.applicationId,
+      countryName: appDoc.countryName,
+      visaType: appDoc.visaType,
+      status: appDoc.status,
+      paymentStatus: appDoc.paymentStatus,
+      travelDate: appDoc.travelDate,
+      applicantName: `${appDoc.firstName || ""} ${appDoc.lastName || ""}`.trim(),
+      fee: appDoc.fee || 0,
+    });
+  }
+
+  const now = Date.now();
+  const expiredTypingIds = [];
+
+  const mapped = convos.map((convo) => {
+    const convoIdStr = String(convo._id);
+    const messages = messagesByConvo.get(convoIdStr) || [];
+    const adminTypingActive = Boolean(
+      convo.adminTyping &&
+        convo.adminTypingAt &&
+        now - new Date(convo.adminTypingAt).getTime() < 10000
+    );
+
+    if (convo.adminTyping && !adminTypingActive) {
+      expiredTypingIds.push(convo._id);
+    }
+
+    const firstUserMsg = messages.find((m) => m.senderType === 'user')?.text || '';
+    const resolvedTicketId = convo.ticketId || `TKT-${convoIdStr.slice(-6).toUpperCase()}`;
+    const resolvedSubject =
+      (convo.subject && convo.subject !== 'Support Inquiry' ? convo.subject : '') ||
+      convo.userSelectedCategory ||
+      convo.escalationReason ||
+      (firstUserMsg ? firstUserMsg.slice(0, 60) : 'Support Inquiry');
+
+    return {
+      id: convoIdStr,
+      ticketId: resolvedTicketId,
+      subject: resolvedSubject,
+      name: convo.userName,
+      email: convo.userEmail,
+      phone: convo.userPhone,
+      unread: convo.unreadCount,
+      active: convo.active,
+      adminTyping: adminTypingActive,
+      lastMessage: convo.lastMessage,
+      createdAt: convo.createdAt,
+      updatedAt: convo.updatedAt,
+      closedAt: convo.closedAt || null,
+      status: convo.status,
+      escalationReason: convo.escalationReason,
+      userSelectedCategory: convo.userSelectedCategory,
+      humanRequested: convo.humanRequested,
+      selectedApplicationId: convo.selectedApplicationId || null,
+      selectedApplication: convo.selectedApplicationId
+        ? appById.get(convo.selectedApplicationId) || null
+        : null,
+      messageCount: messages.length || convo.messageCount || 0,
+      messages: messages.map((m) => ({
+        id: String(m._id),
+        sender: m.senderType,
+        senderId: m.senderId || "",
+        text: m.text,
+        type: m.messageType || 'text',
+        options: m.options || [],
+        applicationsData: m.applicationsData || [],
+        createdAt: m.createdAt,
+        time: new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      })),
+    };
+  });
+
+  if (expiredTypingIds.length > 0) {
+    Conversation.updateMany(
+      { _id: { $in: expiredTypingIds } },
+      { $set: { adminTyping: false, adminTypingAt: null } }
+    ).catch(() => {});
+  }
+
+  return mapped;
+};
+
+app.use(
+  ['/api/chat/message', '/api/admin/chat/conversations', '/api/support/conversations'],
+  (req, res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      return invalidateOnSuccess('supportChat')(req, res, next);
+    }
+    return next();
+  }
+);
+
 // ── USER-SIDE NEW CHAT API ENDPOINTS ───────────────────────────────────────
 
 // 1. GET /api/chat/my-conversation (Uses auth token if present, or email query fallback)
@@ -486,10 +609,9 @@ app.post('/api/chat/message', optionalAuth, async (req, res) => {
 // ── ADMIN-SIDE NEW CHAT API ENDPOINTS ───────────────────────────────────────
 
 // 1. GET /api/admin/chat/conversations (Fetches all persistent user threads)
-app.get('/api/admin/chat/conversations', protect, requireAdmin, async (req, res) => {
+app.get('/api/admin/chat/conversations', protect, requireAdmin, cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
   try {
-    const convos = await Conversation.find().sort({ updatedAt: -1 });
-    const mapped = await Promise.all(convos.map(c => mapConversation(c)));
+    const mapped = await fetchMappedConversations();
     res.json({ success: true, conversations: mapped });
   } catch (err) {
     logger.error("Error getting admin conversations:", err);
@@ -625,10 +747,22 @@ app.post('/api/admin/chat/conversations/:conversationId/status', protect, requir
 
 // ── BACKWARDS COMPATIBILITY MAPPINGS FOR LEGACY CHAT ENDPOINTS ───────────────────
 
-app.get('/api/support/conversations', protect, requireAdmin, async (req, res) => {
+app.get('/api/support/conversations/unread-count', protect, requireAdmin, cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
   try {
-    const convos = await Conversation.find().sort({ updatedAt: -1 });
-    const mapped = await Promise.all(convos.map(c => mapConversation(c)));
+    const agg = await Conversation.aggregate([
+      { $match: { unreadCount: { $gt: 0 } } },
+      { $group: { _id: null, total: { $sum: "$unreadCount" } } },
+    ]);
+    const unreadCount = agg[0]?.total || 0;
+    res.json({ success: true, unreadCount });
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+});
+
+app.get('/api/support/conversations', protect, requireAdmin, cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
+  try {
+    const mapped = await fetchMappedConversations();
     res.json({ success: true, conversations: mapped });
   } catch (err) {
     res.status(500).json({ success: false, message: "Server error" });
@@ -1159,62 +1293,88 @@ app.post('/api/support/conversations/:id/human-request', optionalAuth, async (re
   }
 });
 
-app.get('/api/support/conversations/client/tickets', optionalAuth, async (req, res) => {
-  try {
-    const isGuestMode = req.query.guest === "1";
-    const effectiveUser = isGuestMode ? null : req.user;
-    const rawEmail = req.query.email || (effectiveUser ? effectiveUser.email : null);
-    const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
-    if (!emailAddress && !effectiveUser) {
-      return res.status(400).json({ success: false, message: "Email required" });
-    }
-    const emailRegex = emailAddress
-      ? new RegExp(`^${emailAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i")
-      : null;
+app.get(
+  '/api/support/conversations/client/tickets',
+  optionalAuth,
+  (req, res, next) =>
+    cacheResponse({
+      namespace: 'supportChat',
+      ttl: 60,
+      l1Ttl: 15,
+      perUser: Boolean(req.user?.id),
+    })(req, res, next),
+  async (req, res) => {
+    try {
+      const isGuestMode = req.query.guest === "1";
+      const effectiveUser = isGuestMode ? null : req.user;
+      const rawEmail = req.query.email || (effectiveUser ? effectiveUser.email : null);
+      const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
+      if (!emailAddress && !effectiveUser) {
+        return res.status(400).json({ success: false, message: "Email required" });
+      }
 
-    const filter = effectiveUser
-      ? {
-          hiddenFromUser: { $ne: true },
-          $or: [
-            { userId: effectiveUser.id },
-            ...(emailRegex ? [{ userEmail: emailRegex }] : [])
-          ]
-        }
-      : { hiddenFromUser: { $ne: true }, userEmail: emailRegex };
+      const filter = effectiveUser
+        ? {
+            hiddenFromUser: { $ne: true },
+            $or: [
+              { userId: effectiveUser.id },
+              ...(emailAddress ? [{ userEmail: emailAddress }] : []),
+            ],
+          }
+        : { hiddenFromUser: { $ne: true }, userEmail: emailAddress };
 
-    const convos = await Conversation.find(filter).sort({ updatedAt: -1 }).limit(30);
-    const tickets = await Promise.all(
-      convos.map(async (c) => {
-        const msgCount = await Message.countDocuments({ conversationId: c._id });
-        const firstUserMsg = await Message.findOne({ conversationId: c._id, senderType: 'user' })
-          .sort({ createdAt: 1 })
-          .select('text')
-          .lean();
+      const convos = await Conversation.find(filter).sort({ updatedAt: -1 }).limit(30).lean();
+      if (!convos.length) {
+        return res.json({ success: true, tickets: [] });
+      }
+
+      const convoIds = convos.map((c) => c._id);
+      const msgStats = await Message.aggregate([
+        { $match: { conversationId: { $in: convoIds } } },
+        { $sort: { createdAt: 1 } },
+        {
+          $group: {
+            _id: "$conversationId",
+            count: { $sum: 1 },
+            firstUserText: {
+              $first: {
+                $cond: [{ $eq: ["$senderType", "user"] }, "$text", "$$REMOVE"],
+              },
+            },
+          },
+        },
+      ]);
+
+      const statsByConvo = new Map(msgStats.map((s) => [String(s._id), s]));
+
+      const tickets = convos.map((c) => {
+        const idStr = String(c._id);
+        const st = statsByConvo.get(idStr);
         return {
-          id: c._id.toString(),
-          ticketId: c.ticketId || `TKT-${c._id.toString().slice(-6).toUpperCase()}`,
+          id: idStr,
+          ticketId: c.ticketId || `TKT-${idStr.slice(-6).toUpperCase()}`,
           subject:
             (c.subject && c.subject !== 'Support Inquiry' ? c.subject : '') ||
             c.userSelectedCategory ||
             c.escalationReason ||
-            firstUserMsg?.text?.slice(0, 60) ||
+            (st?.firstUserText ? String(st.firstUserText).slice(0, 60) : '') ||
             'Support Inquiry',
           status: c.status || 'AI_PENDING',
           lastMessage: c.lastMessage || 'No messages yet',
-          messageCount: msgCount || c.messageCount || 0,
+          messageCount: st?.count || c.messageCount || 0,
           createdAt: c.createdAt,
           updatedAt: c.updatedAt,
           closedAt: c.closedAt || null,
         };
-      })
-    );
+      });
 
-    res.json({ success: true, tickets });
-  } catch (err) {
-    logger.error('Error fetching client tickets:', err);
-    res.status(500).json({ success: false, message: "Server error" });
+      res.json({ success: true, tickets });
+    } catch (err) {
+      logger.error('Error fetching client tickets:', err);
+      res.status(500).json({ success: false, message: "Server error" });
+    }
   }
-});
+);
 
 app.post('/api/support/conversations/client/tickets', optionalAuth, async (req, res) => {
   try {
@@ -1272,58 +1432,60 @@ app.post('/api/support/conversations/client/tickets', optionalAuth, async (req, 
   }
 });
 
-app.use('/api/support/conversations', (req, res, next) => {
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-    return invalidateOnSuccess('supportChat')(req, res, next);
-  }
-  return next();
-});
-app.get('/api/support/conversations/client/chat', optionalAuth, cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
-  try {
-    const isGuestMode = req.query.guest === "1";
-    const effectiveUser = isGuestMode ? null : req.user;
-    const rawEmail = req.query.email || (effectiveUser ? effectiveUser.email : null);
-    const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
-    const requestedTicketId = String(req.query.ticketId || "").trim();
-    if (!emailAddress && !effectiveUser) {
-      return res.status(400).json({ success: false, message: "Email required" });
-    }
-    const emailRegex = emailAddress
-      ? new RegExp(`^${emailAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i")
-      : null;
-
-    let convo = null;
-    if (requestedTicketId && requestedTicketId.match(/^[0-9a-fA-F]{24}$/)) {
-      convo = await Conversation.findOne({ _id: requestedTicketId, hiddenFromUser: { $ne: true } });
-    }
-
-    if (!convo) {
-      const baseFilter = effectiveUser
-        ? {
-            hiddenFromUser: { $ne: true },
-            $or: [
-              { userId: effectiveUser.id },
-              ...(emailRegex ? [{ userEmail: emailRegex }] : [])
-            ]
-          }
-        : { hiddenFromUser: { $ne: true }, userEmail: emailRegex };
-
-      convo = await Conversation.findOne({ ...baseFilter, status: { $ne: 'RESOLVED' } }).sort({ updatedAt: -1 });
-      if (!convo) {
-        convo = await Conversation.findOne(baseFilter).sort({ updatedAt: -1 });
+app.get(
+  '/api/support/conversations/client/chat',
+  optionalAuth,
+  (req, res, next) =>
+    cacheResponse({
+      namespace: 'supportChat',
+      ttl: 60,
+      l1Ttl: 15,
+      perUser: Boolean(req.user?.id),
+    })(req, res, next),
+  async (req, res) => {
+    try {
+      const isGuestMode = req.query.guest === "1";
+      const effectiveUser = isGuestMode ? null : req.user;
+      const rawEmail = req.query.email || (effectiveUser ? effectiveUser.email : null);
+      const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
+      const requestedTicketId = String(req.query.ticketId || "").trim();
+      if (!emailAddress && !effectiveUser) {
+        return res.status(400).json({ success: false, message: "Email required" });
       }
-    }
 
-    if (convo) {
-      const mapped = await mapConversation(convo);
-      res.json({ success: true, conversation: mapped });
-    } else {
-      res.json({ success: true, conversation: null });
+      let convo = null;
+      if (requestedTicketId && requestedTicketId.match(/^[0-9a-fA-F]{24}$/)) {
+        convo = await Conversation.findOne({ _id: requestedTicketId, hiddenFromUser: { $ne: true } });
+      }
+
+      if (!convo) {
+        const baseFilter = effectiveUser
+          ? {
+              hiddenFromUser: { $ne: true },
+              $or: [
+                { userId: effectiveUser.id },
+                ...(emailAddress ? [{ userEmail: emailAddress }] : []),
+              ],
+            }
+          : { hiddenFromUser: { $ne: true }, userEmail: emailAddress };
+
+        convo = await Conversation.findOne({ ...baseFilter, status: { $ne: 'RESOLVED' } }).sort({ updatedAt: -1 });
+        if (!convo) {
+          convo = await Conversation.findOne(baseFilter).sort({ updatedAt: -1 });
+        }
+      }
+
+      if (convo) {
+        const mapped = await mapConversation(convo);
+        res.json({ success: true, conversation: mapped });
+      } else {
+        res.json({ success: true, conversation: null });
+      }
+    } catch (err) {
+      res.status(500).json({ success: false, message: "Server error" });
     }
-  } catch (err) {
-    res.status(500).json({ success: false, message: "Server error" });
   }
-});
+);
 
 // ── Global Error Handler (must be LAST middleware) ─────────────────────────────
 app.use(errorHandler);

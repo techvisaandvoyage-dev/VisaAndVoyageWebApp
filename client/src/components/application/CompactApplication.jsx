@@ -40,43 +40,45 @@ function CompactFeeTooltipRow({
   }
 
   return (
-    <div className="ca-fee-tooltip-trigger relative">
+    <div className="ca-fee-tooltip-trigger">
       <span className="flex items-center gap-1.5">
         {label}
-        <button
-          type="button"
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
-          onFocus={() => setHovered(true)}
-          onBlur={() => setHovered(false)}
-          onClick={() => setHovered((v) => !v)}
-          aria-label="View service fee and GST breakdown"
-          aria-expanded={hovered}
-          className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-current opacity-65 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
-        >
-          <Info size={13} />
-        </button>
+        <span className="relative inline-flex items-center">
+          <button
+            type="button"
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocus={() => setHovered(true)}
+            onBlur={() => setHovered(false)}
+            onClick={() => setHovered((v) => !v)}
+            aria-label="View service fee and GST breakdown"
+            aria-expanded={hovered}
+            className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-current opacity-65 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
+          >
+            <Info size={13} />
+          </button>
+
+          <div
+            className={`ca-fee-tooltip ${hovered ? "is-visible" : ""}`}
+            role="tooltip"
+          >
+            <div className="ca-fee-tooltip-row">
+              <span>Our Service Fee</span>
+              <b>{money(serviceAmount)}</b>
+            </div>
+            <div className="ca-fee-tooltip-row">
+              <span>GST</span>
+              <b>{money(gstAmount)}</b>
+            </div>
+            <div className="ca-fee-tooltip-divider" />
+            <div className="ca-fee-tooltip-row ca-fee-tooltip-total">
+              <span>Total</span>
+              <b>{money(totalAmount)}</b>
+            </div>
+          </div>
+        </span>
       </span>
       <b>{money(totalAmount)}</b>
-
-      <div
-        className={`ca-fee-tooltip ${hovered ? "is-visible" : ""}`}
-        role="tooltip"
-      >
-        <div className="ca-fee-tooltip-row">
-          <span>Our Service Fee</span>
-          <b>{money(serviceAmount)}</b>
-        </div>
-        <div className="ca-fee-tooltip-row">
-          <span>GST</span>
-          <b>{money(gstAmount)}</b>
-        </div>
-        <div className="ca-fee-tooltip-divider" />
-        <div className="ca-fee-tooltip-row ca-fee-tooltip-total">
-          <span>Total</span>
-          <b>{money(totalAmount)}</b>
-        </div>
-      </div>
     </div>
   );
 }
@@ -458,12 +460,12 @@ export default function CompactApplication({
   return (
     <main className="ca-page">
       <div className="ca-layout">
+        <div className="ca-back-row">
+          <button type="button" className="ca-back" onClick={onBack}>
+            <ArrowLeft size={18} />{startAppCopy?.backButtonText || "Back"}
+          </button>
+        </div>
         <div className="ca-form">
-          <div className="ca-back-row">
-            <button type="button" className="ca-back" onClick={onBack}>
-              <ArrowLeft size={18} />{startAppCopy?.backButtonText || "Back"}
-            </button>
-          </div>
           <header className="ca-heading">
             {Boolean(startAppCopy?.badgeText) && (
               <div className="ca-badge">{startAppCopy.badgeText}</div>
@@ -861,7 +863,15 @@ export default function CompactApplication({
                 icon={FileText}
               >
                 <p>
-                  {startAppCopy?.optionalDocsDescription || "You can also attach other documents in the same Drive link."}
+                  {(() => {
+                    const driveAllowed = Boolean(uploadSettings?.enableGDriveUpload && startAppCopy?.showGDriveUpload !== false);
+                    const rawDesc = String(startAppCopy?.optionalDocsDescription || "").trim();
+                    if (driveAllowed) return rawDesc || "You can also attach other documents in the same Drive link.";
+                    if (rawDesc && !/\bdrive\b/i.test(rawDesc)) return rawDesc;
+                    return uploadSettings?.enableFileUpload
+                      ? "You can also attach supporting optional documents below."
+                      : "Supporting documents that may be helpful depending on your profile.";
+                  })()}
                 </p>
                 {uploadSettings?.enableFileUpload && onOtherDocs && travelers.map((traveler, index) => (
                   <div className="ca-extra" key={index}>

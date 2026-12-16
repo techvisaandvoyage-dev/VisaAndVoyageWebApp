@@ -664,6 +664,20 @@ const applyTypographyToDom = (rawTypo) => {
     : "";
   styleEl.textContent = [desktopChunks.join("\n"), tabletCss, mobileCss].filter(Boolean).join("\n");
 };
+const DEFAULT_INNER_SHADOW = {
+  intensity: 100,
+  feather: 7,
+  distance: 3,
+  spread: 0,
+};
+
+const DEFAULT_OUTER_SHADOW = {
+  intensity: 100,
+  feather: 12,
+  distance: 4,
+  spread: 0,
+};
+
 const DEFAULT_THEME = {
   preset: "deep-press",
   bg: "#EEDFC7",
@@ -672,9 +686,24 @@ const DEFAULT_THEME = {
   muted: "#6E6A59",
   accent: "#607938",
   buttonText: "#FFFFFF",
+  innerShadow: { ...DEFAULT_INNER_SHADOW },
+  outerShadow: { ...DEFAULT_OUTER_SHADOW },
 };
 
-const isDefaultTheme = (theme) =>
+const clampShadowNum = (val, min, max, fallback) => {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+};
+
+const normalizeShadowConfig = (raw, defaults, limits) => ({
+  intensity: clampShadowNum(raw?.intensity, 0, 200, defaults.intensity),
+  feather: clampShadowNum(raw?.feather, 0, limits.maxFeather, defaults.feather),
+  distance: clampShadowNum(raw?.distance, 0, limits.maxDistance, defaults.distance),
+  spread: clampShadowNum(raw?.spread, -4, limits.maxSpread, defaults.spread),
+});
+
+const isDefaultPalette = (theme) =>
   !theme ||
   (theme.bg?.toUpperCase() === DEFAULT_THEME.bg &&
     theme.surfaceBg?.toUpperCase() === DEFAULT_THEME.surfaceBg &&
@@ -682,6 +711,71 @@ const isDefaultTheme = (theme) =>
     theme.muted?.toUpperCase() === DEFAULT_THEME.muted &&
     theme.accent?.toUpperCase() === DEFAULT_THEME.accent &&
     theme.buttonText?.toUpperCase() === DEFAULT_THEME.buttonText);
+
+const isDefaultShadow = (cfg, defaults) =>
+  cfg.intensity === defaults.intensity &&
+  cfg.feather === defaults.feather &&
+  cfg.distance === defaults.distance &&
+  cfg.spread === defaults.spread;
+
+const buildInnerShadowCss = (cfg, ink, loColor, hiColor) => {
+  const { intensity, feather, distance, spread } = cfg;
+  if (intensity <= 0) return "none";
+  const darkCol =
+    intensity <= 100
+      ? intensity === 100
+        ? loColor
+        : `color-mix(in srgb, ${loColor} ${intensity}%, transparent)`
+      : `color-mix(in srgb, ${ink} ${Math.round(((intensity - 100) / 100) * 65)}%, ${loColor})`;
+  const lightCol =
+    intensity >= 100
+      ? hiColor
+      : `color-mix(in srgb, ${hiColor} ${intensity}%, transparent)`;
+  return `inset ${distance}px ${distance}px ${feather}px ${spread}px ${darkCol}, inset -${distance}px -${distance}px ${feather}px ${spread}px ${lightCol}`;
+};
+
+const buildColoredInnerShadowCss = (cfg) => {
+  const { intensity, feather, distance, spread } = cfg;
+  if (intensity <= 0) return "none";
+  const scale = intensity / 100;
+  const darkAlpha = Math.min(0.88, Number((0.52 * scale).toFixed(3)));
+  const softAlpha = Math.min(0.55, Number((0.28 * scale).toFixed(3)));
+  const sd = Math.max(0, Math.round(distance * 0.67));
+  const sf = Math.max(0, Math.round(feather * 0.85));
+  return `inset ${distance}px ${distance}px ${feather}px ${spread}px rgba(0, 0, 0, ${darkAlpha}), inset -${sd}px -${sd}px ${sf}px ${spread}px rgba(0, 0, 0, ${softAlpha})`;
+};
+
+const buildOuterShadowCss = (cfg, ink, loColor) => {
+  const { intensity, feather, distance, spread } = cfg;
+  if (intensity <= 0) return "none";
+  const scale = intensity / 100;
+  const topY = -Math.max(0, Math.round(distance * 0.5));
+  const topBlur = Math.max(0, Math.round(feather * 0.85));
+  const topPct = Math.min(28, Number((8 * scale).toFixed(1)));
+  const dropX = Math.max(0, Math.round(distance * 0.75));
+  const dropCol =
+    intensity <= 100
+      ? `color-mix(in srgb, ${loColor} ${Math.round(55 * scale)}%, transparent)`
+      : `color-mix(in srgb, ${ink} ${Math.round(((intensity - 100) / 100) * 38)}%, ${loColor})`;
+  return `0 ${topY}px ${topBlur}px color-mix(in srgb, ${ink} ${topPct}%, transparent), ${dropX}px ${distance}px ${feather}px ${spread}px ${dropCol}`;
+};
+
+const buildBtnOuterShadowCss = (cfg, ink, loColor) => {
+  const { intensity, feather, distance } = cfg;
+  if (intensity <= 0) return "none";
+  const scale = intensity / 100;
+  const bx = Math.max(0, Math.round(distance * 0.5));
+  const by = Math.max(0, Math.round(distance * 0.75));
+  const bb = Math.max(0, Math.round(feather * 0.67));
+  const inkPct = Math.min(48, Math.round(18 * scale));
+  const loPct = Math.min(95, Math.round(45 * scale));
+  return `${bx}px ${by}px ${bb}px color-mix(in srgb, ${ink} ${inkPct}%, transparent), 0 1px 3px color-mix(in srgb, ${loColor} ${loPct}%, transparent)`;
+};
+
+const isDefaultTheme = (theme, innerShadow, outerShadow) =>
+  isDefaultPalette(theme) &&
+  isDefaultShadow(innerShadow, DEFAULT_INNER_SHADOW) &&
+  isDefaultShadow(outerShadow, DEFAULT_OUTER_SHADOW);
 
 const CSS_VAR_KEYS = [
   "--bg",
@@ -720,24 +814,62 @@ const CSS_VAR_KEYS = [
   "--dp-accent",
   "--dp-light",
   "--dp-dark",
+  "--master-inner-drop-shadow",
+  "--is",
+  "--master-colored-inner-drop-shadow",
+  "--master-outer-drop-shadow",
+  "--cs",
+  "--master-btn-outer-drop-shadow",
+  "--ud-inset",
+  "--ud-raise",
+  "--ud-raise-s",
+  "--ad-inset",
+  "--ad-raise",
+  "--ad-raise-s",
+  "--ca-inset",
+  "--ca-shadow",
 ];
 
 const applyThemeToDom = (rawTheme) => {
   if (typeof document === "undefined") return;
   const theme = { ...DEFAULT_THEME, ...(rawTheme || {}) };
+  const innerShadow = normalizeShadowConfig(theme.innerShadow, DEFAULT_INNER_SHADOW, {
+    maxFeather: 24,
+    maxDistance: 12,
+    maxSpread: 8,
+  });
+  const outerShadow = normalizeShadowConfig(theme.outerShadow, DEFAULT_OUTER_SHADOW, {
+    maxFeather: 32,
+    maxDistance: 16,
+    maxSpread: 10,
+  });
   const root = document.documentElement;
   const styleId = "visavo-dynamic-theme";
   let styleEl = document.getElementById(styleId);
 
-  if (isDefaultTheme(theme)) {
+  if (isDefaultTheme(theme, innerShadow, outerShadow)) {
     CSS_VAR_KEYS.forEach((key) => root.style.removeProperty(key));
     if (styleEl) styleEl.remove();
     return;
   }
 
-  const hiColor = `color-mix(in srgb, ${theme.surfaceBg} 92%, ${theme.ink})`;
-  const loColor = `color-mix(in srgb, ${theme.surfaceBg} 78%, ${theme.ink})`;
+  const defaultPal = isDefaultPalette(theme);
+  const hiColor = defaultPal
+    ? "#d6c9b3"
+    : `color-mix(in srgb, ${theme.surfaceBg} 92%, ${theme.ink})`;
+  const loColor = defaultPal
+    ? "#948a7b"
+    : `color-mix(in srgb, ${theme.surfaceBg} 78%, ${theme.ink})`;
   const lineColor = `color-mix(in srgb, ${theme.ink} 16%, transparent)`;
+
+  const activeInnerShadow = buildInnerShadowCss(innerShadow, theme.ink, loColor, hiColor);
+  const activeColoredInnerShadow = buildColoredInnerShadowCss(innerShadow);
+  const activeOuterShadow = buildOuterShadowCss(outerShadow, theme.ink, loColor);
+  const activeBtnOuterShadow = buildBtnOuterShadowCss(outerShadow, theme.ink, loColor);
+
+  const baseInnerShadow = `inset 3px 3px 7px ${loColor}, inset -3px -3px 7px ${hiColor}`;
+  const baseOuterShadow = `0 -2px 10px color-mix(in srgb, ${theme.ink} 8%, transparent), 3px 4px 12px color-mix(in srgb, ${loColor} 55%, transparent)`;
+  const baseBtnOuterShadow = `2px 3px 8px color-mix(in srgb, ${theme.ink} 18%, transparent), 0 1px 3px color-mix(in srgb, ${loColor} 45%, transparent)`;
 
   root.style.setProperty("--bg", theme.bg);
   root.style.setProperty("--pbg", theme.bg);
@@ -784,6 +916,21 @@ const applyThemeToDom = (rawTheme) => {
   root.style.setProperty("--dp-light", hiColor);
   root.style.setProperty("--dp-dark", loColor);
 
+  root.style.setProperty("--master-inner-drop-shadow", activeInnerShadow);
+  root.style.setProperty("--is", activeInnerShadow);
+  root.style.setProperty("--master-colored-inner-drop-shadow", activeColoredInnerShadow);
+  root.style.setProperty("--master-outer-drop-shadow", activeOuterShadow);
+  root.style.setProperty("--cs", activeOuterShadow);
+  root.style.setProperty("--master-btn-outer-drop-shadow", activeBtnOuterShadow);
+  root.style.setProperty("--ud-inset", activeInnerShadow);
+  root.style.setProperty("--ud-raise", activeOuterShadow);
+  root.style.setProperty("--ud-raise-s", activeBtnOuterShadow);
+  root.style.setProperty("--ad-inset", activeInnerShadow);
+  root.style.setProperty("--ad-raise", activeOuterShadow);
+  root.style.setProperty("--ad-raise-s", activeBtnOuterShadow);
+  root.style.setProperty("--ca-inset", activeInnerShadow);
+  root.style.setProperty("--ca-shadow", activeOuterShadow);
+
   if (!styleEl) {
     styleEl = document.createElement("style");
     styleEl.id = styleId;
@@ -792,7 +939,7 @@ const applyThemeToDom = (rawTheme) => {
 
   styleEl.textContent = `
     body { background-color: ${theme.bg} !important; color: ${theme.ink} !important; }
-    .deep-press-country, .compact-application {
+    .deep-press-country, .compact-application, .ud-bp-wrap, .ad-page {
       --dp-bg: ${theme.bg} !important;
       --dp-surface: ${theme.surfaceBg} !important;
       --dp-header-bg: ${theme.surfaceBg} !important;
@@ -812,13 +959,35 @@ const applyThemeToDom = (rawTheme) => {
       --fth: ${theme.ink} !important;
       --ftt: ${theme.muted} !important;
       --nl: ${lineColor} !important;
+      --master-inner-drop-shadow: ${activeInnerShadow};
+      --is: ${activeInnerShadow};
+      --master-colored-inner-drop-shadow: ${activeColoredInnerShadow};
+      --master-outer-drop-shadow: ${activeOuterShadow};
+      --cs: ${activeOuterShadow};
+      --master-btn-outer-drop-shadow: ${activeBtnOuterShadow};
+      --ud-inset: ${activeInnerShadow};
+      --ud-raise: ${activeOuterShadow};
+      --ud-raise-s: ${activeBtnOuterShadow};
+      --ad-inset: ${activeInnerShadow};
+      --ad-raise: ${activeOuterShadow};
+      --ad-raise-s: ${activeBtnOuterShadow};
+      --ca-inset: ${activeInnerShadow};
+      --ca-shadow: ${activeOuterShadow};
       background: ${theme.bg} !important;
       color: ${theme.ink} !important;
+    }
+    /* Exclude Navbar & Footer from dynamic Inner/Outer drop shadow customization */
+    html body .nh, html body header.nh, html body .ft, html body footer.ft {
+      --master-inner-drop-shadow: ${baseInnerShadow} !important;
+      --is: ${baseInnerShadow} !important;
+      --master-outer-drop-shadow: ${baseOuterShadow} !important;
+      --cs: ${baseOuterShadow} !important;
+      --master-btn-outer-drop-shadow: ${baseBtnOuterShadow} !important;
     }
     .dp-info, .dp-included, .dp-documents, .dp-why, .dp-how, .dp-faq { background: ${theme.bg} !important; }
     .dp-fee-tooltip { background: ${theme.bg} !important; border-color: ${lineColor} !important; }
     .dp-info-grid article, .dp-doc-grid article, .dp-included article,
-    [class^="shadow-[inset_"], [class*=" shadow-[inset_"] {
+    [class^="shadow-[inset_"], [class*=" shadow-[inset_"], [class*="open:shadow-[inset_"] {
       box-shadow: var(--is) !important;
     }
     html body .nv-dd-icon {

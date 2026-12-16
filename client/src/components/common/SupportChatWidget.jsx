@@ -838,7 +838,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
                   </div>
 
                   {/* Card 1: Live Support Chat */}
-                  <div className="rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-4 text-left shadow-[4px_4px_12px_rgba(148,138,123,0.45),-4px_-4px_12px_rgba(214,201,179,0.5)]">
+                  <div className="rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-4 text-left ![box-shadow:var(--master-outer-drop-shadow)]">
                     <div className="flex items-center gap-3">
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#607938] text-white shadow-[2px_3px_8px_rgba(45,43,34,0.2)]">
                         <MessageSquare className="h-5 w-5" />
@@ -872,7 +872,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
                   <button
                     type="button"
                     onClick={handleOpenTicketsHistory}
-                    className="group flex w-full items-center gap-3 rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-3.5 text-left shadow-[4px_4px_12px_rgba(148,138,123,0.45),-4px_-4px_12px_rgba(214,201,179,0.5)] transition-all hover:-translate-y-px hover:brightness-[0.98] active:translate-y-[1px]"
+                    className="group flex w-full items-center gap-3 rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-3.5 text-left ![box-shadow:var(--master-outer-drop-shadow)] transition-all hover:-translate-y-px hover:brightness-[0.98] active:translate-y-[1px]"
                   >
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEDFC7] text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
                       <Ticket className="h-5 w-5" />
@@ -895,7 +895,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
 
                   {/* Card 3: WhatsApp Support */}
                   {chatConfig.enabled && !chatConfig.hideWhatsAppSection && (
-                    <div className="rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-4 text-left shadow-[4px_4px_12px_rgba(148,138,123,0.45),-4px_-4px_12px_rgba(214,201,179,0.5)]">
+                    <div className="rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-4 text-left ![box-shadow:var(--master-outer-drop-shadow)]">
                       <div className="flex items-center gap-3">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white shadow-[2px_3px_8px_rgba(37,211,102,0.28)]">
                           <WhatsAppIcon className="h-5 w-5" />
@@ -956,7 +956,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
                       placeholder="e.g. John Doe"
                       value={guestName}
                       onChange={e => setGuestName(e.target.value)}
-                      className="w-full rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 text-xs font-medium text-[#2D2B22] placeholder-[#6E6A59] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18)] focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
+                      className="w-full rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 text-xs font-medium text-[#2D2B22] placeholder-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -967,7 +967,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
                       placeholder="e.g. john@example.com"
                       value={guestEmail}
                       onChange={e => setGuestEmail(e.target.value)}
-                      className="w-full rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 text-xs font-medium text-[#2D2B22] placeholder-[#6E6A59] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18)] focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
+                      className="w-full rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 text-xs font-medium text-[#2D2B22] placeholder-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -977,7 +977,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
                         <button
                           type="button"
                           onClick={() => setGuestCountryOpen((o) => !o)}
-                          className="flex h-[38px] items-center gap-1.5 rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-2.5 text-xs font-bold text-[#2D2B22] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18)] hover:bg-[#e5d9c5] transition-colors"
+                          className="flex h-[38px] items-center gap-1.5 rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-2.5 text-xs font-bold text-[#2D2B22] ![box-shadow:var(--master-inner-drop-shadow)] hover:bg-[#e5d9c5] transition-colors"
                         >
                           <span>{findPhoneCountryOption(guestCountryCode, phoneCountryOptions)?.flag || "🇮🇳"}</span>
                           <span>{guestCountryCode}</span>
@@ -1100,7 +1100,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
                       <Loader2 className="h-6 w-6 animate-spin" />
                     </div>
                   ) : tickets.length === 0 ? (
-                    <div className="rounded-2xl border border-[#2D2B22]/10 bg-[#dfd2bc]/70 p-8 text-center shadow-[inset_1px_2px_5px_rgba(45,43,34,0.14)]">
+                    <div className="rounded-2xl border border-[#2D2B22]/10 bg-[#dfd2bc]/70 p-8 text-center ![box-shadow:var(--master-inner-drop-shadow)]">
                       <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EEDFC7] text-[#607938] shadow-sm">
                         <Ticket className="h-5 w-5" />
                       </div>
@@ -1132,7 +1132,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
                           key={t.id}
                           type="button"
                           onClick={() => handleStartChat(t.id)}
-                          className="w-full rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-3.5 text-left shadow-[3px_3px_10px_rgba(148,138,123,0.4),-3px_-3px_10px_rgba(214,201,179,0.45)] transition-all hover:-translate-y-px hover:border-[#607938]/40 active:translate-y-[1px]"
+                          className="w-full rounded-2xl border border-[#2D2B22]/12 bg-[#EEDFC7] p-3.5 text-left ![box-shadow:var(--master-outer-drop-shadow)] transition-all hover:-translate-y-px hover:border-[#607938]/40 active:translate-y-[1px]"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="rounded-lg bg-[#dfd2bc] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#4e632d]">
@@ -1485,7 +1485,7 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
                     onSubmit={handleSendMessage}
                     className="border-t border-[#2D2B22]/10 bg-[#e8d7bc]/75 p-3 flex flex-col gap-2"
                   >
-                    <div className="rounded-2xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 shadow-[inset_2px_3px_6px_rgba(45,43,34,0.18)]">
+                    <div className="rounded-2xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 ![box-shadow:var(--master-inner-drop-shadow)]">
                       <input
                         type="text"
                         value={inputText}

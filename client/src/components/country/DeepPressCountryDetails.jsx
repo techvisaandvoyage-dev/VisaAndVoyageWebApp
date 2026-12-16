@@ -31,47 +31,47 @@ function FeeTooltipRow({ label, totalAmount, serviceAmount, gstAmount, totalLabe
   const hasGst = Boolean(gstAmount && Number(gstAmount) > 0);
 
   return (
-    <div className="dp-line relative">
+    <div className="dp-line">
       <span className="flex items-center gap-1.5">
         {label}
         {hasGst && (
-          <button
-            type="button"
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
-            onFocus={() => setHovered(true)}
-            onBlur={() => setHovered(false)}
-            onClick={() => setHovered((v) => !v)}
-            aria-label="View service fee and GST breakdown"
-            aria-expanded={hovered}
-            className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-current opacity-65 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
-          >
-            <InfoIcon size={13} />
-          </button>
+          <span className="relative inline-flex items-center">
+            <button
+              type="button"
+              onMouseEnter={() => setHovered(true)}
+              onMouseLeave={() => setHovered(false)}
+              onFocus={() => setHovered(true)}
+              onBlur={() => setHovered(false)}
+              onClick={() => setHovered((v) => !v)}
+              aria-label="View service fee and GST breakdown"
+              aria-expanded={hovered}
+              className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-current opacity-65 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
+            >
+              <InfoIcon size={13} />
+            </button>
+
+            <div
+              className={`dp-fee-tooltip ${hovered ? "is-visible" : ""}`}
+              role="tooltip"
+            >
+              <div className="dp-fee-tooltip-row">
+                <span>Our Service Fee</span>
+                <b>{inr(serviceAmount)}</b>
+              </div>
+              <div className="dp-fee-tooltip-row">
+                <span>GST</span>
+                <b>{inr(gstAmount)}</b>
+              </div>
+              <div className="dp-fee-tooltip-divider" />
+              <div className="dp-fee-tooltip-row dp-fee-tooltip-total">
+                <span>{totalLabel}</span>
+                <b>{inr(totalAmount)}</b>
+              </div>
+            </div>
+          </span>
         )}
       </span>
       <b>{inr(totalAmount)}</b>
-
-      {hasGst && (
-        <div
-          className={`dp-fee-tooltip ${hovered ? "is-visible" : ""}`}
-          role="tooltip"
-        >
-          <div className="dp-fee-tooltip-row">
-            <span>Our Service Fee</span>
-            <b>{inr(serviceAmount)}</b>
-          </div>
-          <div className="dp-fee-tooltip-row">
-            <span>GST</span>
-            <b>{inr(gstAmount)}</b>
-          </div>
-          <div className="dp-fee-tooltip-divider" />
-          <div className="dp-fee-tooltip-row dp-fee-tooltip-total">
-            <span>{totalLabel}</span>
-            <b>{inr(totalAmount)}</b>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -240,9 +240,9 @@ export default function DeepPressCountryDetails(props) {
     };
 
     const getStackBaseTop = () => {
-      if (window.innerWidth >= 1200) return 94;
-      if (window.innerWidth <= 640) return 124;
-      return 157;
+      if (window.innerWidth >= 1200) return 136;
+      if (window.innerWidth <= 640) return 168;
+      return 192;
     };
 
     const isDesktopStackMode = () => window.innerWidth > 1000 && !reducedMotion.matches;
@@ -608,7 +608,7 @@ export default function DeepPressCountryDetails(props) {
     }, window.innerWidth <= 1000 ? 450 : 850);
 
     const fallbackTop =
-      window.innerWidth >= 1200 ? 94 : window.innerWidth <= 640 ? 120 : 148;
+      window.innerWidth >= 1200 ? 136 : window.innerWidth <= 640 ? 168 : 192;
     const isDesktopStack =
       window.innerWidth > 1000 &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches;

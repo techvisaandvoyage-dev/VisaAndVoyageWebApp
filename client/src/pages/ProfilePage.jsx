@@ -230,6 +230,13 @@ const ProfilePage = () => {
   }, [resolvedProfileImageUrl]);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      import("./UserDashboard").catch(() => {});
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     let alive = true;
     const unsubscribe = subscribeConfigCache("profile-copy", (nextCopy) => {
       if (alive && nextCopy) {
@@ -753,29 +760,29 @@ const ProfilePage = () => {
     <div className="compact-application profile-page min-h-screen bg-[var(--dp-bg,#EEDFC7)] text-[var(--dp-ink,#2D2B22)] flex flex-col">
       <Navbar />
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 sm:gap-5 px-3.5 pt-4 pb-24 sm:px-6 sm:py-5 sm:pb-12 lg:px-10">
-        <div className="flex items-center justify-between gap-4">
+      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-3 sm:gap-4 px-[14px] sm:px-6 pt-0 pb-24 sm:pb-12">
+        <div className="sticky top-[60px] sm:top-[72px] z-30 -mx-[14px] px-[14px] sm:-mx-4 sm:px-4 pt-3.5 pb-2.5 bg-[var(--dp-bg,#EEDFC7)] flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={handleBack}
-            className="profile-back-btn group inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border-0 bg-[var(--dp-bg,#EEDFC7)] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:text-[var(--dp-accent,#607938)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
+            className="profile-back-btn group inline-flex h-[38px] items-center gap-2 rounded-[12px] border-0 bg-[var(--dp-bg,#EEDFC7)] pl-3 pr-4 text-[14px] font-semibold text-[var(--dp-ink,#2D2B22)] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:text-[var(--dp-accent,#607938)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
             aria-label="Go back"
           >
-            <ArrowLeft size={15} strokeWidth={2.2} className="group-hover:-translate-x-[3px] transition-transform duration-150" />
+            <ArrowLeft size={18} strokeWidth={2.2} className="group-hover:-translate-x-[3px] transition-transform duration-150" />
             <span>Back</span>
           </button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[290px_minmax(0,1fr)] items-start">
           {/* Profile Sidebar: Compact Identity Card + Navigation */}
-          <aside className="rounded-[22px] sm:rounded-[26px] border-0 bg-[var(--dp-bg,#EEDFC7)] p-4 sm:p-5 ![box-shadow:var(--master-outer-drop-shadow)] lg:sticky lg:top-24 space-y-4 sm:space-y-5">
+          <aside className="rounded-[22px] sm:rounded-[26px] border-0 bg-[var(--dp-bg,#EEDFC7)] p-4 sm:p-5 ![box-shadow:var(--master-outer-drop-shadow)] lg:sticky lg:top-[136px] space-y-4 sm:space-y-5">
             <div className="flex flex-col items-center text-center">
               <div className="relative mb-3 sm:mb-3.5">
                 <button
                   type="button"
                   onClick={handleImageClick}
                   title="Update profile photo"
-                  className="group relative flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center overflow-hidden rounded-full border-4 border-[#EEDFC7] bg-[#dfd2bc] shadow-[inset_2px_3px_8px_rgba(45,43,34,0.2),4px_4px_12px_rgba(45,43,34,0.2)]"
+                  className="group relative flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center overflow-hidden rounded-full border-4 border-[#EEDFC7] bg-[#dfd2bc] ![box-shadow:var(--master-inner-drop-shadow)]"
                 >
                   {isUploading ? (
                     <Loader2 className="animate-spin text-[#607938]" size={26} />
@@ -914,7 +921,7 @@ const ProfilePage = () => {
                             onChange={(e) => setCountryCodeSearch(e.target.value)}
                             placeholder={profileCopy.phoneCountrySearchPlaceholder || "Search country"}
                             autoFocus
-                            className="w-full rounded-xl border border-[#2D2B22]/15 bg-[#dfd2bc] py-2 pl-9 pr-3 text-sm text-[#2D2B22] placeholder:text-[#6E6A59] focus:border-[#607938] focus:outline-none"
+                            className="w-full rounded-xl border border-[#2D2B22]/15 bg-[var(--dp-bg,#EEDFC7)] py-2 pl-9 pr-3 text-sm text-[#2D2B22] ![box-shadow:var(--master-inner-drop-shadow)] placeholder:text-[#6E6A59] focus:border-[#607938] focus:outline-none"
                           />
                         </div>
                         <div
@@ -1365,7 +1372,7 @@ const ProfilePage = () => {
                           }}
                           placeholder="Enter your registered phone number"
                           disabled={deleteOtpSent || Boolean(deleteToken)}
-                          className="flex-1 rounded-xl border-[#2D2B22]/15 bg-[#dfd2bc] text-[#2D2B22]"
+                          className="flex-1 rounded-xl border-[#2D2B22]/15 bg-[var(--dp-bg,#EEDFC7)] text-[#2D2B22] ![box-shadow:var(--master-inner-drop-shadow)]"
                         />
                         <Button 
                           onClick={handleSendDeleteOtp}
@@ -1407,7 +1414,7 @@ const ProfilePage = () => {
                     <div className="space-y-3 mt-4 pt-4 border-t border-[#2D2B22]/10">
                       <label className="text-sm font-bold text-[#2D2B22]">3. CAPTCHA Verification</label>
                       <div className="flex gap-3 items-center">
-                        <div className="flex-1 h-14 bg-[#dfd2bc] rounded-xl overflow-hidden border border-[#2D2B22]/15 flex items-center justify-center relative">
+                        <div className="flex-1 h-14 bg-[var(--dp-bg,#EEDFC7)] rounded-xl overflow-hidden border border-[#2D2B22]/15 ![box-shadow:var(--master-inner-drop-shadow)] flex items-center justify-center relative">
                           {isGeneratingCaptcha ? (
                             <Loader2 className="animate-spin text-[#607938]" size={20} />
                           ) : captchaData.image ? (
@@ -1431,7 +1438,7 @@ const ProfilePage = () => {
                         }}
                         placeholder="Enter CAPTCHA text"
                         error={captchaError}
-                        className={`rounded-xl border-[#2D2B22]/15 bg-[#dfd2bc] text-[#2D2B22] transition-all ${captchaError ? 'border-2 border-[#9a3b2a]' : ''}`}
+                        className={`rounded-xl border-[#2D2B22]/15 bg-[var(--dp-bg,#EEDFC7)] text-[#2D2B22] ![box-shadow:var(--master-inner-drop-shadow)] transition-all ${captchaError ? 'border-2 border-[#9a3b2a]' : ''}`}
                       />
                     </div>
                   </div>

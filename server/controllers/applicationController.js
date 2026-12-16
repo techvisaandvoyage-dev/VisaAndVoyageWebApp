@@ -452,6 +452,7 @@ const createCheckoutDraft = async (req, res) => {
     }
 
     if (existingDraft) {
+      const now = new Date();
       existingDraft.firstName = firstName;
       existingDraft.lastName = lastName;
       existingDraft.email = user.email;
@@ -467,10 +468,17 @@ const createCheckoutDraft = async (req, res) => {
       existingDraft.travelerSelections = travelerSelections;
       existingDraft.requiredDocuments = requiredDocuments;
       existingDraft.detailsPending = true;
+      existingDraft.appliedAt = now;
       await existingDraft.save();
+      await Application.collection.updateOne(
+        { _id: existingDraft._id },
+        { $set: { createdAt: now, appliedAt: now } }
+      );
+      existingDraft.createdAt = now;
       return res.status(200).json({ success: true, application: existingDraft });
     }
 
+    const createdNow = new Date();
     const application = await Application.create({
       user: req.user.id,
       applicationId: await getNextApplicationId(),
@@ -497,6 +505,7 @@ const createCheckoutDraft = async (req, res) => {
       travelerNames,
       travelerSelections,
       detailsPending: true,
+      appliedAt: createdNow,
       notes: 'Service fee checkout — complete passport and documents in your dashboard.',
     });
 
@@ -1078,6 +1087,7 @@ const submitApplication = async (req, res) => {
       travellerCount: count,
       travelerNames,
       travelerSelections,
+      appliedAt: new Date(),
     });
 
     res.status(201).json({ success: true, application });
@@ -1099,7 +1109,7 @@ const submitApplication = async (req, res) => {
  */
 const getUserApplications = async (req, res) => {
   try {
-    const applications = await Application.find({ user: req.user.id }).sort({ createdAt: -1 }).lean();
+    const applications = await Application.find({ user: req.user.id }).sort({ appliedAt: -1, createdAt: -1 }).lean();
     res.json({
       success: true,
       applications: await Promise.all(applications.map((application) => serializeApplicationWithPricing(application))),

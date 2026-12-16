@@ -51,12 +51,28 @@ const setMetaContent = (selector, attrs, content) => {
   element.setAttribute("content", content);
 };
 
+const inferIconMimeType = (href = "") => {
+  const val = String(href || "").trim().toLowerCase();
+  if (val.startsWith("data:image/webp") || /\.webp(\?|$)/.test(val)) return "image/webp";
+  if (val.startsWith("data:image/svg+xml") || /\.svg(\?|$)/.test(val)) return "image/svg+xml";
+  if (val.startsWith("data:image/x-icon") || /\.ico(\?|$)/.test(val)) return "image/x-icon";
+  if (val.startsWith("data:image/jpeg") || /\.(jpe?g)(\?|$)/.test(val)) return "image/jpeg";
+  return "image/png";
+};
+
 const setLinkHref = (selector, attrs, href) => {
   const element = ensureHeadElement(selector, () => {
     const link = document.createElement("link");
     Object.entries(attrs).forEach(([key, value]) => link.setAttribute(key, value));
     return link;
   });
+  Object.entries(attrs).forEach(([key, value]) => {
+    if (key === "type") return;
+    element.setAttribute(key, value);
+  });
+  if (attrs.type) {
+    element.setAttribute("type", attrs.type);
+  }
   element.setAttribute("href", href);
 };
 
@@ -158,14 +174,23 @@ const SiteSeoManager = () => {
 
     const faviconHref = seo.faviconUrl || seo.favicon32Url || seo.favicon192Url;
     if (faviconHref) {
-      setLinkHref('link[rel="icon"]', { rel: "icon", type: "image/png" }, faviconHref);
-      setLinkHref('link[rel="shortcut icon"]', { rel: "shortcut icon" }, faviconHref);
+      const iconType = inferIconMimeType(faviconHref);
+      setLinkHref('link[rel="icon"]:not([sizes])', { rel: "icon", type: iconType }, faviconHref);
+      setLinkHref('link[rel="shortcut icon"]', { rel: "shortcut icon", type: iconType }, faviconHref);
     }
     if (seo.favicon32Url) {
-      setLinkHref('link[rel="icon"][sizes="32x32"]', { rel: "icon", sizes: "32x32", type: "image/png" }, seo.favicon32Url);
+      setLinkHref(
+        'link[rel="icon"][sizes="32x32"]',
+        { rel: "icon", sizes: "32x32", type: inferIconMimeType(seo.favicon32Url) },
+        seo.favicon32Url
+      );
     }
     if (seo.favicon192Url) {
-      setLinkHref('link[rel="icon"][sizes="192x192"]', { rel: "icon", sizes: "192x192", type: "image/png" }, seo.favicon192Url);
+      setLinkHref(
+        'link[rel="icon"][sizes="192x192"]',
+        { rel: "icon", sizes: "192x192", type: inferIconMimeType(seo.favicon192Url) },
+        seo.favicon192Url
+      );
     }
     if (seo.appleTouchIconUrl) {
       setLinkHref('link[rel="apple-touch-icon"]', { rel: "apple-touch-icon" }, seo.appleTouchIconUrl);

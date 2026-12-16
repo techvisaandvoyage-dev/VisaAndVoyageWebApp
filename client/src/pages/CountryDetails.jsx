@@ -1556,9 +1556,22 @@ const CountryDetails = () => {
       String(startAppCopy?.requiredDocsDescription || country?.documentSectionCopy?.requiredDescription || "These are the country documents required for this application.").trim() ||
       "These are the country documents required for this application.",
     optionalHeading: String(startAppCopy?.optionalDocsHeading || country?.documentSectionCopy?.optionalHeading || "Optional Documents").trim() || "Optional Documents",
-    optionalDescription:
-      String(startAppCopy?.optionalDocsDescription || country?.documentSectionCopy?.optionalDescription || "You can also attach other documents in the same Drive link.").trim() ||
-      "You can also attach other documents in the same Drive link.",
+    optionalDescription: (() => {
+      const driveAllowed = Boolean(uploadSettings?.enableGDriveUpload && startAppCopy?.showGDriveUpload !== false);
+      const raw = String(
+        startAppCopy?.optionalDocsDescription ??
+          country?.documentSectionCopy?.optionalDescription ??
+          (driveAllowed
+            ? "You can also attach other documents in the same Drive link."
+            : "Additional supporting documents that may be helpful depending on your profile.")
+      ).trim();
+      if (!raw || (!driveAllowed && /\bdrive\b/i.test(raw))) {
+        return driveAllowed
+          ? "You can also attach other documents in the same Drive link."
+          : "Additional supporting documents that may be helpful depending on your profile.";
+      }
+      return raw;
+    })(),
   };
   const travelDetailsRequiredDocumentFields = requiredDocumentKeys.map((key) => ({
     key,
@@ -1703,7 +1716,7 @@ const CountryDetails = () => {
       setShowTravelDetails(false);
       try {
         if (typeof window !== "undefined" && window.location.hash === "#travel-details") {
-          window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
         }
       } catch {}
       saveTravelDraft(countryId, {
@@ -2422,7 +2435,7 @@ const CountryDetails = () => {
     trackEvent('start_application', { country: country?.name });
     try {
       if (typeof window !== "undefined" && window.location.hash !== "#travel-details") {
-        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#travel-details`);
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#travel-details`);
       }
     } catch {}
     persistCurrentTravelDraft();

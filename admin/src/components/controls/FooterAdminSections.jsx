@@ -14,6 +14,7 @@ import {
   FileText,
   ArrowRight,
   Link as LinkIcon,
+  UploadCloud,
 } from "lucide-react";
 import Button from "../ui/Button";
 import Card from "../ui/Card";
@@ -32,6 +33,9 @@ export default function FooterAdminSections({
   savingSettingsKey,
   saveSettingsPartial,
   DisplayToggle,
+  handleSiteLogoFileChange,
+  footerLogoMeta,
+  setFooterLogoMeta,
   // Social icons state & actions
   footerSocialIcons,
   footerSocialIconsLoading,
@@ -134,14 +138,14 @@ export default function FooterAdminSections({
         </Card>
       </div>
 
-      {/* Footer Description */}
+      {/* Footer Brand, Logo & Description */}
       <div className={isControlSectionVisible("footer-description") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
         <Card>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
             <div className="flex-1 min-w-0">
-              <h2 className="font-semibold text-text-primary">Footer Description</h2>
+              <h2 className="font-semibold text-text-primary">Footer Logo, Position &amp; Description</h2>
               <p className="text-xs text-text-muted mt-1">
-                Edit the brand description shown under the logo on the left side of the website footer.
+                Upload a separate logo for the footer, adjust its size or move it left/right, and edit the description below it.
               </p>
             </div>
             <Button
@@ -153,28 +157,137 @@ export default function FooterAdminSections({
                 saveSettingsPartial(
                   "footer-content",
                   {
+                    footerLogo: settingsForm.footerLogo ?? "",
+                    footerLogoHeight: settingsForm.footerLogoHeight ?? 52,
+                    footerLogoOffsetX: settingsForm.footerLogoOffsetX ?? 0,
                     footerDescription: settingsForm.footerDescription ?? "",
                   },
-                  "Footer description updated successfully."
+                  "Footer logo & description updated successfully."
                 )
               }
             >
-              Save Description
+              Save Footer Settings
             </Button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-7 rounded-2xl border border-border bg-surface-2/25 p-4">
-              <Textarea
-                label="Footer Brand Description"
-                rows={4}
-                value={settingsForm.footerDescription ?? ""}
-                onChange={(e) =>
-                  setSettingsForm((prev) => ({ ...prev, footerDescription: e.target.value }))
-                }
-                placeholder="Your trusted partner for seamless visa applications worldwide."
-                helper="Shown below your footer logo. Leave empty to clear the text."
-              />
+            <div className="lg:col-span-7 space-y-4">
+              <div className="rounded-2xl border border-border bg-surface-2/25 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-text-primary">Footer Logo Upload (Separate from Navbar)</span>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    leftIcon={<Trash2 size={13} />}
+                    disabled={!String(settingsForm.footerLogo || "").trim()}
+                    onClick={() => {
+                      setFooterLogoMeta?.(null);
+                      setSettingsForm((prev) => ({ ...prev, footerLogo: "" }));
+                    }}
+                  >
+                    Reset Logo
+                  </Button>
+                </div>
+
+                <label
+                  htmlFor="footer-logo-file-input"
+                  className="flex items-center gap-3 rounded-xl border-2 border-dashed border-border hover:border-cyan bg-background px-4 py-3.5 cursor-pointer transition-colors"
+                >
+                  <div className="w-9 h-9 rounded-lg bg-surface-3 text-cyan grid place-items-center shrink-0">
+                    <UploadCloud size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-text-primary">
+                      Click to upload Footer Logo (PNG, JPG, WEBP, SVG)
+                    </div>
+                    <div className="text-[11px] text-text-muted">
+                      {footerLogoMeta?.width
+                        ? `${footerLogoMeta.width}×${footerLogoMeta.height} px · ${footerLogoMeta.sizeKb} KB`
+                        : "Auto-compressed to crisp WEBP under 50 KB"}
+                    </div>
+                  </div>
+                  <input
+                    id="footer-logo-file-input"
+                    type="file"
+                    accept="image/webp,image/png,image/jpeg,image/svg+xml,.webp,.png,.jpg,.jpeg,.svg"
+                    onChange={async (e) => {
+                      const inputEl = e.target;
+                      const file = inputEl.files?.[0];
+                      await handleSiteLogoFileChange?.(file, "footerLogo");
+                      inputEl.value = "";
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="rounded-xl border border-border bg-background p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold text-text-primary mb-1.5">
+                      <span>Footer Logo Size</span>
+                      <span className="text-cyan">{settingsForm.footerLogoHeight ?? 52}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={24}
+                      max={110}
+                      value={settingsForm.footerLogoHeight ?? 52}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          footerLogoHeight: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full accent-cyan cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-background p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold text-text-primary mb-1.5">
+                      <span>Move Left / Right</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-cyan">{settingsForm.footerLogoOffsetX ?? 0}px</span>
+                        {(settingsForm.footerLogoOffsetX ?? 0) !== 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettingsForm((prev) => ({ ...prev, footerLogoOffsetX: 0 }))
+                            }
+                            className="text-[11px] font-semibold text-text-muted hover:text-text-primary underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={-120}
+                      max={120}
+                      value={settingsForm.footerLogoOffsetX ?? 0}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          footerLogoOffsetX: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full accent-cyan cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-border bg-surface-2/25 p-4">
+                <Textarea
+                  label="Footer Brand Description"
+                  rows={4}
+                  value={settingsForm.footerDescription ?? ""}
+                  onChange={(e) =>
+                    setSettingsForm((prev) => ({ ...prev, footerDescription: e.target.value }))
+                  }
+                  placeholder="Your trusted partner for seamless visa applications worldwide."
+                  helper="Shown below your footer logo. Leave empty to clear the text."
+                />
+              </div>
             </div>
 
             <div className="lg:col-span-5 rounded-2xl border border-border overflow-hidden shadow-sm">
@@ -184,12 +297,18 @@ export default function FooterAdminSections({
                 </span>
                 <span className="text-[11px] text-text-muted">Left column</span>
               </div>
-              <div className="p-5" style={{ backgroundColor: "#E4D3B7", color: "#3d2f22" }}>
+              <div className="p-5 overflow-hidden" style={{ backgroundColor: "#E4D3B7", color: "#3d2f22" }}>
                 <div className="mb-3 flex items-center">
                   <img
-                    src={settingsForm.footerLogo || "/images/visa-voyage-logo.webp"}
+                    src={settingsForm.footerLogo || settingsForm.navbarLogo || "/images/visa-voyage-logo.webp"}
                     alt="Visa & Voyage"
-                    className="block h-10 max-h-10 w-auto object-contain"
+                    style={{
+                      height: `${settingsForm.footerLogoHeight ?? 52}px`,
+                      transform: settingsForm.footerLogoOffsetX
+                        ? `translateX(${settingsForm.footerLogoOffsetX}px)`
+                        : undefined,
+                    }}
+                    className="block w-auto object-contain transition-transform"
                   />
                 </div>
                 <p className="text-[13px] leading-relaxed opacity-85 min-h-[38px]">

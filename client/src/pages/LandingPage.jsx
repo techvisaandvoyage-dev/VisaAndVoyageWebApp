@@ -263,9 +263,14 @@ const LandingPage = () => {
       }
     };
     fetchDestinationContent();
+    const cancelDetailsPrefetch = scheduleAfterPaint(() => {
+      import("./CountryDetails").catch(() => {});
+      import("./BlogListingPage").catch(() => {});
+    });
     return () => {
       alive = false;
       unsubscribe();
+      cancelDetailsPrefetch?.();
     };
   }, []);
 
@@ -419,24 +424,20 @@ const LandingPage = () => {
     let baseList;
     const term = searchDestination.trim();
     if (!term) {
-      if (popularCountryCards.length > 0) {
-        const freshById = new Map(
-          [...allCountries, ...trendingCountries].map((country) => [getCountryRouteId(country), country])
-        );
-        baseList = popularCountryCards.map((country) => {
-          const fresh = freshById.get(getCountryRouteId(country));
-          if (!fresh) return country;
-          return {
-            ...country,
-            ...fresh,
-            imageUrl: fresh.imageUrl || country.imageUrl || "",
-          };
-        });
+      if (allCountries.length > 0) {
+        baseList = allCountries;
+      } else if (popularCountryCards.length > 0) {
+        baseList = popularCountryCards;
       } else if (popularCountriesLoading) {
         baseList = [];
       } else {
-        baseList = allCountries.length > 0 ? allCountries : trendingCountries;
+        baseList = trendingCountries;
       }
+      baseList = [...baseList].sort((a, b) =>
+        String(a?.name || "").localeCompare(String(b?.name || ""), undefined, {
+          sensitivity: "base",
+        })
+      );
     } else {
       const local = rankedSearchCountries.length
         ? rankedSearchCountries

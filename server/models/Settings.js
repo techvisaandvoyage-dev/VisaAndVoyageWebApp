@@ -183,6 +183,18 @@ const settingsSchema = new mongoose.Schema({
     muted: { type: String, default: '#6E6A59' },
     accent: { type: String, default: '#607938' },
     buttonText: { type: String, default: '#FFFFFF' },
+    innerShadow: {
+      intensity: { type: Number, default: 100 },
+      feather: { type: Number, default: 7 },
+      distance: { type: Number, default: 3 },
+      spread: { type: Number, default: 0 },
+    },
+    outerShadow: {
+      intensity: { type: Number, default: 100 },
+      feather: { type: Number, default: 12 },
+      distance: { type: Number, default: 4 },
+      spread: { type: Number, default: 0 },
+    },
   },
   frontendThemePresets: {
     type: [
@@ -195,6 +207,18 @@ const settingsSchema = new mongoose.Schema({
         muted: { type: String, default: '#6E6A59' },
         accent: { type: String, default: '#607938' },
         buttonText: { type: String, default: '#FFFFFF' },
+        innerShadow: {
+          intensity: { type: Number, default: 100 },
+          feather: { type: Number, default: 7 },
+          distance: { type: Number, default: 3 },
+          spread: { type: Number, default: 0 },
+        },
+        outerShadow: {
+          intensity: { type: Number, default: 100 },
+          feather: { type: Number, default: 12 },
+          distance: { type: Number, default: 4 },
+          spread: { type: Number, default: 0 },
+        },
       },
     ],
     default: [],
@@ -304,9 +328,29 @@ const settingsSchema = new mongoose.Schema({
       { label: 'Talk to Human', actionType: 'human_support', replyText: '' },
     ]
   },
+  navbarLogo: {
+    type: String,
+    default: ''
+  },
+  navbarLogoHeight: {
+    type: Number,
+    default: 48
+  },
+  navbarLogoOffsetX: {
+    type: Number,
+    default: 0
+  },
   footerLogo: {
     type: String,
     default: ''
+  },
+  footerLogoHeight: {
+    type: Number,
+    default: 52
+  },
+  footerLogoOffsetX: {
+    type: Number,
+    default: 0
   },
   // Deprecated fields: footerBrandPrimaryText and footerBrandAccentText
   footerBrandPrimaryText: {
@@ -799,14 +843,25 @@ const settingsSchema = new mongoose.Schema({
     detailsHideDocsPrefix: { type: String, default: "Hide docs", trim: true },
     detailsReplaceButtonText: { type: String, default: "Replace", trim: true },
     detailsDriveTitle: { type: String, default: "Documents & Google Drive", trim: true },
+    detailsDriveSubtitle: { type: String, default: "One shared folder for all travelers", trim: true },
     detailsDriveSubtitlePrefix: { type: String, default: "One shared Drive folder for all", trim: true },
+    detailsChecklistTitle: { type: String, default: "Documents Checklist", trim: true },
+    detailsChecklistSubtitle: { type: String, default: "Required & optional documents for all travelers", trim: true },
+    detailsDriveAlertHighlight: { type: String, default: "Documents are not uploaded on this page.", trim: true },
+    detailsDriveAlertBody: { type: String, default: "Add them to your Google Drive folder, then", trim: true },
+    detailsDriveAlertBold: { type: String, default: "upload the folder link in Step 2 below.", trim: true },
+    detailsDriveGoToStep2Text: { type: String, default: "Go to step 2", trim: true },
     detailsDriveLinkSavedChip: { type: String, default: "Link saved", trim: true },
     detailsDriveLinkNeededChip: { type: String, default: "Link needed", trim: true },
     detailsDriveStep1Title: { type: String, default: "Add these documents to your Drive folder", trim: true },
-    detailsDriveStep1Subtitle: { type: String, default: "Upload the files below for each traveler.", trim: true },
+    detailsDriveStep1Subtitle: { type: String, default: "Create one folder in your Google Drive and add these files in it for every traveler. Name files like Aarav_BirthCertificate.pdf.", trim: true },
+    detailsDriveSameFolderNote: { type: String, default: "Required and optional documents go in the same Drive folder.", trim: true },
     detailsDriveTipText: { type: String, default: "Tip: name files with the traveler's name (for example Aarav_Aadhaar.pdf) and set sharing to \"Anyone with the link can view\".", trim: true },
-    detailsDriveStep2Title: { type: String, default: "Paste your Google Drive link here", trim: true },
-    detailsDriveStep2Subtitle: { type: String, default: "Share the folder as \"Anyone with the link can view\", then paste its link in the box below.", trim: true },
+    detailsDriveStep2Title: { type: String, default: "Upload your Drive folder link here", trim: true },
+    detailsDriveStep2Subtitle: { type: String, default: "Paste the link of your Drive folder in the box below. First make sure the folder is shared with this setting:", trim: true },
+    detailsDriveSetSharingLabel: { type: String, default: "Set sharing to", trim: true },
+    detailsDriveSharingAccessBadge: { type: String, default: "Anyone with the link", trim: true },
+    detailsDriveSharingRoleBadge: { type: String, default: "Viewer", trim: true },
     detailsSavedLabel: { type: String, default: "Saved", trim: true },
     detailsActionNeededLabel: { type: String, default: "Action needed", trim: true },
     detailsDriveSavedConfirmText: { type: String, default: "Google Drive link saved", trim: true },
@@ -814,6 +869,15 @@ const settingsSchema = new mongoose.Schema({
     detailsPasteButtonText: { type: String, default: "Paste", trim: true },
     detailsSaveLinkButtonText: { type: String, default: "Save link", trim: true },
     detailsUpdateLinkButtonText: { type: String, default: "Update link", trim: true },
+    detailsDriveDashboardLaterNote: { type: String, default: "You can also add this link later from your application dashboard.", trim: true },
+    detailsDriveGuideTitle: { type: String, default: "How to share your documents", trim: true },
+    detailsDriveGuideStep1: { type: String, default: "Create one folder in your Google Drive.", trim: true },
+    detailsDriveGuideStep2: { type: String, default: "Upload every document listed in step 1 for each traveler, with the traveler's name in the file name.", trim: true },
+    detailsDriveGuideStep3: { type: String, default: "Right-click the folder, choose Share, and select Anyone with the link.", trim: true },
+    detailsDriveGuideStep4: { type: String, default: "Set the role to Viewer, click Copy link and paste it in step 2.", trim: true },
+    detailsDriveGuideGeneralAccessLabel: { type: String, default: "General access", trim: true },
+    detailsDriveGuideRestrictedLabel: { type: String, default: "Restricted", trim: true },
+    detailsDriveGuideFooterNote: { type: String, default: "Use the link of the folder, not of a single file.", trim: true },
     detailsFurtherInfoTitle: { type: String, default: "Further information", trim: true },
     detailsMessageLabel: { type: String, default: "Message for our team (optional)", trim: true },
     detailsMessagePlaceholder: { type: String, default: "Special requests, travel context, document explanations", trim: true },

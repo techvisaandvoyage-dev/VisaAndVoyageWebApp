@@ -5,16 +5,36 @@ import defaultLogo from "../assets/visa-voyage-logo.webp";
 
 const DEFAULT_SITE_LOGO = defaultLogo;
 
-const getStoredLogo = () => {
+const clampNum = (val, min, max, fallback) => {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+
+const getStoredLogoConfig = () => {
   try {
     localStorage.removeItem("vv_cached_logo");
     localStorage.removeItem("vv_cached_logo_v2");
-    const direct = localStorage.getItem("vv_cached_logo_v3");
-    if (direct) return direct;
     const footerCfg = readConfigCache("footer-config", null);
-    return resolveLogoUrl(footerCfg?.logo) || "";
+    const direct = localStorage.getItem("vv_cached_logo_v3");
+    const navbarLogo = resolveLogoUrl(footerCfg?.navbarLogo || footerCfg?.logo) || direct || "";
+    const footerLogo = resolveLogoUrl(footerCfg?.footerLogo || footerCfg?.logo) || direct || "";
+    return {
+      navbarLogo: navbarLogo || DEFAULT_SITE_LOGO,
+      navbarLogoHeight: clampNum(footerCfg?.navbarLogoHeight, 24, 96, 48),
+      navbarLogoOffsetX: clampNum(footerCfg?.navbarLogoOffsetX, -120, 120, 0),
+      footerLogo: footerLogo || DEFAULT_SITE_LOGO,
+      footerLogoHeight: clampNum(footerCfg?.footerLogoHeight, 24, 110, 52),
+      footerLogoOffsetX: clampNum(footerCfg?.footerLogoOffsetX, -120, 120, 0),
+    };
   } catch {
-    return "";
+    return {
+      navbarLogo: DEFAULT_SITE_LOGO,
+      navbarLogoHeight: 48,
+      navbarLogoOffsetX: 0,
+      footerLogo: DEFAULT_SITE_LOGO,
+      footerLogoHeight: 52,
+      footerLogoOffsetX: 0,
+    };
   }
 };
 
@@ -27,22 +47,31 @@ const resolveLogoUrl = (value) => {
   return `${SERVER_URL}/${url}`;
 };
 
-let cachedSiteLogo = getStoredLogo();
+let cachedLogoConfig = getStoredLogoConfig();
 
-export const useSiteLogo = () => {
-  const [siteLogo, setSiteLogo] = useState(cachedSiteLogo || DEFAULT_SITE_LOGO);
+export const useLogoConfig = () => {
+  const [logoConfig, setLogoConfig] = useState(cachedLogoConfig);
 
   useEffect(() => {
     let active = true;
 
     const applyFooterConfig = (config) => {
       if (!active || !config) return;
-      const nextLogo = resolveLogoUrl(config?.logo) || DEFAULT_SITE_LOGO;
-      cachedSiteLogo = nextLogo;
+      const navbarLogo = resolveLogoUrl(config?.navbarLogo || config?.logo) || DEFAULT_SITE_LOGO;
+      const footerLogo = resolveLogoUrl(config?.footerLogo || config?.logo) || DEFAULT_SITE_LOGO;
+      const next = {
+        navbarLogo,
+        navbarLogoHeight: clampNum(config?.navbarLogoHeight, 24, 96, 48),
+        navbarLogoOffsetX: clampNum(config?.navbarLogoOffsetX, -120, 120, 0),
+        footerLogo,
+        footerLogoHeight: clampNum(config?.footerLogoHeight, 24, 110, 52),
+        footerLogoOffsetX: clampNum(config?.footerLogoOffsetX, -120, 120, 0),
+      };
+      cachedLogoConfig = next;
       try {
-        localStorage.setItem("vv_cached_logo_v3", nextLogo);
+        localStorage.setItem("vv_cached_logo_v3", navbarLogo);
       } catch {}
-      setSiteLogo(nextLogo);
+      setLogoConfig(next);
     };
 
     const unsubscribe = subscribeConfigCache("footer-config", applyFooterConfig);
@@ -56,7 +85,7 @@ export const useSiteLogo = () => {
         );
         if (cfg) applyFooterConfig(cfg);
       } catch {
-        if (active) setSiteLogo(cachedSiteLogo || DEFAULT_SITE_LOGO);
+        if (active) setLogoConfig(cachedLogoConfig);
       }
     };
 
@@ -69,5 +98,10 @@ export const useSiteLogo = () => {
     };
   }, []);
 
-  return siteLogo || DEFAULT_SITE_LOGO;
+  return logoConfig;
+};
+
+export const useSiteLogo = () => {
+  const { navbarLogo } = useLogoConfig();
+  return navbarLogo || DEFAULT_SITE_LOGO;
 };

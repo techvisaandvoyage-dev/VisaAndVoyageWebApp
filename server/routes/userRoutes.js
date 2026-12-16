@@ -31,7 +31,8 @@ const {
   deleteAccountSendOtp,
   deleteAccountVerifyOtp,
   deleteAccountGenerateCaptcha,
-  deleteAccountVerifyCaptcha
+  deleteAccountVerifyCaptcha,
+  getUserNotificationsFeed
 } = require('../controllers/userController');
 const { protect } = require('../middleware/authMiddleware');
 const { cacheResponse, invalidateUserOnSuccess } = require('../middleware/cache');
@@ -131,7 +132,10 @@ router.delete('/profile', protect, deleteAccountLimiter, deleteUserAccount);
 
 // Application routes
 const userAppsCache = cacheResponse({ namespace: 'userApps', ttl: 600, l1Ttl: 120, perUser: true });
-const invalidateUserApps = invalidateUserOnSuccess('userApps', 'userTx');
+const userNotifFeedCache = cacheResponse({ namespace: 'userNotifFeed', ttl: 120, l1Ttl: 30, perUser: true });
+const invalidateUserApps = invalidateUserOnSuccess('userApps', 'userTx', 'userNotifFeed');
+
+router.get('/notifications-feed', protect, userNotifFeedCache, getUserNotificationsFeed);
 
 router.post('/application', protect, uploadOptimizer.array('documents', 5), processFiles, invalidateUserApps, submitApplication);
 router.post('/application/checkout-draft', protect, invalidateUserApps, createCheckoutDraft);

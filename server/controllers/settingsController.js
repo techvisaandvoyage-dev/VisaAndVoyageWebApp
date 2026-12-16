@@ -538,14 +538,25 @@ const USER_DASHBOARD_PAGE_COPY_FALLBACK = {
   detailsHideDocsPrefix: 'Hide docs',
   detailsReplaceButtonText: 'Replace',
   detailsDriveTitle: 'Documents & Google Drive',
+  detailsDriveSubtitle: 'One shared folder for all travelers',
   detailsDriveSubtitlePrefix: 'One shared Drive folder for all',
+  detailsChecklistTitle: 'Documents Checklist',
+  detailsChecklistSubtitle: 'Required & optional documents for all travelers',
+  detailsDriveAlertHighlight: 'Documents are not uploaded on this page.',
+  detailsDriveAlertBody: 'Add them to your Google Drive folder, then',
+  detailsDriveAlertBold: 'upload the folder link in Step 2 below.',
+  detailsDriveGoToStep2Text: 'Go to step 2',
   detailsDriveLinkSavedChip: 'Link saved',
   detailsDriveLinkNeededChip: 'Link needed',
   detailsDriveStep1Title: 'Add these documents to your Drive folder',
-  detailsDriveStep1Subtitle: 'Upload the files below for each traveler.',
+  detailsDriveStep1Subtitle: 'Create one folder in your Google Drive and add these files in it for every traveler. Name files like Aarav_BirthCertificate.pdf.',
+  detailsDriveSameFolderNote: 'Required and optional documents go in the same Drive folder.',
   detailsDriveTipText: 'Tip: name files with the traveler\'s name (for example Aarav_Aadhaar.pdf) and set sharing to "Anyone with the link can view".',
-  detailsDriveStep2Title: 'Paste your Google Drive link here',
-  detailsDriveStep2Subtitle: 'Share the folder as "Anyone with the link can view", then paste its link in the box below.',
+  detailsDriveStep2Title: 'Upload your Drive folder link here',
+  detailsDriveStep2Subtitle: 'Paste the link of your Drive folder in the box below. First make sure the folder is shared with this setting:',
+  detailsDriveSetSharingLabel: 'Set sharing to',
+  detailsDriveSharingAccessBadge: 'Anyone with the link',
+  detailsDriveSharingRoleBadge: 'Viewer',
   detailsSavedLabel: 'Saved',
   detailsActionNeededLabel: 'Action needed',
   detailsDriveSavedConfirmText: 'Google Drive link saved',
@@ -553,6 +564,15 @@ const USER_DASHBOARD_PAGE_COPY_FALLBACK = {
   detailsPasteButtonText: 'Paste',
   detailsSaveLinkButtonText: 'Save link',
   detailsUpdateLinkButtonText: 'Update link',
+  detailsDriveDashboardLaterNote: 'You can also add this link later from your application dashboard.',
+  detailsDriveGuideTitle: 'How to share your documents',
+  detailsDriveGuideStep1: 'Create one folder in your Google Drive.',
+  detailsDriveGuideStep2: 'Upload every document listed in step 1 for each traveler, with the traveler\'s name in the file name.',
+  detailsDriveGuideStep3: 'Right-click the folder, choose Share, and select Anyone with the link.',
+  detailsDriveGuideStep4: 'Set the role to Viewer, click Copy link and paste it in step 2.',
+  detailsDriveGuideGeneralAccessLabel: 'General access',
+  detailsDriveGuideRestrictedLabel: 'Restricted',
+  detailsDriveGuideFooterNote: 'Use the link of the folder, not of a single file.',
   detailsFurtherInfoTitle: 'Further information',
   detailsMessageLabel: 'Message for our team (optional)',
   detailsMessagePlaceholder: 'Special requests, travel context, document explanations',
@@ -1022,7 +1042,12 @@ const updateSettings = async (req, res) => {
       frontendTheme,
       frontendThemePresets,
       frontendTypography,
+      navbarLogo,
+      navbarLogoHeight,
+      navbarLogoOffsetX,
       footerLogo,
+      footerLogoHeight,
+      footerLogoOffsetX,
       footerBrandPrimaryText,
       footerBrandAccentText,
       footerDescription,
@@ -1162,6 +1187,13 @@ const updateSettings = async (req, res) => {
         const s = String(val || '').trim();
         return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
       };
+      const clampNum = (val, min, max, fallback) => {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return fallback;
+        return Math.min(max, Math.max(min, Math.round(n)));
+      };
+      const inSrc = frontendTheme.innerShadow || {};
+      const outSrc = frontendTheme.outerShadow || {};
       settings.frontendTheme = {
         preset: String(frontendTheme.preset || 'custom').trim() || 'custom',
         bg: sanitizeHex(frontendTheme.bg, '#EEDFC7'),
@@ -1170,12 +1202,29 @@ const updateSettings = async (req, res) => {
         muted: sanitizeHex(frontendTheme.muted, '#6E6A59'),
         accent: sanitizeHex(frontendTheme.accent, '#607938'),
         buttonText: sanitizeHex(frontendTheme.buttonText, '#FFFFFF'),
+        innerShadow: {
+          intensity: clampNum(inSrc.intensity, 0, 200, 100),
+          feather: clampNum(inSrc.feather, 0, 24, 7),
+          distance: clampNum(inSrc.distance, 0, 12, 3),
+          spread: clampNum(inSrc.spread, -4, 8, 0),
+        },
+        outerShadow: {
+          intensity: clampNum(outSrc.intensity, 0, 200, 100),
+          feather: clampNum(outSrc.feather, 0, 32, 12),
+          distance: clampNum(outSrc.distance, 0, 16, 4),
+          spread: clampNum(outSrc.spread, -4, 10, 0),
+        },
       };
     }
     if (Array.isArray(frontendThemePresets)) {
       const sanitizeHex = (val, fallback) => {
         const s = String(val || '').trim();
         return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+      };
+      const clampNum = (val, min, max, fallback) => {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return fallback;
+        return Math.min(max, Math.max(min, Math.round(n)));
       };
       settings.frontendThemePresets = frontendThemePresets
         .slice(0, 24)
@@ -1188,13 +1237,42 @@ const updateSettings = async (req, res) => {
           muted: sanitizeHex(item?.muted, '#6E6A59'),
           accent: sanitizeHex(item?.accent, '#607938'),
           buttonText: sanitizeHex(item?.buttonText, '#FFFFFF'),
+          innerShadow: {
+            intensity: clampNum(item?.innerShadow?.intensity, 0, 200, 100),
+            feather: clampNum(item?.innerShadow?.feather, 0, 24, 7),
+            distance: clampNum(item?.innerShadow?.distance, 0, 12, 3),
+            spread: clampNum(item?.innerShadow?.spread, -4, 8, 0),
+          },
+          outerShadow: {
+            intensity: clampNum(item?.outerShadow?.intensity, 0, 200, 100),
+            feather: clampNum(item?.outerShadow?.feather, 0, 32, 12),
+            distance: clampNum(item?.outerShadow?.distance, 0, 16, 4),
+            spread: clampNum(item?.outerShadow?.spread, -4, 10, 0),
+          },
         }))
         .filter((item) => item.name.length > 0 && item.preset.length > 0);
     }
     if (frontendTypography && typeof frontendTypography === 'object') {
       settings.frontendTypography = sanitizeFrontendTypography(frontendTypography);
     }
+    if (navbarLogo !== undefined) settings.navbarLogo = await compressBase64LogoIfNeeded(navbarLogo);
+    if (navbarLogoHeight !== undefined) {
+      const h = Number(navbarLogoHeight);
+      if (Number.isFinite(h)) settings.navbarLogoHeight = Math.min(96, Math.max(24, Math.round(h)));
+    }
+    if (navbarLogoOffsetX !== undefined) {
+      const ox = Number(navbarLogoOffsetX);
+      if (Number.isFinite(ox)) settings.navbarLogoOffsetX = Math.min(120, Math.max(-120, Math.round(ox)));
+    }
     if (footerLogo !== undefined) settings.footerLogo = await compressBase64LogoIfNeeded(footerLogo);
+    if (footerLogoHeight !== undefined) {
+      const h = Number(footerLogoHeight);
+      if (Number.isFinite(h)) settings.footerLogoHeight = Math.min(110, Math.max(24, Math.round(h)));
+    }
+    if (footerLogoOffsetX !== undefined) {
+      const ox = Number(footerLogoOffsetX);
+      if (Number.isFinite(ox)) settings.footerLogoOffsetX = Math.min(120, Math.max(-120, Math.round(ox)));
+    }
     if (footerBrandPrimaryText !== undefined) settings.footerBrandPrimaryText = String(footerBrandPrimaryText || '').trim();
     if (footerBrandAccentText !== undefined) settings.footerBrandAccentText = String(footerBrandAccentText || '').trim();
     if (footerDescription !== undefined) settings.footerDescription = String(footerDescription || '').trim();
@@ -1635,7 +1713,13 @@ const getFooterConfig = async (req, res) => {
     res.json({
       success: true,
       config: {
-        logo: settings?.footerLogo || '',
+        logo: settings?.navbarLogo || settings?.footerLogo || '',
+        navbarLogo: settings?.navbarLogo || settings?.footerLogo || '',
+        navbarLogoHeight: Number.isFinite(Number(settings?.navbarLogoHeight)) ? Number(settings.navbarLogoHeight) : 48,
+        navbarLogoOffsetX: Number.isFinite(Number(settings?.navbarLogoOffsetX)) ? Number(settings.navbarLogoOffsetX) : 0,
+        footerLogo: settings?.footerLogo || settings?.navbarLogo || '',
+        footerLogoHeight: Number.isFinite(Number(settings?.footerLogoHeight)) ? Number(settings.footerLogoHeight) : 52,
+        footerLogoOffsetX: Number.isFinite(Number(settings?.footerLogoOffsetX)) ? Number(settings.footerLogoOffsetX) : 0,
         brandPrimaryText:
           String(settings?.footerBrandPrimaryText || '').trim() ||
           FOOTER_CONFIG_FALLBACK.brandPrimaryText,
@@ -1721,6 +1805,13 @@ const getThemeConfig = async (req, res) => {
   try {
     const settings = await loadSettingsDocument();
     const t = settings?.frontendTheme || {};
+    const clampNum = (val, min, max, fallback) => {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.min(max, Math.max(min, Math.round(n)));
+    };
+    const inSrc = t.innerShadow || {};
+    const outSrc = t.outerShadow || {};
     res.json({
       success: true,
       theme: {
@@ -1731,6 +1822,18 @@ const getThemeConfig = async (req, res) => {
         muted: String(t.muted || '#6E6A59').trim() || '#6E6A59',
         accent: String(t.accent || '#607938').trim() || '#607938',
         buttonText: String(t.buttonText || '#FFFFFF').trim() || '#FFFFFF',
+        innerShadow: {
+          intensity: clampNum(inSrc.intensity, 0, 200, 100),
+          feather: clampNum(inSrc.feather, 0, 24, 7),
+          distance: clampNum(inSrc.distance, 0, 12, 3),
+          spread: clampNum(inSrc.spread, -4, 8, 0),
+        },
+        outerShadow: {
+          intensity: clampNum(outSrc.intensity, 0, 200, 100),
+          feather: clampNum(outSrc.feather, 0, 32, 12),
+          distance: clampNum(outSrc.distance, 0, 16, 4),
+          spread: clampNum(outSrc.spread, -4, 10, 0),
+        },
       },
       typography: sanitizeFrontendTypography(settings?.frontendTypography),
     });

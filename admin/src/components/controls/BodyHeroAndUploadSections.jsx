@@ -765,7 +765,7 @@ export const BodyHeroLandingSections = ({
                           >
                             <div className="flex items-center shrink-0">
                               <img
-                                src={settingsForm.siteLogo || settingsForm.footerLogo || "/images/visa-voyage-logo.webp"}
+                                src={settingsForm.navbarLogo || settingsForm.footerLogo || "/images/visa-voyage-logo.webp"}
                                 alt="Visa & Voyage"
                                 className="h-5 sm:h-6 w-auto object-contain"
                               />

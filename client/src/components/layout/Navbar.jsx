@@ -4,7 +4,7 @@ import { User, LayoutDashboard, LogOut, Menu, X, BookOpen, Search, ChevronRight,
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
 import { getAdminAppUrl } from "../../utils/adminAppUrl";
-import { useSiteLogo } from "../../hooks/useSiteLogo";
+import { useLogoConfig } from "../../hooks/useSiteLogo";
 import { useCountries } from "../../hooks/useCountries";
 import { useDestinationSuggestions } from "../../hooks/useDestinationSuggestions";
 import { getCountryRouteId } from "../../utils/countryRouting";
@@ -48,7 +48,7 @@ const Navbar = ({ centerContent = null }) => {
   const centerSearchContainerRef = useRef(null);
   const mobileStickySearchRef = useRef(null);
   const mobileStickyInputRef = useRef(null);
-  const siteLogo = useSiteLogo();
+  const { navbarLogo, navbarLogoHeight, navbarLogoOffsetX } = useLogoConfig();
   const { countries = [], trendingCountries = [] } = useCountries();
 
   const {
@@ -529,7 +529,17 @@ const Navbar = ({ centerContent = null }) => {
   return (
     <>
       <header className={`nh ${scrolled ? "sc" : ""}`}>
-        <nav className="nv w">
+        <nav
+          className="nv w"
+          style={
+            navbarLogoOffsetX
+              ? {
+                  paddingLeft: `max(12px, calc(clamp(36px, 5.5vw, 84px) + ${navbarLogoOffsetX}px))`,
+                  paddingRight: `max(12px, calc(clamp(36px, 5.5vw, 84px) + ${navbarLogoOffsetX}px))`,
+                }
+              : undefined
+          }
+        >
           {/* ── Mobile Integrated Search Bar (replaces header row when search icon tapped) ── */}
           {mobileHeaderSearchOpen && (!isLanding || scrolled) && (
             <div className="flex md:hidden items-center gap-2 w-full relative" ref={mobileStickySearchRef}>
@@ -600,14 +610,17 @@ const Navbar = ({ centerContent = null }) => {
             aria-label="VISAANDVOYAGE Home"
           >
             <img
-              src={siteLogo}
+              src={navbarLogo}
               width={168}
-              height={56}
+              height={navbarLogoHeight}
               onError={(e) => {
                 if (e.currentTarget.src !== brandLogo) e.currentTarget.src = brandLogo;
               }}
               alt="Visa &amp; Voyage"
-              className="h-9 sm:h-12 md:h-14 w-auto max-w-[160px] sm:max-w-[200px] md:max-w-[240px] object-contain object-left"
+              className="w-auto max-w-[180px] sm:max-w-[240px] md:max-w-[280px] object-contain object-left transition-transform"
+              style={{
+                height: `${navbarLogoHeight}px`,
+              }}
               loading="eager"
               decoding="async"
               fetchPriority="high"

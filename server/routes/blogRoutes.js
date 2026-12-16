@@ -38,7 +38,7 @@ router.post('/me/bookmarks/:blogId', protect, requireUser, likeLimiter, extra.ad
 router.delete('/me/bookmarks/:blogId', protect, requireUser, extra.removeBookmark);
 
 router.get('/me/notifications', protect, requireUser, cacheResponse({ namespace: 'userBlogNotif', ttl: 120, l1Ttl: 20, perUser: true }), extra.listNotifications);
-router.patch('/me/notifications/read', protect, requireUser, invalidateUserOnSuccess('userBlogNotif'), extra.markNotificationsRead);
+router.patch('/me/notifications/read', protect, requireUser, invalidateUserOnSuccess('userBlogNotif', 'userNotifFeed'), extra.markNotificationsRead);
 
 router.get('/', blogReadLimiter, blogCache, postCtrl.listBlogs);
 router.post('/', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, postCtrl.createBlog);

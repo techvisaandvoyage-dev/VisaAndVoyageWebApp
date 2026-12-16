@@ -1047,15 +1047,33 @@ const ApplicationSummaryPage = () => {
     }
     setUploadModalUploading((prev) => ({ ...prev, [zoneKey]: true }));
     setUploadModalOptimizing((prev) => ({ ...prev, [zoneKey]: true }));
+    setUploadModalTravelers((prev) =>
+      prev.map((traveler, ti) =>
+        ti === travelerIndex
+          ? { ...traveler, files: { ...(traveler.files || {}), [docKey]: file } }
+          : traveler
+      )
+    );
+    const clearLocalFile = () => {
+      setUploadModalTravelers((prev) =>
+        prev.map((traveler, ti) =>
+          ti === travelerIndex
+            ? { ...traveler, files: { ...(traveler.files || {}), [docKey]: null } }
+            : traveler
+        )
+      );
+    };
     const { file: optimizedFile, error } = await optimizeUploadFile(file, { targetBytes: SUMMARY_UPLOAD_MAX_BYTES });
     setUploadModalOptimizing((prev) => { const n = { ...prev }; delete n[zoneKey]; return n; });
     if (error || !optimizedFile) {
+      clearLocalFile();
       setUploadModalErrors((prev) => ({ ...prev, [zoneKey]: error || "Could not prepare this file for upload." }));
       showToast(error || "Could not prepare this file for upload.", "error");
       setUploadModalUploading((prev) => { const n = { ...prev }; delete n[zoneKey]; return n; });
       return;
     }
     if (optimizedFile.size > SUMMARY_UPLOAD_MAX_BYTES) {
+      clearLocalFile();
       const message = "Document is too large. Please upload a smaller file.";
       setUploadModalErrors((prev) => ({ ...prev, [zoneKey]: message }));
       showToast(message, "error");
@@ -1127,6 +1145,7 @@ const ApplicationSummaryPage = () => {
           localStorage.setItem(detailsKey, JSON.stringify({ ...existing, [`${travelerNo}-${docKey}`]: docDetail }));
         } catch { /* ignore */ }
       }
+      clearLocalFile();
       setUploadModalTravelers((prev) =>
         prev.map((traveler, ti) => (
           ti === travelerIndex
@@ -1140,6 +1159,7 @@ const ApplicationSummaryPage = () => {
       );
       showToast(`${getDocumentDisplayName(DOCUMENT_META[docKey]?.label || docKey)} uploaded successfully!`, "success");
     } catch (err) {
+      clearLocalFile();
       setUploadModalErrors((prev) => ({
         ...prev,
         [zoneKey]: err?.response?.data?.message || err?.message || "Could not upload document.",
@@ -1595,16 +1615,16 @@ const ApplicationSummaryPage = () => {
   return (
     <div className="compact-application payment-summary-page min-h-screen bg-[#EEDFC7] text-[#2D2B22] flex flex-col">
       <Navbar />
-      <main className="flex-1 mx-auto w-full max-w-[1120px] px-4 sm:px-6 py-4 sm:py-6 flex flex-col justify-center">
+      <main className="flex-1 mx-auto w-full max-w-[1200px] px-[14px] sm:px-6 pt-0 pb-4 sm:pb-6 flex flex-col justify-start">
         {/* Top Header Row */}
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="sticky top-[60px] sm:top-[72px] z-30 -mx-4 px-4 py-3.5 mb-3 bg-[#EEDFC7] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <button
               type="button"
               onClick={handleBack}
-              className="ps-back-btn group inline-flex items-center gap-1.5 rounded-xl border-0 bg-[#EEDFC7] px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-[#2D2B22] shadow-[2px_3px_6px_rgba(45,43,34,0.16),0_1px_2px_rgba(45,43,34,0.1)] transition-all hover:text-[#607938] active:translate-y-[1px] active:bg-[#dfd2bc] active:shadow-[inset_2px_3px_5px_rgba(45,43,34,0.24)]"
+              className="ps-back-btn group inline-flex h-[38px] items-center gap-2 rounded-[12px] border-0 bg-[#EEDFC7] pl-3 pr-4 text-[14px] font-semibold text-[#2D2B22] shadow-[2px_3px_6px_rgba(45,43,34,0.16),0_1px_2px_rgba(45,43,34,0.1)] transition-all hover:text-[#607938] active:translate-y-[1px] active:bg-[#dfd2bc] active:shadow-[inset_2px_3px_5px_rgba(45,43,34,0.24)]"
             >
-              <ArrowLeft size={15} className="pointer-events-none group-hover:-translate-x-0.5 transition-transform" />
+              <ArrowLeft size={18} className="pointer-events-none group-hover:-translate-x-0.5 transition-transform" />
               Back
             </button>
 
@@ -1741,7 +1761,7 @@ const ApplicationSummaryPage = () => {
             {/* Highlighted Amount Box */}
             <div
               className="rounded-2xl bg-[var(--ac)] px-5 py-4 text-center text-[var(--bf,#fff)]"
-              style={{ boxShadow: "var(--master-btn-outer-drop-shadow), var(--master-colored-btn-inner-drop-shadow)" }}
+              style={{ boxShadow: "var(--master-outer-drop-shadow), var(--master-colored-inner-drop-shadow)" }}
             >
               <p className="ps-amount-label text-[11px] font-bold uppercase tracking-widest text-white/85">
                 Amount to be paid now
@@ -1776,23 +1796,49 @@ const ApplicationSummaryPage = () => {
                 <span className="font-bold text-[#2D2B22]">₹{governmentFeeTotal.toLocaleString("en-IN")}</span>
               </div>
 
-              <div className="ps-row relative flex justify-between text-sm">
+              <div className="ps-row flex justify-between text-sm">
                 <div className="flex items-center gap-1.5">
                   <span className="font-medium text-[#6E6A59]">Our Service Fee</span>
                   {effectiveGstEnabled && (
-                    <button
-                      type="button"
-                      onMouseEnter={() => setServiceFeeTooltipOpen(true)}
-                      onMouseLeave={() => setServiceFeeTooltipOpen(false)}
-                      onFocus={() => setServiceFeeTooltipOpen(true)}
-                      onBlur={() => setServiceFeeTooltipOpen(false)}
-                      onClick={() => setServiceFeeTooltipOpen((v) => !v)}
-                      aria-label="View service fee and GST breakdown"
-                      aria-expanded={serviceFeeTooltipOpen}
-                      className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-[#6E6A59] opacity-75 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
-                    >
-                      <Info size={13} />
-                    </button>
+                    <span className="relative inline-flex items-center">
+                      <button
+                        type="button"
+                        onMouseEnter={() => setServiceFeeTooltipOpen(true)}
+                        onMouseLeave={() => setServiceFeeTooltipOpen(false)}
+                        onFocus={() => setServiceFeeTooltipOpen(true)}
+                        onBlur={() => setServiceFeeTooltipOpen(false)}
+                        onClick={() => setServiceFeeTooltipOpen((v) => !v)}
+                        aria-label="View service fee and GST breakdown"
+                        aria-expanded={serviceFeeTooltipOpen}
+                        className="inline-flex items-center justify-center rounded-full p-0.5 bg-transparent border-0 text-[#6E6A59] opacity-75 transition-opacity hover:opacity-100 focus:opacity-100 cursor-pointer"
+                      >
+                        <Info size={13} />
+                      </button>
+
+                      <div
+                        role="tooltip"
+                        className={`pointer-events-none absolute left-0 top-full z-20 mt-1.5 w-56 max-w-[calc(100vw-3rem)] rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] px-3.5 py-3 shadow-[0_12px_28px_rgba(45,43,34,0.28)] transition duration-200 ${
+                          serviceFeeTooltipOpen ? "opacity-100 visible translate-y-0" : "opacity-0 invisible translate-y-1"
+                        }`}
+                      >
+                        <div className="space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-3 text-[#6E6A59]">
+                            <span>Our Service Fee</span>
+                            <span className="font-semibold text-[#2D2B22]">₹{serviceFee.toLocaleString("en-IN")}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 text-[#6E6A59]">
+                            <span>GST</span>
+                            <span className="font-semibold text-[#2D2B22]">₹{taxes.toLocaleString("en-IN")}</span>
+                          </div>
+                          <div className="border-t border-[#2D2B22]/15 pt-2">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="font-bold text-[#2D2B22]">Our Service + GST</span>
+                              <span className="font-extrabold text-[#607938]">₹{(serviceFee + taxes).toLocaleString("en-IN")}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </span>
                   )}
                   {travelerCount > 1 && (
                     <span className="text-xs text-[#6E6A59]/80">×{travelerCount}</span>
@@ -1801,32 +1847,6 @@ const ApplicationSummaryPage = () => {
                 <span className="font-bold text-[#2D2B22]">
                   ₹{(effectiveGstEnabled ? serviceFee + taxes : serviceFee).toLocaleString("en-IN")}
                 </span>
-
-                {effectiveGstEnabled && (
-                  <div
-                    role="tooltip"
-                    className={`pointer-events-none absolute right-0 top-full z-20 mt-2 w-60 rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] px-3.5 py-3 shadow-[0_12px_28px_rgba(45,43,34,0.28)] transition duration-200 ${
-                      serviceFeeTooltipOpen ? "opacity-100 visible translate-y-0" : "opacity-0 invisible translate-y-1"
-                    }`}
-                  >
-                    <div className="space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-3 text-[#6E6A59]">
-                        <span>Our Service Fee</span>
-                        <span className="font-semibold text-[#2D2B22]">₹{serviceFee.toLocaleString("en-IN")}</span>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 text-[#6E6A59]">
-                        <span>GST</span>
-                        <span className="font-semibold text-[#2D2B22]">₹{taxes.toLocaleString("en-IN")}</span>
-                      </div>
-                      <div className="border-t border-[#2D2B22]/15 pt-2">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="font-bold text-[#2D2B22]">Our Service + GST</span>
-                          <span className="font-extrabold text-[#607938]">₹{(serviceFee + taxes).toLocaleString("en-IN")}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
 
               {appliedCoupon && (
@@ -2049,7 +2069,9 @@ const ApplicationSummaryPage = () => {
           <div>
             <h3 className="text-xl sm:text-2xl font-extrabold text-[#2D2B22]">Travelers ({travelerCount})</h3>
             <p className="mt-1 text-sm text-[#6E6A59]">
-              Add a single Google Drive link for all travelers if needed.
+              {uploadSettings.enableGDriveUpload
+                ? "Add a single Google Drive link for all travelers if needed."
+                : "Upload the required documents for each traveler below."}
             </p>
           </div>
 
@@ -2117,7 +2139,11 @@ const ApplicationSummaryPage = () => {
                                 error={fieldError}
                                 uploading={isUploading}
                                 optimizing={isOptimizing}
-                                saved={Boolean((traveler.uploadedDocs || {})[field.key] && !localFile) || Boolean(docDetail?.url)}
+                                saved={
+                                  !(isUploading || isOptimizing) &&
+                                  (Boolean((traveler.uploadedDocs || {})[field.key] && !localFile) ||
+                                    Boolean(docDetail?.url))
+                                }
                                 previewEnabled={Boolean(docDetail?.url)}
                                 accept={getFileValidationRules(uploadSettings?.allowedFileFormats).acceptString}
                                 helperText={
@@ -2152,13 +2178,15 @@ const ApplicationSummaryPage = () => {
             })}
           </div>
 
-          <SharedGoogleDriveLinkSection
-            value={uploadModalDriveLink}
-            onChange={setUploadModalDriveLink}
-            onSave={handleDriveLinkBlurSave}
-            showSkipHint={application?.paymentStatus !== "completed"}
-            savedLink={application?.gdriveLink || ""}
-          />
+          {uploadSettings.enableGDriveUpload && (
+            <SharedGoogleDriveLinkSection
+              value={uploadModalDriveLink}
+              onChange={setUploadModalDriveLink}
+              onSave={handleDriveLinkBlurSave}
+              showSkipHint={application?.paymentStatus !== "completed"}
+              savedLink={application?.gdriveLink || ""}
+            />
+          )}
         </div>
       </Modal>
 

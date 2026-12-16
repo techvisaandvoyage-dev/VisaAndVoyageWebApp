@@ -48,6 +48,7 @@ import {
   AUTH_TOKENS,
   DASHBOARD_TOKENS,
   DEFAULT_FRONTEND_TYPOGRAPHY,
+  FOOTER_TOKENS,
   NAVBAR_TOKENS,
   NOTIF_TOKENS,
   PROFILE_TOKENS,
@@ -120,6 +121,16 @@ const MODE_META = {
     previewTitle: "Live Preview — /dashboard/application/:id (With Progress Bar)",
     resetLabel: "Reset Details Defaults",
     saveToast: "Application Details font sizes saved.",
+  },
+  footer: {
+    tokens: FOOTER_TOKENS,
+    url: "https://visavo.in/ (Footer)",
+    heading: "Footer Font Size & Preview",
+    subtitle: "Control brand description, column headings, navigation links, and copyright/trust badges with live Desktop & Mobile preview.",
+    controlsLabel: "Footer Controls",
+    previewTitle: "Live Preview — Website Footer",
+    resetLabel: "Reset Footer Defaults",
+    saveToast: "Footer font sizes saved.",
   },
 };
 
@@ -1905,6 +1916,124 @@ export default function HeaderTypographyStudio({
                               </PreviewTarget>
                             </div>
                           </section>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {mode === "footer" && (
+                    <div className={isMob ? "p-4" : "p-8"} style={{ backgroundColor: pv.surfaceBg }}>
+                      <div
+                        className={`grid gap-6 ${
+                          isMob ? "grid-cols-1" : "grid-cols-[1.7fr_repeat(3,minmax(0,1fr))]"
+                        }`}
+                      >
+                        <div className="space-y-3">
+                          <img
+                            src={
+                              String(settingsForm?.footerLogo || "").trim() ||
+                              siteLogoSrc
+                            }
+                            alt="Visa & Voyage Footer Logo"
+                            style={{
+                              height: `${Number(settingsForm?.footerLogoHeight ?? 52)}px`,
+                            }}
+                            className="w-auto object-contain object-left"
+                            onError={(e) => {
+                              if (!e.currentTarget.src.endsWith("/images/visa-voyage-logo.webp")) {
+                                e.currentTarget.src = "/images/visa-voyage-logo.webp";
+                              }
+                            }}
+                          />
+                          <PreviewTarget
+                            tokenKey="footerDescriptionSize"
+                            {...sp}
+                            as="p"
+                            className="max-w-[34ch] leading-relaxed"
+                            style={{ color: pv.muted }}
+                          >
+                            {String(settingsForm?.footerDescription || "").trim() ||
+                              "Your trusted partner for seamless visa applications worldwide."}
+                          </PreviewTarget>
+                          <div className="flex items-center gap-2 pt-1">
+                            {[Mail, Phone].map((IconComp, idx) => (
+                              <span
+                                key={idx}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border"
+                                style={{
+                                  backgroundColor: pv.bg,
+                                  borderColor: pv.line,
+                                  color: pv.accent,
+                                  boxShadow: pv.btnShadow,
+                                }}
+                              >
+                                <IconComp size={14} />
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        {[
+                          { heading: "Company", links: ["About Us", "Blog", "Careers"] },
+                          { heading: "Support", links: ["Contact Us", "Help Center", "FAQs"] },
+                          { heading: "Legal", links: ["Privacy Policy", "Terms & Conditions", "Refund Policy"] },
+                        ].map((col) => (
+                          <div key={col.heading}>
+                            <PreviewTarget
+                              tokenKey="footerColumnHeadingSize"
+                              {...sp}
+                              as="h4"
+                              className="font-bold mb-3"
+                              style={{ color: pv.ink }}
+                            >
+                              {col.heading}
+                            </PreviewTarget>
+                            <ul className="space-y-2">
+                              {col.links.map((label) => (
+                                <li key={label}>
+                                  <PreviewTarget
+                                    tokenKey="footerLinkSize"
+                                    {...sp}
+                                    as="span"
+                                    className="inline-block"
+                                    style={{ color: pv.muted }}
+                                  >
+                                    {label}
+                                  </PreviewTarget>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div
+                        className="mt-7 pt-5 border-t flex flex-wrap items-center justify-between gap-3"
+                        style={{ borderColor: pv.line }}
+                      >
+                        <PreviewTarget
+                          tokenKey="footerBottomSize"
+                          {...sp}
+                          as="span"
+                          style={{ color: pv.muted }}
+                        >
+                          {String(settingsForm?.footerCopyrightText || "").trim() ||
+                            "© 2026 Visa & Voyage. All Rights Reserved."}
+                        </PreviewTarget>
+                        <div className="flex flex-wrap items-center gap-3">
+                          {["SSL Secured", "Data Protected"].map((badge) => (
+                            <PreviewTarget
+                              key={badge}
+                              tokenKey="footerBottomSize"
+                              {...sp}
+                              as="span"
+                              className="inline-flex items-center gap-1.5 font-medium"
+                              style={{ color: pv.ink }}
+                            >
+                              <ShieldCheck size={14} style={{ color: pv.accent }} />
+                              {badge}
+                            </PreviewTarget>
+                          ))}
                         </div>
                       </div>
                     </div>
