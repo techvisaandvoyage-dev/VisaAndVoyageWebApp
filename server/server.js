@@ -159,6 +159,12 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads'), { maxAge: '7
 app.get('/uploads/seo/:file', (req, res) => {
   return res.redirect(302, 'https://visavo.in/visa-icon.svg');
 });
+app.get('/uploads/documents/:file', (req, res, next) => {
+  if (/^(favicon|apple-touch-icon)/i.test(String(req.params.file || ''))) {
+    return res.redirect(302, 'https://visavo.in/visa-icon.svg');
+  }
+  return next();
+});
 
 // Admin universal controls — mounted on `app` (not only inside the admin router) so
 // POST /api/admin/control/* always resolves the same way as other first-class routes.

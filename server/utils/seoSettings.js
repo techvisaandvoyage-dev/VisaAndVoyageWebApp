@@ -25,7 +25,7 @@ const getRequestOrigin = (req) => {
 const toAbsoluteAssetUrl = (value, req) => {
   const raw = String(value || '').trim();
   if (!raw) return '';
-  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^(https?:\/\/|data:image\/)/i.test(raw)) return raw;
   const relPath = raw.replace(/^\/+/, '');
   if (relPath.startsWith('uploads/')) {
     const absFile = path.join(__dirname, '..', relPath);

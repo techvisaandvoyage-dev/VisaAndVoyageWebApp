@@ -626,11 +626,22 @@ const saveSeoFaviconAssets = async (file) => {
 
   Object.values(files).forEach(removeExistingSeoAsset);
 
+  const uploadOrDataUri = async (buf, filename, mimeType) => {
+    try {
+      return await uploadToFirebase(buf, filename, mimeType, {
+        folder: 'seo',
+        allowLocalFallback: false,
+      });
+    } catch {
+      return `data:${mimeType};base64,${buf.toString('base64')}`;
+    }
+  };
+
   const [seoFaviconUrl, seoFavicon32Url, seoFavicon192Url, seoAppleTouchIconUrl] = await Promise.all([
-    uploadToFirebase(favicon32Buffer, files.faviconUrl, 'image/x-icon', { folder: 'seo', allowLocalFallback: true }),
-    uploadToFirebase(favicon32Buffer, files.favicon32Url, 'image/png', { folder: 'seo', allowLocalFallback: true }),
-    uploadToFirebase(favicon192Buffer, files.favicon192Url, 'image/png', { folder: 'seo', allowLocalFallback: true }),
-    uploadToFirebase(appleTouchBuffer, files.appleTouchIconUrl, 'image/png', { folder: 'seo', allowLocalFallback: true }),
+    uploadOrDataUri(favicon32Buffer, files.faviconUrl, 'image/png'),
+    uploadOrDataUri(favicon32Buffer, files.favicon32Url, 'image/png'),
+    uploadOrDataUri(favicon192Buffer, files.favicon192Url, 'image/png'),
+    uploadOrDataUri(appleTouchBuffer, files.appleTouchIconUrl, 'image/png'),
   ]);
 
   return {
