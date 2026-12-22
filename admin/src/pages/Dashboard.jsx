@@ -8417,7 +8417,7 @@ const Dashboard = () => {
                   {/* Google Sheets Link */}
                   <button
                     type="button"
-                    onClick={() => window.open("https://docs.google.com/spreadsheets/d/1eRt8oI0iH6TuA1ywqrVXuCs0Jv9fyCA8gFp-LWiSd84/edit", "_blank")}
+                    onClick={() => window.open("https://docs.google.com/spreadsheets/d/1DKPLXmYW0_AmKcBkrEDD-0E1ZsH_auGK37CczcjCS08/edit?usp=drivesdk", "_blank")}
                     className="inline-flex items-center gap-2 bg-white hover:bg-[#f8fafc] text-[#0b1220] border border-[#e9edf3] transition-colors rounded-[10px] px-3.5 py-2 text-[12.5px] font-bold cursor-pointer"
                     title="Open Google Sheets"
                   >

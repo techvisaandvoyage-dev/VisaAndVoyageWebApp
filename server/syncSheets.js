@@ -30,26 +30,29 @@ async function runSync() {
     
     // Map applications first
     for (const app of applications) {
-      // Find matching visitor
-      let visitor = visitors.find(v => v.userId && v.userId._id.toString() === app.user._id.toString());
+      const appUserId = app.user?._id ? app.user._id.toString() : (app.user ? app.user.toString() : '');
+      let visitor = appUserId
+        ? visitors.find(v => v.userId && v.userId._id && v.userId._id.toString() === appUserId)
+        : null;
       if (!visitor) {
         visitor = {}; // fallback if no visitor tracked
       }
       
-      const transaction = transactions.find(t => t.application.toString() === app._id.toString()) || {};
+      const transaction = transactions.find(t => t.application && t.application.toString() === app._id.toString()) || {};
       
       dataToSync.push({
         visitor: visitor,
         application: app,
-        user: app.user,
+        user: app.user || {},
         transaction: transaction
       });
     }
 
-    // Map visitors who don't have an application yet
+    // Also include every standalone/browsing visitor so all visitor activity stays visible in the sheet
     const appVisitorUserIds = new Set(applications.map(a => a.user?._id?.toString()).filter(Boolean));
     for (const v of visitors) {
-      if (!v.userId || !appVisitorUserIds.has(v.userId._id.toString())) {
+      const vUserId = v.userId?._id ? v.userId._id.toString() : '';
+      if (!vUserId || !appVisitorUserIds.has(vUserId)) {
         dataToSync.push({
           visitor: v,
           application: {},

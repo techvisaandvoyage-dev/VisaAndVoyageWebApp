@@ -69,6 +69,49 @@ const COLUMNS = [
   'Traveler 8',         // AB
   'Traveler 9',         // AC
   'Traveler 10',        // AD
+  'Refund Amount',      // AE
+  'Refund ID / Mode',   // AF
+  'Account Status',     // AG
+];
+const SHEET_LAST_COL = 'AG';
+
+const buildSheetRowFormatRequests = (sheetId, startDataRowIndex = 1, endDataRowIndex = undefined) => [
+  {
+    repeatCell: {
+      range: {
+        sheetId,
+        startRowIndex: startDataRowIndex,
+        ...(endDataRowIndex !== undefined ? { endRowIndex: endDataRowIndex } : {}),
+        startColumnIndex: 0,
+        endColumnIndex: COLUMNS.length,
+      },
+      cell: {
+        userEnteredFormat: {
+          textFormat: { bold: false },
+          backgroundColor: { red: 1, green: 1, blue: 1 },
+        },
+      },
+      fields: 'userEnteredFormat(textFormat.bold,backgroundColor)',
+    },
+  },
+  {
+    repeatCell: {
+      range: {
+        sheetId,
+        startRowIndex: 0,
+        endRowIndex: 1,
+        startColumnIndex: 0,
+        endColumnIndex: COLUMNS.length,
+      },
+      cell: {
+        userEnteredFormat: {
+          textFormat: { bold: true },
+          backgroundColor: { red: 0.9, green: 0.9, blue: 0.9 },
+        },
+      },
+      fields: 'userEnteredFormat(textFormat.bold,backgroundColor)',
+    },
+  },
 ];
 
 const initializeSheet = async (spreadsheetId) => {
@@ -87,44 +130,16 @@ const initializeSheet = async (spreadsheetId) => {
   // 2. Set headers
   await sheets.spreadsheets.values.update({
     spreadsheetId,
-    range: `'${sheetTitle}'!A1:AD1`,
+    range: `'${sheetTitle}'!A1:${SHEET_LAST_COL}1`,
     valueInputOption: 'USER_ENTERED',
     resource: {
       values: [COLUMNS],
     },
   });
 
-  // 3. Format headers to be bold
+  // 3. Keep Row 1 light grey + bold and all data rows white + regular weight
   const requests = [
-    {
-      repeatCell: {
-        range: {
-          sheetId: sheetId,
-        },
-        cell: {
-          userEnteredFormat: {
-            textFormat: { bold: false }
-          }
-        },
-        fields: 'userEnteredFormat(textFormat,backgroundColor)'
-      }
-    },
-    {
-      repeatCell: {
-        range: {
-          sheetId: sheetId,
-          startRowIndex: 0,
-          endRowIndex: 1,
-        },
-        cell: {
-          userEnteredFormat: {
-            textFormat: { bold: true },
-            backgroundColor: { red: 0.9, green: 0.9, blue: 0.9 }
-          }
-        },
-        fields: 'userEnteredFormat(textFormat,backgroundColor)'
-      }
-    },
+    ...buildSheetRowFormatRequests(sheetId, 1),
     {
       setDataValidation: {
         range: {
@@ -208,8 +223,8 @@ const mapDataToRow = (data) => {
     v.currentPage || "/",                                // K: Current Page
     u.accountId ? `'${u.accountId}` : "",                // L: A/c ID
     a.applicationId || "",                               // M: Application ID
-    u.phone || a.phone || "",                            // N: Phone No.
-    a.email || u.email || "",                            // O: Email
+    u.phone || u.deletedPhone || a.phone || "",            // N: Phone No.
+    a.email || u.email || u.deletedEmail || "",            // O: Email
     u.name || nameEntered || "",                         // P: Name
     t.amount || a.fee || "",                             // Q: Fee
     paymentDate,                                         // R: Payment Date
@@ -231,12 +246,35 @@ const mapDataToRow = (data) => {
       else if (tStatus === 'submitted') displayTStatus = 'Submitted';
       else if (tStatus === 'approved') displayTStatus = 'Approved';
       else if (tStatus === 'rejected') displayTStatus = 'Rejected';
+      else if (tStatus === 'cancelled') displayTStatus = 'Cancelled';
       
       row.push(displayTStatus);
     } else {
       row.push("");
     }
   }
+
+  // AE: Refund Amount
+  const refundAmt = Number(a.refundAmount || 0);
+  row.push(refundAmt > 0 ? refundAmt : "");
+
+  // AF: Refund ID / Mode (collects app-level & per-traveler refund IDs)
+  const travelerRefundIds = travelers
+    .map((tr) => String(tr?.refundId || "").trim())
+    .filter(Boolean);
+  const allRefundIds = Array.from(
+    new Set([String(a.refundId || "").trim(), ...travelerRefundIds].filter(Boolean))
+  );
+  const rawMethod = String(a.refundMethod || "").trim().toLowerCase();
+  const methodLabel = rawMethod === 'razorpay' ? 'Razorpay' : rawMethod === 'manual' ? 'Manual' : '';
+  let refundInfo = allRefundIds.join(', ');
+  if (refundInfo && methodLabel) refundInfo = `${refundInfo} (${methodLabel})`;
+  else if (!refundInfo && refundAmt > 0 && methodLabel) refundInfo = methodLabel;
+  row.push(refundInfo);
+
+  // AG: Account Status
+  const accountStatus = u.isDeleted === true ? 'Deleted Account' : (u._id ? 'Active' : '');
+  row.push(accountStatus);
 
   return row;
 };
@@ -260,7 +298,9 @@ const upsertRow = async (data, spreadsheetId) => {
         console.log(`[GoogleSheets Sync] upsertRow called. Application: ${data.application?.applicationId}, Visitor: ${data.visitor?.visitorId}, User: ${data.user?._id}`);
         
         const spreadsheet = await sheets.spreadsheets.get({ spreadsheetId });
-        const sheetTitle = spreadsheet.data.sheets[0].properties.title;
+        const sheetObj = spreadsheet.data.sheets[0];
+        const sheetTitle = sheetObj.properties.title;
+        const sheetId = sheetObj.properties.sheetId;
 
   const Settings = require('../models/Settings');
   const settings = await Settings.findOne({}) || {};
@@ -312,10 +352,23 @@ const upsertRow = async (data, spreadsheetId) => {
   // Fetch all existing data to find matches and do null-protection
   const response = await sheets.spreadsheets.values.get({
     spreadsheetId,
-    range: `'${sheetTitle}'!A:AD`,
+    range: `'${sheetTitle}'!A:${SHEET_LAST_COL}`,
   });
 
   const allRows = response.data.values || [];
+  if (allRows.length === 0) {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `'${sheetTitle}'!A1:${SHEET_LAST_COL}1`,
+      valueInputOption: 'USER_ENTERED',
+      resource: { values: [COLUMNS] },
+    });
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId,
+      resource: { requests: buildSheetRowFormatRequests(sheetId, 1) },
+    });
+    allRows.push(COLUMNS);
+  }
   let rowIndex = -1;
   let existingRow = [];
   
@@ -361,23 +414,55 @@ const upsertRow = async (data, spreadsheetId) => {
 
     await sheets.spreadsheets.values.update({
       spreadsheetId,
-      range: `'${sheetTitle}'!A${rowIndex}:AD${rowIndex}`,
+      range: `'${sheetTitle}'!A${rowIndex}:${SHEET_LAST_COL}${rowIndex}`,
       valueInputOption: 'USER_ENTERED',
       resource: {
         values: [mergedRow],
       },
     });
   } else {
-    // Append new row
-    await sheets.spreadsheets.values.append({
+    // Append new row and keep white/regular formatting (prevent inheriting Row 1 grey/bold)
+    const appendRes = await sheets.spreadsheets.values.append({
       spreadsheetId,
-      range: `'${sheetTitle}'!A:AD`,
+      range: `'${sheetTitle}'!A:${SHEET_LAST_COL}`,
       valueInputOption: 'USER_ENTERED',
       insertDataOption: 'INSERT_ROWS',
       resource: {
         values: [newRow],
       },
     });
+    const updatedRange = String(appendRes?.data?.updates?.updatedRange || '');
+    const rowMatch = updatedRange.match(/![A-Z]+(\d+):/i);
+    if (rowMatch) {
+      const appendedRow1Based = Number(rowMatch[1]);
+      if (Number.isFinite(appendedRow1Based) && appendedRow1Based >= 2) {
+        await sheets.spreadsheets.batchUpdate({
+          spreadsheetId,
+          resource: {
+            requests: [
+              {
+                repeatCell: {
+                  range: {
+                    sheetId,
+                    startRowIndex: appendedRow1Based - 1,
+                    endRowIndex: appendedRow1Based,
+                    startColumnIndex: 0,
+                    endColumnIndex: COLUMNS.length,
+                  },
+                  cell: {
+                    userEnteredFormat: {
+                      textFormat: { bold: false },
+                      backgroundColor: { red: 1, green: 1, blue: 1 },
+                    },
+                  },
+                  fields: 'userEnteredFormat(textFormat.bold,backgroundColor)',
+                },
+              },
+            ],
+          },
+        }).catch(() => {});
+      }
+    }
   }
       } catch (err) {
         reject(err);
@@ -467,27 +552,62 @@ const renameVisitorIdInSheet = async (oldVisitorId, newVisitorId, spreadsheetId)
     });
 
     const allRows = response.data.values || [];
-    let rowIndex = -1;
+    let oldRowIdx = -1;
+    let hasCanonicalRow = false;
     for (let i = allRows.length - 1; i >= 1; i--) {
-      if (allRows[i][0] === oldVisitorId) {
-        rowIndex = i + 1; // 1-indexed for sheets.spreadsheets.values.update
-        break;
+      if (newVisitorId && allRows[i][0] === newVisitorId) {
+        hasCanonicalRow = true;
+      }
+      if (oldRowIdx === -1 && oldVisitorId && allRows[i][0] === oldVisitorId) {
+        oldRowIdx = i; // 0-indexed
       }
     }
 
-    if (rowIndex !== -1) {
-      console.log(`[GoogleSheets Sync] Renaming orphaned visitor row ${oldVisitorId} to ${newVisitorId} at row ${rowIndex}`);
-      await sheets.spreadsheets.values.update({
-        spreadsheetId,
-        range: `'${sheetTitle}'!A${rowIndex}`,
-        valueInputOption: 'USER_ENTERED',
-        requestBody: {
-          values: [[newVisitorId]]
-        }
-      });
+    if (oldRowIdx !== -1) {
+      if (hasCanonicalRow && newVisitorId !== oldVisitorId) {
+        // Canonical row already exists -> delete redundant temporary guest row instead of duplicating canonical ID
+        const sheetId = spreadsheet.data.sheets[0].properties.sheetId;
+        await sheets.spreadsheets.batchUpdate({
+          spreadsheetId,
+          requestBody: {
+            requests: [
+              {
+                deleteDimension: {
+                  range: {
+                    sheetId,
+                    dimension: 'ROWS',
+                    startIndex: oldRowIdx,
+                    endIndex: oldRowIdx + 1,
+                  },
+                },
+              },
+            ],
+          },
+        });
+      } else {
+        const rowNumber = oldRowIdx + 1;
+        console.log(`[GoogleSheets Sync] Renaming orphaned visitor row ${oldVisitorId} to ${newVisitorId} at row ${rowNumber}`);
+        await sheets.spreadsheets.values.update({
+          spreadsheetId,
+          range: `'${sheetTitle}'!A${rowNumber}`,
+          valueInputOption: 'USER_ENTERED',
+          requestBody: {
+            values: [[newVisitorId]],
+          },
+        });
+      }
     }
   } catch (err) {
     console.error("[GoogleSheets Sync] Rename row error:", err);
+  }
+};
+
+const reconcileMergedVisitorInSheet = async (oldVisitorId, newVisitorId, mergedData, spreadsheetId) => {
+  if (oldVisitorId && newVisitorId && oldVisitorId !== newVisitorId) {
+    await renameVisitorIdInSheet(oldVisitorId, newVisitorId, spreadsheetId);
+  }
+  if (mergedData) {
+    await upsertRow(mergedData, spreadsheetId);
   }
 };
 
@@ -495,5 +615,6 @@ module.exports = {
   initializeSheet,
   upsertRow,
   renameVisitorIdInSheet,
-  pollSheetForStatusUpdates
+  reconcileMergedVisitorInSheet,
+  pollSheetForStatusUpdates,
 };

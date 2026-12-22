@@ -1,96 +1,185 @@
 const Visitor = require('../models/Visitor');
 const AnalyticsEvent = require('../models/AnalyticsEvent');
 const Application = require('../models/Application');
+const Transaction = require('../models/Transaction');
+const Counter = require('../models/Counter');
 const googleSheetsService = require('../services/googleSheetsService');
 
+const allocateNextVisitorId = async () => {
+  const counter = await Counter.findOneAndUpdate(
+    { name: 'visitorId' },
+    { $inc: { value: 1 } },
+    { upsert: true, returnDocument: 'after' }
+  );
+  return `VIS${String(counter.value).padStart(3, '0')}`;
+};
+
+const VISITOR_STATUS_PRIORITY = {
+  Abandoned: 0,
+  Active: 1,
+  Registered: 2,
+  'Application Started': 3,
+  'Document Pending': 4,
+  'Payment Pending': 5,
+  'Payment Completed': 6,
+  Submitted: 7,
+  'Under Review': 8,
+  Rejected: 9,
+  Approved: 10,
+};
+
 /**
- * Handles merging of visitor records upon user login/signup.
- * If the user already has an existing primary visitorId, we update their records
- * to use the primary one instead, and return the primary visitorId so the client can sync.
- * @param {string} currentVisitorId - The visitorId sent by the client.
- * @param {object} user - The user document.
- * @returns {string} - The visitorId that should be used by the client.
+ * Handles cross-device & multi-session visitor identity resolution upon user login/signup.
+ * - If the user already has a canonical visitor record, any anonymous guest visitor from a new
+ *   browser/device is merged into that canonical visitor ID (keeping all cross-device activity).
+ * - If currentVisitorId already belongs to a DIFFERENT registered user (shared computer), we never
+ *   overwrite the other user's record; instead we return the logging-in user's canonical ID or
+ *   allocate a fresh VISxxx ID.
  */
 const mergeVisitorOnLogin = async (currentVisitorId, user) => {
-  console.log(`[mergeVisitorOnLogin] called with visitorId: ${currentVisitorId}, userId: ${user?._id}`);
   if (!user || !user._id) return currentVisitorId;
 
-  try {
-    let resolvedVisitorId = currentVisitorId;
-    
-    // Find if the user already has an existing visitor record (the oldest/original one)
-    const existingVisitor = await Visitor.findOne({ userId: user._id }).sort({ createdAt: 1 });
+  const userIdStr = String(user._id);
+  const spreadsheetId = process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o';
 
-    if (existingVisitor && currentVisitorId && existingVisitor.visitorId !== currentVisitorId) {
-      // User has an old visitor ID, and they logged in with a new one.
-      // We merge by returning the OLD one, so the client swaps to it.
+  try {
+    let resolvedVisitorId = currentVisitorId || '';
+    let mergedFromTempVisitorId = '';
+
+    const [existingVisitor, currentVisitorDoc] = await Promise.all([
+      Visitor.findOne({ userId: user._id }).sort({ createdAt: 1 }),
+      currentVisitorId ? Visitor.findOne({ visitorId: currentVisitorId }) : Promise.resolve(null),
+    ]);
+
+    const belongsToDifferentUser = Boolean(
+      currentVisitorDoc?.userId && String(currentVisitorDoc.userId) !== userIdStr
+    );
+
+    if (belongsToDifferentUser) {
+      // Shared browser/PC protection: never steal another user's visitorId
+      if (existingVisitor) {
+        resolvedVisitorId = existingVisitor.visitorId;
+        existingVisitor.lastActiveAt = new Date();
+        await existingVisitor.save();
+      } else {
+        const freshId = await allocateNextVisitorId();
+        await Visitor.create({
+          visitorId: freshId,
+          userId: user._id,
+          status: 'Registered',
+          lastActiveAt: new Date(),
+        });
+        resolvedVisitorId = freshId;
+      }
+    } else if (existingVisitor && currentVisitorId && existingVisitor.visitorId !== currentVisitorId) {
+      // Cross-device login: User logs in from a new browser/device that had a guest visitorId
       resolvedVisitorId = existingVisitor.visitorId;
-      console.log(`[VisitorMerge] User ${user._id} logged in with new visitor ${currentVisitorId}. Reverting to original visitor ${resolvedVisitorId}.`);
-      
-      const currentVisitorDoc = await Visitor.findOne({ visitorId: currentVisitorId });
+
       if (currentVisitorDoc) {
-        // Copy draft/recent tracking details from the new session into the old session
-        if (currentVisitorDoc.country && currentVisitorDoc.country !== 'Unknown') existingVisitor.country = currentVisitorDoc.country;
+        if (currentVisitorDoc.country && currentVisitorDoc.country !== 'Unknown') {
+          existingVisitor.country = currentVisitorDoc.country;
+        }
         if (currentVisitorDoc.draftTravelDate) existingVisitor.draftTravelDate = currentVisitorDoc.draftTravelDate;
         if (currentVisitorDoc.draftReturnDate) existingVisitor.draftReturnDate = currentVisitorDoc.draftReturnDate;
         if (currentVisitorDoc.draftTravellerCount) existingVisitor.draftTravellerCount = currentVisitorDoc.draftTravellerCount;
         if (currentVisitorDoc.draftNameEntered) existingVisitor.draftNameEntered = currentVisitorDoc.draftNameEntered;
         if (currentVisitorDoc.currentPage) existingVisitor.currentPage = currentVisitorDoc.currentPage;
+        if (currentVisitorDoc.device && currentVisitorDoc.device !== 'Unknown') existingVisitor.device = currentVisitorDoc.device;
+        if (currentVisitorDoc.browser && currentVisitorDoc.browser !== 'Unknown') existingVisitor.browser = currentVisitorDoc.browser;
+        if (currentVisitorDoc.os && currentVisitorDoc.os !== 'Unknown') existingVisitor.os = currentVisitorDoc.os;
+        existingVisitor.sessionCount = Math.max(1, Number(existingVisitor.sessionCount || 0) + Number(currentVisitorDoc.sessionCount || 1));
         existingVisitor.lastActiveAt = new Date();
-        
+
+        const curP = VISITOR_STATUS_PRIORITY[existingVisitor.status] || 0;
+        const guestP = VISITOR_STATUS_PRIORITY[currentVisitorDoc.status] || 0;
+        const regP = VISITOR_STATUS_PRIORITY.Registered;
+        const targetP = Math.max(curP, guestP, regP);
+        const targetStatus = Object.keys(VISITOR_STATUS_PRIORITY).find((k) => VISITOR_STATUS_PRIORITY[k] === targetP);
+        if (targetStatus) existingVisitor.status = targetStatus;
+
         await existingVisitor.save();
-        
-        // Reassign analytics events from the temporary visitorId to the canonical visitorId
+
         await AnalyticsEvent.updateMany(
           { visitorId: currentVisitorId },
           { $set: { visitorId: resolvedVisitorId, userId: user._id } }
         );
 
-        // Delete the new temporary visitor to keep DB clean
         await Visitor.deleteOne({ visitorId: currentVisitorId });
-        
-        // Instead of deleting the orphaned row from Google Sheets, rename it to the original visitorId (non-blocking)
-        googleSheetsService
-          .renameVisitorIdInSheet(
-            currentVisitorId,
-            resolvedVisitorId,
-            process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o'
-          )
-          .catch((sheetErr) => {
-            console.warn('[VisitorMerge] Sheet rename skipped:', sheetErr?.message || sheetErr);
-          });
+        mergedFromTempVisitorId = currentVisitorId;
       }
     } else if (currentVisitorId) {
-      // No older visitor found, or it's the same one. Just link it.
-      const currentVisitorDoc = await Visitor.findOne({ visitorId: currentVisitorId });
-      if (currentVisitorDoc && String(currentVisitorDoc.userId) !== String(user._id)) {
-        currentVisitorDoc.userId = user._id;
-        await currentVisitorDoc.save();
+      if (currentVisitorDoc) {
+        let changed = false;
+        if (!currentVisitorDoc.userId) {
+          currentVisitorDoc.userId = user._id;
+          changed = true;
+        }
+        const curP = VISITOR_STATUS_PRIORITY[currentVisitorDoc.status] || 0;
+        if (curP < VISITOR_STATUS_PRIORITY.Registered) {
+          currentVisitorDoc.status = 'Registered';
+          changed = true;
+        }
+        currentVisitorDoc.lastActiveAt = new Date();
+        changed = true;
+        if (changed) await currentVisitorDoc.save();
+        await AnalyticsEvent.updateMany(
+          { visitorId: currentVisitorId, userId: null },
+          { $set: { userId: user._id } }
+        );
+      } else if (!existingVisitor) {
+        await Visitor.create({
+          visitorId: currentVisitorId,
+          userId: user._id,
+          status: 'Registered',
+          lastActiveAt: new Date(),
+        });
+      } else {
+        resolvedVisitorId = existingVisitor.visitorId;
       }
-      resolvedVisitorId = currentVisitorId;
+      if (!resolvedVisitorId) resolvedVisitorId = currentVisitorId;
     } else if (existingVisitor) {
-       // Client sent no visitorId, use existing
-       resolvedVisitorId = existingVisitor.visitorId;
+      resolvedVisitorId = existingVisitor.visitorId;
+    } else {
+      const freshId = await allocateNextVisitorId();
+      await Visitor.create({
+        visitorId: freshId,
+        userId: user._id,
+        status: 'Registered',
+        lastActiveAt: new Date(),
+      });
+      resolvedVisitorId = freshId;
     }
 
-    if (resolvedVisitorId) {
-       // Google Sheets sync for the resolved visitor
-       const v = await Visitor.findOne({ visitorId: resolvedVisitorId });
-       if (v) {
-         console.log(`[VisitorMerge] Syncing to Google Sheets for visitor ${resolvedVisitorId}`);
-         await googleSheetsService.upsertRow(
-           { visitor: v, user: user, application: {}, transaction: {} },
-           process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o'
-         ).then(() => console.log(`[VisitorMerge] Sync successful for ${resolvedVisitorId}`))
-          .catch(e => console.error("[VisitorMerge] Google Sheets Sync Error:", e));
-       }
+    if (resolvedVisitorId && spreadsheetId) {
+      const canonicalVisitor = await Visitor.findOne({ visitorId: resolvedVisitorId }).lean();
+      if (canonicalVisitor) {
+        const latestApp = await Application.findOne({ user: user._id }).sort({ createdAt: -1 }).lean();
+        const latestTx = latestApp
+          ? await Transaction.findOne({ application: latestApp._id }).sort({ createdAt: -1 }).lean()
+          : null;
+        const payload = {
+          visitor: canonicalVisitor,
+          user,
+          application: latestApp || {},
+          transaction: latestTx || {},
+        };
+        if (mergedFromTempVisitorId) {
+          await googleSheetsService
+            .reconcileMergedVisitorInSheet(mergedFromTempVisitorId, resolvedVisitorId, payload, spreadsheetId)
+            .catch((e) => console.error('[VisitorMerge] Sheet reconcile error:', e));
+        } else {
+          await googleSheetsService
+            .upsertRow(payload, spreadsheetId)
+            .catch((e) => console.error('[VisitorMerge] Sheet upsert error:', e));
+        }
+      }
     }
 
     return resolvedVisitorId;
   } catch (error) {
-    console.error("Failed to merge visitor:", error);
+    console.error('Failed to merge visitor:', error);
     return currentVisitorId;
   }
 };
 
-module.exports = { mergeVisitorOnLogin };
+module.exports = { mergeVisitorOnLogin, allocateNextVisitorId };

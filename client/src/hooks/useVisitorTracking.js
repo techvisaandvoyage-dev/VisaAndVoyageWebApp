@@ -51,10 +51,11 @@ const ensureSessionId = () => {
 
 const getBrowser = () => {
   const ua = navigator.userAgent;
+  if (ua.includes('Edg')) return 'Edge';
+  if (ua.includes('OPR') || ua.includes('Opera')) return 'Opera';
   if (ua.includes('Chrome')) return 'Chrome';
   if (ua.includes('Firefox')) return 'Firefox';
   if (ua.includes('Safari')) return 'Safari';
-  if (ua.includes('Edge')) return 'Edge';
   return 'Unknown';
 };
 
@@ -84,6 +85,7 @@ const ensureVisitorId = async () => {
         device: getDevice(),
         browser: getBrowser(),
         os: getOS(),
+        currentPage: typeof window !== 'undefined' ? window.location.pathname : '/',
       }),
     })
       .then((res) => res.json())
@@ -121,9 +123,10 @@ export const useVisitorTracking = () => {
   const location = useLocation();
   const initialized = useRef(false);
 
-  // Initialize Visitor and Session
+  // Initialize Visitor and Session (StrictMode-safe: mark initialized only when callback executes)
   useEffect(() => {
     const startFreshOrSyncSession = async () => {
+      initialized.current = true;
       const visitorId = await ensureVisitorId();
       if (!visitorId) return;
 
@@ -150,18 +153,18 @@ export const useVisitorTracking = () => {
 
     let cancelIdle = null;
     if (!initialized.current) {
-      initialized.current = true;
       if ("requestIdleCallback" in window) {
-        const id = window.requestIdleCallback(() => startFreshOrSyncSession(), { timeout: 2200 });
+        const id = window.requestIdleCallback(() => startFreshOrSyncSession(), { timeout: 600 });
         cancelIdle = () => window.cancelIdleCallback(id);
       } else {
-        const id = window.setTimeout(startFreshOrSyncSession, 1200);
+        const id = window.setTimeout(startFreshOrSyncSession, 150);
         cancelIdle = () => window.clearTimeout(id);
       }
     }
 
     // Re-create anonymous guest visitor immediately on logout in SPA
     const handleReset = () => {
+      initialized.current = false;
       startFreshOrSyncSession();
     };
     window.addEventListener('vv-visitor-reset', handleReset);
@@ -171,37 +174,44 @@ export const useVisitorTracking = () => {
     };
   }, []);
 
-  // Track Page Views (debounced against React StrictMode double-fire)
+  // Track Page Views (StrictMode-safe deduplication after ensureVisitorId settles)
   useEffect(() => {
-    const visitorId = localStorage.getItem('visitorId');
-    if (!visitorId) return;
+    let cancelled = false;
+    (async () => {
+      const visitorId = await ensureVisitorId();
+      if (!visitorId || cancelled) return;
 
-    const now = Date.now();
-    if (lastPageView.path === location.pathname && now - lastPageView.ts < 1500) {
-      return;
-    }
-    lastPageView = { path: location.pathname, ts: now };
+      const now = Date.now();
+      if (lastPageView.path === location.pathname && now - lastPageView.ts < 1500) {
+        return;
+      }
+      lastPageView = { path: location.pathname, ts: now };
 
-    const sessionId = ensureSessionId();
-    const userId = getStoredUserId();
+      const sessionId = ensureSessionId();
+      const userId = getStoredUserId();
 
-    trackApi('event', {
-      visitorId,
-      sessionId,
-      eventType: 'page_view',
-      page: location.pathname,
-      userId,
-    });
+      await trackApi('event', {
+        visitorId,
+        sessionId,
+        eventType: 'page_view',
+        page: location.pathname,
+        userId,
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [location.pathname]);
 };
 
-export const trackEvent = (eventType, metadata = {}) => {
-  const visitorId = localStorage.getItem('visitorId');
+export const trackEvent = async (eventType, metadata = {}) => {
+  const visitorId = await ensureVisitorId();
   if (!visitorId) return;
   const sessionId = ensureSessionId();
   const userId = metadata?.userId || getStoredUserId();
 
-  trackApi('event', {
+  await trackApi('event', {
     visitorId,
     sessionId,
     eventType,

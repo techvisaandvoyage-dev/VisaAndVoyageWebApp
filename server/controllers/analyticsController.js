@@ -1,37 +1,70 @@
 const Counter = require('../models/Counter');
 const Visitor = require('../models/Visitor');
 const AnalyticsEvent = require('../models/AnalyticsEvent');
-const Application = require('../models/Application'); // For revenue, etc. if needed
+const Application = require('../models/Application');
+const Transaction = require('../models/Transaction');
 const User = require('../models/User');
+const Country = require('../models/Country');
 const TravelerProfile = require('../models/TravelerProfile');
-const { mergeVisitorOnLogin } = require('../utils/visitorMerge');
+const { mergeVisitorOnLogin, allocateNextVisitorId } = require('../utils/visitorMerge');
 const { resolveEffectiveApplicationStatus } = require('../utils/applicationStatus');
+
+const resolveCountryName = async (rawCountry, pagePath) => {
+  const clean = String(rawCountry || '').trim();
+  if (clean && clean.toLowerCase() !== 'unknown') return clean;
+  const match = String(pagePath || '').match(/^\/(?:destination|apply)\/([^/?#]+)/i);
+  if (!match?.[1]) return '';
+  const slug = decodeURIComponent(match[1]).trim().toLowerCase();
+  if (!slug) return '';
+  try {
+    const doc = await Country.findOne({ slug }).select('name').lean();
+    if (doc?.name) return String(doc.name).trim();
+  } catch {
+    // ignore lookup error and fallback to formatted slug
+  }
+  return slug
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+};
 
 // --- Client Endpoints ---
 
 exports.initVisitor = async (req, res) => {
   try {
-    const { device, browser, os, country } = req.body;
-    
-    let counter = await Counter.findOne({ name: 'visitorId' });
-    if (!counter) {
-      counter = new Counter({ name: 'visitorId', value: 0 });
-    }
-    counter.value += 1;
-    await counter.save();
+    const { device, browser, os, country, currentPage } = req.body;
+    const [vId, resolvedCountry] = await Promise.all([
+      allocateNextVisitorId(),
+      resolveCountryName(country, currentPage),
+    ]);
 
-    const vId = `VIS${String(counter.value).padStart(3, '0')}`;
-    
     const visitor = new Visitor({
       visitorId: vId,
       device: device || 'Unknown',
       browser: browser || 'Unknown',
       os: os || 'Unknown',
-      country: country || 'Unknown',
+      country: resolvedCountry || 'Unknown',
+      currentPage: currentPage || '/',
     });
-    
+
     await visitor.save();
     res.status(200).json({ success: true, visitorId: vId });
+
+    setImmediate(async () => {
+      try {
+        const googleSheetsService = require('../services/googleSheetsService');
+        const spreadsheetId = process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o';
+        if (spreadsheetId) {
+          await googleSheetsService.upsertRow(
+            { visitor: visitor.toObject(), user: {}, application: {}, transaction: {} },
+            spreadsheetId
+          );
+        }
+      } catch (sheetErr) {
+        console.warn('[GoogleSheets] initVisitor sync skipped:', sheetErr?.message || sheetErr);
+      }
+    });
   } catch (error) {
     console.error("Error in initVisitor:", error);
     res.status(500).json({ success: false });
@@ -43,21 +76,42 @@ exports.startSession = async (req, res) => {
     const { visitorId, sessionId, userId, touchOnly } = req.body;
     if (!visitorId || !sessionId) return res.status(400).json({ success: false });
 
-    // Fast path: heartbeat / anonymous session does not need to block HTTP response
-    if (!userId || touchOnly) {
+    // Anonymous session: validate visitorId exists in DB (avoid resurrecting deleted/stale IDs)
+    if (!userId) {
+      const existingAnon = await Visitor.findOne({ visitorId }).select('_id visitorId userId').lean();
+      if (!existingAnon) {
+        const freshId = await allocateNextVisitorId();
+        const freshVisitor = await Visitor.create({
+          visitorId: freshId,
+          sessionCount: 1,
+          lastActiveAt: new Date(),
+        });
+        res.status(200).json({ success: true, visitorId: freshId });
+        setImmediate(async () => {
+          try {
+            const googleSheetsService = require('../services/googleSheetsService');
+            const spreadsheetId = process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o';
+            if (spreadsheetId) {
+              await googleSheetsService.upsertRow(
+                { visitor: freshVisitor.toObject(), user: {}, application: {}, transaction: {} },
+                spreadsheetId
+              );
+            }
+          } catch (sheetErr) {
+            console.warn('[GoogleSheets] startSession sync skipped:', sheetErr?.message || sheetErr);
+          }
+        });
+        return;
+      }
+
       res.status(200).json({ success: true, visitorId });
       setImmediate(async () => {
         try {
-          const update = {
-            $set: { lastActiveAt: new Date(), ...(userId ? { userId } : {}) },
-            $setOnInsert: { visitorId },
-          };
+          const update = { $set: { lastActiveAt: new Date() } };
           if (!touchOnly) {
             update.$inc = { sessionCount: 1 };
-          } else {
-            update.$setOnInsert.sessionCount = 1;
           }
-          await Visitor.updateOne({ visitorId }, update, { upsert: true });
+          await Visitor.updateOne({ visitorId }, update);
         } catch (err) {
           console.error("Background startSession error:", err);
         }
@@ -70,26 +124,19 @@ exports.startSession = async (req, res) => {
       User.findById(userId).lean(),
     ]);
 
-    let visitor = existingVisitor;
-    if (!visitor) {
-      visitor = new Visitor({
+    let resolvedVisitorId = visitorId;
+    if (userDoc && (!existingVisitor || String(existingVisitor.userId || '') !== String(userId))) {
+      resolvedVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
+    } else if (existingVisitor) {
+      existingVisitor.lastActiveAt = new Date();
+      if (!touchOnly) existingVisitor.sessionCount = Number(existingVisitor.sessionCount || 0) + 1;
+      await existingVisitor.save();
+    } else {
+      await Visitor.create({
         visitorId,
         sessionCount: 1,
         userId,
       });
-      await visitor.save();
-    } else {
-      visitor.lastActiveAt = new Date();
-      visitor.sessionCount += 1;
-      if (!visitor.userId || String(visitor.userId) !== String(userId)) {
-        visitor.userId = userId;
-      }
-      await visitor.save();
-    }
-
-    let resolvedVisitorId = visitorId;
-    if (userDoc && (!existingVisitor || String(existingVisitor.userId || '') !== String(userId))) {
-      resolvedVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
     }
 
     res.status(200).json({ success: true, visitorId: resolvedVisitorId });
@@ -107,31 +154,34 @@ exports.trackEvent = async (req, res) => {
       return res.status(400).json({ success: false, message: "Missing required fields" });
     }
 
-    // Respond immediately (< 5ms) so analytics & Google Sheets sync never block UX
-    res.status(200).json({ success: true, visitorId });
+    let effectiveVisitorId = visitorId;
+    let visitor = await Visitor.findOne({ visitorId });
+
+    if (userId) {
+      const alreadyLinkedToThisUser = visitor && String(visitor.userId || '') === String(userId);
+      if (!alreadyLinkedToThisUser) {
+        const userDoc = await User.findById(userId).lean();
+        if (userDoc) {
+          effectiveVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
+          visitor = await Visitor.findOne({ visitorId: effectiveVisitorId });
+        }
+      }
+    }
+
+    // Respond after cross-device identity resolution so client localStorage updates immediately
+    res.status(200).json({ success: true, visitorId: effectiveVisitorId });
 
     setImmediate(async () => {
       try {
-        let effectiveVisitorId = visitorId;
-        let visitor = await Visitor.findOne({ visitorId });
 
-        if (userId) {
-          const alreadyLinkedToThisUser = visitor && String(visitor.userId) === String(userId);
-          if (!alreadyLinkedToThisUser) {
-            const userDoc = await User.findById(userId).lean();
-            if (userDoc) {
-              effectiveVisitorId = await mergeVisitorOnLogin(visitorId, userDoc);
-              visitor = await Visitor.findOne({ visitorId: effectiveVisitorId });
-            }
-          }
-        }
+        const resolvedCountry = await resolveCountryName(country, page);
 
         const event = new AnalyticsEvent({
           visitorId: effectiveVisitorId,
           sessionId,
           eventType,
           page,
-          country,
+          country: resolvedCountry || country,
           visaType,
           userId: userId || visitor?.userId || null,
           applicationId,
@@ -142,7 +192,7 @@ exports.trackEvent = async (req, res) => {
         // Update Visitor details based on event
         let updateFields = { lastActiveAt: new Date(), currentPage: page || '/' };
         if (userId) updateFields.userId = userId;
-        if (country) updateFields.country = country;
+        if (resolvedCountry) updateFields.country = resolvedCountry;
         
         const actualDraftDetails = draftDetails || metadata?.draftDetails;
         if (actualDraftDetails) {
@@ -194,23 +244,40 @@ exports.trackEvent = async (req, res) => {
           const updatedVisitor = await Visitor.findOneAndUpdate(
             { visitorId: effectiveVisitorId },
             { $set: updateFields },
-            { new: true }
+            { returnDocument: 'after' }
           );
 
-          // Sync to Google Sheets in background on important events
-          if (updatedVisitor && (['draft_updated', 'country_selected', 'start_application', 'login_completed', 'registration_completed'].includes(eventType))) {
+          if (
+            updatedVisitor &&
+            (Boolean(resolvedCountry) || ['draft_updated', 'country_selected', 'start_application', 'login_completed', 'registration_completed', 'payment_started', 'payment_completed'].includes(eventType))
+          ) {
+            const { invalidateCache } = require('../middleware/cache');
+            invalidateCache('adminAnalytics').catch(() => {});
+          }
+
+          // Sync every meaningful visitor action (including browsing / page changes) to Google Sheets in background
+          if (
+            updatedVisitor &&
+            ['page_view', 'draft_updated', 'country_selected', 'start_application', 'login_completed', 'registration_completed', 'payment_started', 'payment_completed'].includes(eventType)
+          ) {
             try {
               const googleSheetsService = require('../services/googleSheetsService');
               let userObj = {};
+              let appObj = {};
+              let txObj = {};
               if (updatedVisitor.userId) {
                 userObj = await User.findById(updatedVisitor.userId).lean() || {};
+                appObj = await Application.findOne({ user: updatedVisitor.userId }).sort({ createdAt: -1 }).lean() || {};
+                if (appObj?._id) {
+                  txObj = await Transaction.findOne({ application: appObj._id }).sort({ createdAt: -1 }).lean() || {};
+                }
               }
               await googleSheetsService.upsertRow(
-                { visitor: updatedVisitor, user: userObj, application: {}, transaction: {} },
+                { visitor: updatedVisitor, user: userObj, application: appObj, transaction: txObj },
                 process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o'
               );
             } catch (e) {
-              console.error("Failed to sync draft to Google Sheets:", e);
+              console.error("Failed to sync visitor activity to Google Sheets:", e);
             }
           }
         }

@@ -525,6 +525,19 @@ const emitCollabActivitySignal = async ({
   }
 };
 
+const closeCollabPubSub = async () => {
+  if (pubSubSubscriber) {
+    try {
+      await pubSubSubscriber.quit();
+    } catch {
+      try {
+        pubSubSubscriber.disconnect();
+      } catch {}
+    }
+    pubSubSubscriber = null;
+  }
+};
+
 module.exports = {
   recordAdminAudit,
   getRecentAuditFeed,
@@ -537,4 +550,5 @@ module.exports = {
   getAppViewers,
   enrichEventsWithLiveActorRoles,
   emitCollabActivitySignal,
+  closeCollabPubSub,
 };

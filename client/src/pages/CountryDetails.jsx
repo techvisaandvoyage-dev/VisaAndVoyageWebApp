@@ -598,9 +598,6 @@ const CountryDetails = () => {
     (async () => {
       try {
         await api.post(`/countries/${encodeURIComponent(visitId)}/visit`);
-        if (!cancelled && country?.name) {
-          trackEvent("country_selected", { country: country.name });
-        }
         if (cancelled) return;
         try {
           window.localStorage.setItem(storageKey, String(Date.now()));
@@ -618,6 +615,13 @@ const CountryDetails = () => {
       cancelled = true;
     };
   }, [country?._id, country?.slug, country?.id]);
+
+  // Always record visitor country selection independently of the /visit counter TTL
+  useEffect(() => {
+    const countryName = String(country?.name || "").trim();
+    if (!countryName) return;
+    trackEvent("country_selected", { country: countryName });
+  }, [country?.name]);
 
   const [travelDateFrom, setTravelDateFrom] = useState(() => {
     const draft = getInitialDraft();

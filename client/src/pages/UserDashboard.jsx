@@ -1360,12 +1360,12 @@ const UserDashboard = () => {
                         ? { cls: "c-ok", text: `${approvedTravelerCount}/${tCount} Approved` }
                         : allTravelersApproved || (isApproved && rejectedTravelerCount === 0)
                           ? { cls: "c-ok", text: dashCopy.approvedLabel || "Approved" }
-                          : category === "rejected" || rejectedTravelerCount === tCount
-                            ? { cls: "c-rej", text: dashCopy.rejectedFilterLabel || "Rejected" }
-                            : isPartiallyRejected
-                              ? { cls: "c-rej", text: `${rejectedTravelerCount}/${tCount} Rejected` }
-                              : isPartiallyCancelled
-                                ? { cls: "c-rej", text: `${cancelledTravelerCount}/${tCount} Cancelled` }
+                          : isPartiallyRejected
+                            ? { cls: "c-rej", text: `${rejectedTravelerCount}/${tCount} Rejected` }
+                            : isPartiallyCancelled
+                              ? { cls: "c-rej", text: `${cancelledTravelerCount}/${tCount} Cancelled` }
+                              : category === "rejected" || rejectedTravelerCount === tCount
+                                ? { cls: "c-rej", text: dashCopy.rejectedFilterLabel || "Rejected" }
                                 : isRefunded
                                   ? { cls: "c-rev", text: "Refunded" }
                                   : category === "review"
@@ -1392,6 +1392,11 @@ const UserDashboard = () => {
                         ? { cls: "c-rej", text: dashCopy.rejectedFilterLabel || "Rejected" }
                         : null;
 
+                  const cancelledFilterChip =
+                    cancelledTravelerCount > 0 && cancelledTravelerCount < tCount
+                      ? { cls: "c-rej", text: `${cancelledTravelerCount}/${tCount} Cancelled` }
+                      : null;
+
                   let displayedChips = [];
                   if (statusFilter === "approved" && approvedFilterChip) {
                     displayedChips = [approvedFilterChip];
@@ -1401,6 +1406,9 @@ const UserDashboard = () => {
                     displayedChips = [statusChip];
                     if (isPartiallyApproved && rejectedFilterChip) {
                       displayedChips.push(rejectedFilterChip);
+                    }
+                    if ((isPartiallyApproved || isPartiallyRejected) && cancelledFilterChip) {
+                      displayedChips.push(cancelledFilterChip);
                     }
                     if (hasAnyRefund && statusChip.text !== "Refunded") {
                       displayedChips.push({ cls: "c-rev", text: refundChipLabel });

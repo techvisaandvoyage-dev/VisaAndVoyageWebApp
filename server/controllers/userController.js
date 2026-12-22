@@ -449,9 +449,15 @@ const verifyOtp = async (req, res) => {
       invalidateNamespaces: ['adminUsers', 'adminAnalytics'],
     });
 
+    let resolvedVisitorId = req.body.visitorId;
+    if (req.body.visitorId && user) {
+      resolvedVisitorId = await mergeVisitorOnLogin(req.body.visitorId, user);
+    }
+
     res.json({
       success: true,
       token: generateToken(user._id),
+      visitorId: resolvedVisitorId,
       user: {
         id: user._id,
         name: user.name,
@@ -640,11 +646,17 @@ const verifyLoginOtp = async (req, res) => {
       await user.save();
     }
 
+    let resolvedVisitorId = req.body.visitorId;
+    if (req.body.visitorId && user) {
+      resolvedVisitorId = await mergeVisitorOnLogin(req.body.visitorId, user);
+    }
+
     const plainSafe = typeof user.toObject === 'function' ? user.toObject() : user;
 
     res.json({
       success: true,
       token: generateToken(user._id),
+      visitorId: resolvedVisitorId,
       user: publicUserPayload(plainSafe, user),
     });
   } catch (error) {
@@ -1808,11 +1820,16 @@ const popupVerifyOtp = async (req, res) => {
       if (user.isModified()) {
         await user.save();
       }
+      let resolvedVisitorId = req.body.visitorId;
+      if (req.body.visitorId && user) {
+        resolvedVisitorId = await mergeVisitorOnLogin(req.body.visitorId, user);
+      }
       const plainSafe = typeof user.toObject === 'function' ? user.toObject() : user;
       return res.json({
         success: true,
         userExists: true,
         token: generateToken(user._id),
+        visitorId: resolvedVisitorId,
         user: publicUserPayload(plainSafe, user),
       });
     }
@@ -1885,10 +1902,16 @@ const popupCompleteSignup = async (req, res) => {
 
     await Otp.deleteOne({ _id: otpRecord._id });
 
+    let resolvedVisitorId = req.body.visitorId;
+    if (req.body.visitorId && user) {
+      resolvedVisitorId = await mergeVisitorOnLogin(req.body.visitorId, user);
+    }
+
     const plainSafe = typeof user.toObject === 'function' ? user.toObject() : user;
     return res.json({
       success: true,
       token: generateToken(user._id),
+      visitorId: resolvedVisitorId,
       user: publicUserPayload(plainSafe, user),
     });
   } catch (error) {
@@ -2251,6 +2274,38 @@ const deleteUserAccount = async (req, res) => {
         },
       }
     );
+
+    // Non-blocking Google Sheets sync so Account Status updates to "Deleted Account"
+    setImmediate(async () => {
+      try {
+        const spreadsheetId = process.env.SPREADSHEET_ID || '1llCFju33TnXTFwVQB8D5XDAcUQEeINXKyKgyoUCGh5o';
+        if (!spreadsheetId) return;
+        const googleSheetsService = require('../services/googleSheetsService');
+        const Application = require('../models/Application');
+        const Visitor = require('../models/Visitor');
+        const Transaction = require('../models/Transaction');
+        const deletedUserDoc = await User.findById(userId).lean();
+        if (!deletedUserDoc) return;
+        const userApps = await Application.find({ user: userId }).lean();
+        const visitor = await Visitor.findOne({ userId }).sort({ lastActiveAt: -1 }).lean();
+        if (userApps.length > 0) {
+          for (const appDoc of userApps) {
+            const tx = await Transaction.findOne({ application: appDoc._id }).sort({ createdAt: -1 }).lean();
+            await googleSheetsService.upsertRow(
+              { visitor: visitor || {}, application: appDoc, user: deletedUserDoc, transaction: tx || {} },
+              spreadsheetId
+            );
+          }
+        } else if (visitor) {
+          await googleSheetsService.upsertRow(
+            { visitor, application: {}, user: deletedUserDoc, transaction: {} },
+            spreadsheetId
+          );
+        }
+      } catch (sheetErr) {
+        console.warn('[deleteUserAccount] Google Sheets sync skipped:', sheetErr?.message || sheetErr);
+      }
+    });
 
     res.json({ success: true, message: 'Account deleted successfully' });
   } catch (error) {

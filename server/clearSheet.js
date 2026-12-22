@@ -31,7 +31,7 @@ async function clearSheet() {
     
     await sheets.spreadsheets.values.clear({
       spreadsheetId,
-      range: `'${sheetTitle}'!A2:AD`,
+      range: `'${sheetTitle}'!A2:AG`,
     });
     
     console.log("Google Sheet cleared successfully (excluding headers)!");

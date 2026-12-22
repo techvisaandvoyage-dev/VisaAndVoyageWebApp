@@ -6,6 +6,16 @@ const EXIT_INTENT_STORAGE_KEY = "exitIntentShown";
 const EXIT_INTENT_PENDING_KEY = "exitIntentPendingContext";
 const REVISIT_THRESHOLD_MS = 5 * 60 * 1000;
 const REVISIT_BANNER_DELAY_MS = 1200;
+const MIN_DWELL_BEFORE_EXIT_MS = 10 * 1000;
+const PENDING_CONTEXT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+const hasActivePendingApplication = (pathname, search = "", hash = "") => {
+  if (buildPendingContext(pathname, search, hash)) return true;
+  const saved = readPendingContext();
+  if (!saved?.targetPath) return false;
+  const age = Date.now() - Number(saved.updatedAt || 0);
+  return age >= 0 && age <= PENDING_CONTEXT_MAX_AGE_MS;
+};
 
 const SECTION_PRIORITY_IDS = [
   "ca-travel-date-card",
@@ -185,8 +195,12 @@ const ExitIntentBanner = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [visible, setVisible] = useState(false);
-  const pendingVisibilityTriggerRef = useRef(false);
   const revisitTimeoutRef = useRef(null);
+  const pageEnteredAtRef = useRef(Date.now());
+
+  useEffect(() => {
+    pageEnteredAtRef.current = Date.now();
+  }, [location.pathname]);
 
   const alreadyShown = useMemo(() => {
     if (typeof window === "undefined") return true;
@@ -273,34 +287,24 @@ const ExitIntentBanner = () => {
 
     const showBanner = () => {
       if (sessionStorage.getItem(EXIT_INTENT_STORAGE_KEY) === "true") return;
+      if (!hasActivePendingApplication(location.pathname, location.search, location.hash)) return;
       sessionStorage.setItem(EXIT_INTENT_STORAGE_KEY, "true");
       setVisible(true);
     };
 
     const handleMouseLeave = (event) => {
-      if (event.clientY <= 0) showBanner();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.hidden === true) {
-        pendingVisibilityTriggerRef.current = true;
-        return;
-      }
-
-      if (pendingVisibilityTriggerRef.current) {
-        pendingVisibilityTriggerRef.current = false;
-        showBanner();
-      }
+      // Only trigger when cursor actually leaves the top viewport edge AND user has spent >=10s with an active application
+      if (event.clientY > 0 || event.relatedTarget) return;
+      if (Date.now() - pageEnteredAtRef.current < MIN_DWELL_BEFORE_EXIT_MS) return;
+      showBanner();
     };
 
     document.addEventListener("mouseleave", handleMouseLeave);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       document.removeEventListener("mouseleave", handleMouseLeave);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [alreadyShown]);
+  }, [alreadyShown, location.pathname, location.search, location.hash]);
 
   useEffect(() => {
     if (typeof window === "undefined" || alreadyShown) return;

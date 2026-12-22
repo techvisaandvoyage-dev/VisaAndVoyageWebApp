@@ -13,7 +13,7 @@ import { Select } from "../ui/Input";
 import { StatusBadge, StatusDropdown } from "../ui/Badge";
 import { api, SERVER_URL, useAuthStore } from "../../store/authStore";
 import { hasAdminPermission } from "../../utils/adminPermissions";
-import { ADMIN_COLLAB_EVENT } from "../../utils/adminCollabClient";
+import { ADMIN_COLLAB_EVENT, markAppUpdateRead } from "../../utils/adminCollabClient";
 import SectionAuditStrip from "../admin/SectionAuditStrip";
 import { getApplicationProgress, getEffectiveTravellerCount, resolveApplicationStatus, getFurtherInfoEntries } from "../../utils/applicationProgress";
 import { fmtDate, fmtDateTime } from "../../utils/formatDate";
@@ -322,6 +322,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
           const { data } = await api.get(`/admin/applications/${id}`);
           if (!cancelled && data?.success && data.application) {
             setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
+            if (currentEmail) markAppUpdateRead(currentEmail, data.application);
           }
         } catch {
           // non-blocking
@@ -544,12 +545,18 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
         const { data } = await api.get(`/admin/applications/${id}`);
         if (!cancelled && data.success) {
           setFetchedApplication(data.application);
+          if (adminUser?.email && data.application) {
+            markAppUpdateRead(adminUser.email, data.application);
+          }
           return;
         }
       } catch (error) {
         console.error("Failed to fetch application:", error);
         if (!cancelled && cachedBooking) {
           setFetchedApplication(cachedBooking);
+          if (adminUser?.email) {
+            markAppUpdateRead(adminUser.email, cachedBooking);
+          }
           return;
         }
         if (!cancelled) {
@@ -1600,9 +1607,21 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                           {avatarInitial}
                         </div>
                         <div className="flex-1 min-w-[140px]">
-                          <b className="block text-[13.5px] font-bold text-[#0b1220] truncate">
-                            {travelerTitle}
-                          </b>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <b className="block text-[13.5px] font-bold text-[#0b1220] truncate">
+                              {travelerTitle}
+                            </b>
+                            {traveler.visaFilePath && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] text-[10px] font-bold">
+                                Visa Ready
+                              </span>
+                            )}
+                            {Number(traveler.refundAmount || 0) > 0 && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#f3e8ff] text-[#7e22ce] border border-[#e9d5ff] text-[10px] font-bold">
+                                Refunded ₹{Number(traveler.refundAmount).toLocaleString("en-IN")}
+                              </span>
+                            )}
+                          </div>
                           <small className="block text-[11.5px] text-[#64748b]">
                             {hasTravelerDocs ? "Uploaded documents available" : "Documents aren't uploaded"}
                           </small>
@@ -2441,6 +2460,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                               {travelerDocumentCards.map((tCard) => {
                                 const tNo = Number(tCard.travelerNo);
                                 const checked = refundTravelerNos.includes(tNo);
+                                const tRefundedAmt = Number(tCard.refundAmount || 0);
                                 const tName =
                                   String(tCard.travelerName || "").trim() ||
                                   (tNo === 1 ? applicantName : `Traveler ${tNo}`);
@@ -2450,6 +2470,8 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                                     className={`flex items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-[12px] cursor-pointer transition-colors ${
                                       checked
                                         ? "border-[#7e22ce] bg-[#faf5ff]"
+                                        : tRefundedAmt > 0
+                                        ? "border-[#e9d5ff] bg-[#faf5ff]/50"
                                         : "border-[#e2e8f0] bg-white"
                                     }`}
                                   >
@@ -2464,8 +2486,15 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                                         {tNo}. {tName}
                                       </span>
                                     </span>
-                                    <span className="text-[10.5px] font-semibold uppercase text-[#64748b] shrink-0">
-                                      {tCard.status || "pending"}
+                                    <span className="flex items-center gap-1.5 shrink-0">
+                                      {tRefundedAmt > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded-full bg-[#f3e8ff] text-[#7e22ce] text-[10px] font-bold">
+                                          Refunded ₹{tRefundedAmt.toLocaleString("en-IN")}
+                                        </span>
+                                      )}
+                                      <span className="text-[10.5px] font-semibold uppercase text-[#64748b]">
+                                        {tCard.status || "pending"}
+                                      </span>
                                     </span>
                                   </label>
                                 );
@@ -2687,6 +2716,11 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                                     <option value="auto">Razorpay Auto Refund</option>
                                     <option value="manual">Manual / Bank Transfer</option>
                                   </select>
+                                  <p className="mt-1 text-[10.5px] leading-snug text-[#64748b]">
+                                    {refundMode === "auto"
+                                      ? "Automatically sends money back to the customer's card/UPI via Razorpay."
+                                      : "Records a manual bank/UPI refund ID without calling Razorpay."}
+                                  </p>
                                 </div>
                               </div>
                             )}

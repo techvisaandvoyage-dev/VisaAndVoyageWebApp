@@ -285,8 +285,34 @@ router.get('/unseen-summary', protect, requireAdmin, async (req, res) => {
         .lean(),
     ]);
 
+    // Filter recentAppUpdates so deleted/removed applications never produce phantom undismissable red dots
+    const rawTargetIds = Array.from(
+      new Set((rawAppUpdates || []).map((ev) => String(ev?.targetId || '').trim()).filter(Boolean))
+    );
+    let filteredRawAppUpdates = rawAppUpdates || [];
+    if (canViewApps && rawTargetIds.length > 0) {
+      const objectIds = rawTargetIds.filter((tid) => mongoose.Types.ObjectId.isValid(tid));
+      const existingApps = await Application.find({
+        $or: [
+          { applicationId: { $in: rawTargetIds } },
+          ...(objectIds.length > 0 ? [{ _id: { $in: objectIds } }] : []),
+        ],
+      })
+        .select('_id applicationId')
+        .lean();
+      const liveSet = new Set();
+      for (const a of existingApps) {
+        if (a?._id) liveSet.add(String(a._id));
+        if (a?.applicationId) liveSet.add(String(a.applicationId));
+      }
+      filteredRawAppUpdates = filteredRawAppUpdates.filter((ev) => {
+        const tid = String(ev?.targetId || '').trim();
+        return !tid || liveSet.has(tid);
+      });
+    }
+
     const [recentAppUpdates, allSectionUpdates] = await Promise.all([
-      canViewApps ? enrichEventsWithLiveActorRoles(rawAppUpdates) : Promise.resolve([]),
+      canViewApps ? enrichEventsWithLiveActorRoles(filteredRawAppUpdates) : Promise.resolve([]),
       enrichEventsWithLiveActorRoles(rawSectionUpdates),
     ]);
 
