@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { BrowserRouter } from "react-router-dom";
 import AppRoutes from "./routes/AppRoutes";
+import AdminErrorBoundary from "./components/AdminErrorBoundary";
 import { useUIStore } from "./store/uiStore";
 import {
   api,
@@ -23,6 +24,23 @@ function App() {
   } = useAuthStore();
   const configuredBase = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
   const routerBase = configuredBase && configuredBase !== "/" ? configuredBase : undefined;
+
+  // Recover automatically if a cached browser tab tries to load stale Vite chunks after a deploy
+  useEffect(() => {
+    const handleVitePreloadError = (event) => {
+      event?.preventDefault?.();
+      try {
+        const lastReload = Number(sessionStorage.getItem("vv_admin_vite_reload_at") || 0);
+        if (Date.now() - lastReload < 15000) return;
+        sessionStorage.setItem("vv_admin_vite_reload_at", String(Date.now()));
+      } catch {
+        /* ignore storage errors */
+      }
+      window.location.reload();
+    };
+    window.addEventListener("vite:preloadError", handleVitePreloadError);
+    return () => window.removeEventListener("vite:preloadError", handleVitePreloadError);
+  }, []);
 
   // Sync session expiration with backend once when authenticated
   useEffect(() => {
@@ -126,7 +144,9 @@ function App() {
       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       <div className="min-h-screen bg-background text-text-primary selection:bg-cyan/30">
-        <AppRoutes />
+        <AdminErrorBoundary>
+          <AppRoutes />
+        </AdminErrorBoundary>
 
         {/* Global Toast Notification */}
         <AnimatePresence>
