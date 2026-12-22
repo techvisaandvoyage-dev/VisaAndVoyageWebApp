@@ -39,6 +39,8 @@ export const BodyUploadAndRazorpaySections = ({
   unsplashFetchProgress,
   DEFAULT_START_APPLICATION_PAGE_COPY,
   FeeUpdateManager,
+  showToast,
+  fetchCountries,
 }) => (
   <>
                   <Card className={isControlSectionVisible("upload-methods") ? "" : "hidden"}>

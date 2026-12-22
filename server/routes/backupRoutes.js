@@ -1,7 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
-const { protect, requireAdmin } = require('../middleware/authMiddleware');
+const { protect, requireAdmin, requirePermission } = require('../middleware/authMiddleware');
 const { loadSettingsDocument } = require('../utils/settingsDocument');
 const { sendBackupEmail } = require('../services/backupSchedulerService');
 const logger = require('../utils/logger');
@@ -74,8 +74,9 @@ const sanitizeDocForRestore = (value, currentKey = '') => {
   return value;
 };
 
-// All backup endpoints require authenticated admin access
-router.use(protect, requireAdmin);
+// All backup endpoints require authenticated admin access with system.backup permission
+router.use(protect, requireAdmin, requirePermission('system.backup'));
+router.use(require('../utils/adminAuditMiddleware').auditAdminMutations('/backup'));
 
 /**
  * GET /api/admin/backup/status

@@ -2,10 +2,12 @@ const Admin = require('../models/Admin');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-// Helper to generate JWT
+const ADMIN_SESSION_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+
+// Helper to generate JWT (strict 24-hour expiration)
 const generateToken = (id) => {
   return jwt.sign({ id: String(id), role: 'admin' }, process.env.JWT_SECRET, {
-    expiresIn: '1d'
+    expiresIn: ADMIN_SESSION_TTL_SECONDS
   });
 };
 
@@ -37,9 +39,13 @@ const loginAdmin = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
+    const expiresAt = new Date(Date.now() + ADMIN_SESSION_TTL_SECONDS * 1000).toISOString();
+
     res.json({
       success: true,
       token: generateToken(admin._id),
+      expiresAt,
+      expiresInSeconds: ADMIN_SESSION_TTL_SECONDS,
       admin: {
         id: admin._id,
         email: admin.email,

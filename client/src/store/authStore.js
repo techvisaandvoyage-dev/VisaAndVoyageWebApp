@@ -375,7 +375,7 @@ export const useAuthStore = create(
           });
           if (data.success) {
             set({ isLoading: false });
-            return { success: true, devOtp: data.devOtp, channel: data.channel, otpLength: data.otpLength };
+            return { success: true, channel: data.channel, otpLength: data.otpLength };
           }
           const failMsg = data.message || "Failed to send OTP";
           set({ error: opts.suppressError ? null : failMsg, isLoading: false });
@@ -553,7 +553,6 @@ export const useAuthStore = create(
           return {
             success: !!data.success,
             message: data.message,
-            devOtp: data.devOtp != null ? String(data.devOtp) : undefined,
           };
         } catch (error) {
           const message = error.response?.data?.message || "Failed to send reset OTP";
@@ -598,7 +597,6 @@ export const useAuthStore = create(
             set({ isLoading: false, pendingSignup: { name, identifier, password } });
             return {
               success: true,
-              devOtp: data.devOtp != null ? String(data.devOtp) : undefined,
               channel: data.channel,
               otpLength: data.otpLength,
             };
@@ -688,7 +686,6 @@ export const useAuthStore = create(
           return {
             success: !!data.success,
             message: data.message,
-            devOtp: data.devOtp != null ? String(data.devOtp) : undefined,
             channel: data.channel,
             otpLength: data.otpLength,
           };
@@ -733,7 +730,6 @@ export const useAuthStore = create(
           return {
             success: !!data.success,
             message: data.message,
-            devOtp: data.devOtp != null ? String(data.devOtp) : undefined,
             channel: data.channel,
             otpLength: data.otpLength,
           };
@@ -866,7 +862,7 @@ export const useAuthStore = create(
             popupFlow: true,
           });
           set({ isLoading: false });
-          return { success: true, devOtp: data.devOtp, channel: data.channel, otpLength: data.otpLength };
+          return { success: true, channel: data.channel, otpLength: data.otpLength };
         } catch (error) {
           const message = error.response?.data?.message || "Failed to send OTP";
           set({ error: message, isLoading: false });
@@ -947,12 +943,20 @@ export const useAuthStore = create(
         }
       },
 
-      sendDeleteOtp: async (phone) => {
+      sendDeleteOtp: async (identifier) => {
         set({ isLoading: true, error: null });
         try {
-          const { data } = await api.post("/users/profile/delete/send-otp", { phone });
+          const clean = String(identifier || "").trim();
+          const payload = clean.includes("@")
+            ? { identifier: clean, email: clean }
+            : { identifier: clean, phone: clean };
+          const { data } = await api.post("/users/profile/delete/send-otp", payload);
           set({ isLoading: false });
-          return { success: true, message: data.message };
+          return {
+            success: true,
+            message: data.message,
+            channel: data.channel,
+          };
         } catch (error) {
           const message = error.response?.data?.message || "Failed to send OTP";
           set({ error: message, isLoading: false });
@@ -960,10 +964,14 @@ export const useAuthStore = create(
         }
       },
 
-      verifyDeleteOtp: async (phone, otp) => {
+      verifyDeleteOtp: async (identifier, otp) => {
         set({ isLoading: true, error: null });
         try {
-          const { data } = await api.post("/users/profile/delete/verify-otp", { phone, otp });
+          const clean = String(identifier || "").trim();
+          const payload = clean.includes("@")
+            ? { identifier: clean, email: clean, otp }
+            : { identifier: clean, phone: clean, otp };
+          const { data } = await api.post("/users/profile/delete/verify-otp", payload);
           set({ isLoading: false });
           return { success: true, deleteToken: data.deleteToken };
         } catch (error) {

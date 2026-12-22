@@ -3,6 +3,7 @@ const BlogComment = require('../models/BlogComment');
 const BlogPost = require('../models/BlogPost');
 const BlogNotification = require('../models/BlogNotification');
 const { resolveMentionsFromContent } = require('../services/blog/mentionService');
+const { invalidateCache, invalidateUserCache } = require('../middleware/cache');
 
 const COMMENT_AUTHOR_SELECT = 'name username profileImage';
 
@@ -30,6 +31,13 @@ const getComments = async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 15));
     const skip = (page - 1) * limit;
+    const rawSort = String(req.query.sort || 'newest').toLowerCase();
+    const sortSpec =
+      rawSort === 'top'
+        ? { pinned: -1, likesCount: -1, createdAt: -1 }
+        : rawSort === 'oldest'
+        ? { pinned: -1, createdAt: 1 }
+        : { pinned: -1, createdAt: -1 };
 
     let parentFilter = null;
     if (req.query.parentComment && mongoose.Types.ObjectId.isValid(req.query.parentComment)) {
@@ -44,7 +52,7 @@ const getComments = async (req, res) => {
 
     const [rows, total] = await Promise.all([
       BlogComment.find(filter)
-        .sort({ pinned: -1, createdAt: -1 })
+        .sort(sortSpec)
         .skip(skip)
         .limit(limit)
         .populate({ path: 'user', select: COMMENT_AUTHOR_SELECT })
@@ -53,7 +61,7 @@ const getComments = async (req, res) => {
     ]);
 
     let likedSet = null;
-    if (req.user?.role === 'user' && rows.length) {
+    if (req.user?.id && req.user.role !== 'admin' && rows.length) {
       const User = require('../models/User');
       const u = await User.exists({ _id: req.user.id });
       if (u) {
@@ -118,19 +126,43 @@ const createComment = async (req, res) => {
       mentions,
     });
 
+    const actorId = String(req.visaUser._id);
+    const notifiedUserIds = new Set();
+
     await BlogPost.updateOne({ _id: id }, { $inc: { commentsCount: 1 } });
+    await invalidateCache('blog');
+
     if (parent) {
       await BlogComment.updateOne({ _id: parent._id }, { $inc: { repliesCount: 1 } });
       const parentAuthorId = String(parent.user);
-      const replierId = String(req.visaUser._id);
-      if (parentAuthorId !== replierId) {
+      if (parentAuthorId !== actorId) {
+        notifiedUserIds.add(parentAuthorId);
         await BlogNotification.create({
           user: parent.user,
+          actor: req.visaUser._id,
           type: 'comment_reply',
           blog: id,
           comment: doc._id,
           parentComment: parent._id,
         });
+        await invalidateUserCache(parentAuthorId, 'userNotifFeed', 'userBlogNotif');
+      }
+    }
+
+    if (Array.isArray(mentions) && mentions.length > 0) {
+      for (const mentionedId of mentions) {
+        const targetId = String(mentionedId);
+        if (targetId === actorId || notifiedUserIds.has(targetId)) continue;
+        notifiedUserIds.add(targetId);
+        await BlogNotification.create({
+          user: mentionedId,
+          actor: req.visaUser._id,
+          type: 'comment_mention',
+          blog: id,
+          comment: doc._id,
+          parentComment: parent ? parent._id : null,
+        });
+        await invalidateUserCache(targetId, 'userNotifFeed', 'userBlogNotif');
       }
     }
 
@@ -210,6 +242,21 @@ const deleteComment = async (req, res) => {
     if (c.parentComment) {
       await BlogComment.updateOne({ _id: c.parentComment }, { $inc: { repliesCount: -1 } });
     }
+    const staleNotifs = await BlogNotification.find({
+      $or: [{ comment: c._id }, { parentComment: c._id }],
+    })
+      .select('user')
+      .lean();
+    if (staleNotifs.length > 0) {
+      await BlogNotification.deleteMany({
+        $or: [{ comment: c._id }, { parentComment: c._id }],
+      });
+      const affectedUsers = [...new Set(staleNotifs.map((n) => String(n.user)))];
+      await Promise.all(
+        affectedUsers.map((uid) => invalidateUserCache(uid, 'userNotifFeed', 'userBlogNotif'))
+      );
+    }
+    await invalidateCache('blog');
 
     res.json({ success: true, message: 'Deleted' });
   } catch (e) {

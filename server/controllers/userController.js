@@ -13,8 +13,10 @@ const crypto = require('crypto');
 const svgCaptcha = require('svg-captcha');
 const Captcha = require('../models/Captcha');
 const sendEmail = require('../utils/sendEmail');
+const { buildUnifiedOtpEmail } = require('../utils/otpEmailTemplate');
 const { sendLoginOtpSms } = require('../services/smsService');
-const { sendConfiguredOtp, verifyStoredOtp } = require('../services/otpAuthService');
+const { sendConfiguredOtp, verifyStoredOtp, loadOtpSettings } = require('../services/otpAuthService');
+const { publicAuthControlsFromSettings } = require('./authSettingsController');
 const { OAuth2Client } = require('google-auth-library');
 const admin = require('firebase-admin');
 const sharp = require('sharp');
@@ -25,6 +27,11 @@ const { getFirebaseAdminApp } = require('../utils/firebaseAdmin');
 const { getAuth } = require('firebase-admin/auth');
 const { mergeVisitorOnLogin } = require('../utils/visitorMerge');
 const { validateEmailWithDomain } = require('../utils/emailDomainValidator');
+const {
+  findRecentDeletedAccountCooldown,
+  buildRecentlyDeletedResponse,
+} = require('../utils/accountDeletionCooldown');
+const { emitCollabActivitySignal } = require('../utils/adminCollabHub');
 
 const generateToken = (id) => {
   return jwt.sign({ id: String(id), role: 'user' }, process.env.JWT_SECRET, {
@@ -109,107 +116,6 @@ const publicUserPayload = (user, sourceUser = user) => ({
   hasPassword: hasUserPassword(sourceUser),
   createdAt: user.createdAt,
 });
-
-const buildOtpBoxes = (otp) =>
-  String(otp || '')
-    .split('')
-    .map(
-      (digit) => `
-        <td style="padding: 0 5px;">
-          <div style="width: 52px; height: 62px; line-height: 62px; text-align: center; border-radius: 12px; border: 2px solid #0252D5; background: #eff6ff; color: #0252D5; font-size: 32px; font-weight: 800; box-shadow: 0 4px 12px rgba(2, 82, 213, 0.12); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-            ${digit}
-          </div>
-        </td>`
-    )
-    .join('');
-
-const buildOtpEmailTemplate = ({
-  preheader = 'Your Visa & Voyage verification code is inside.',
-  title = 'Your OTP Code',
-  subtitle = 'Use the code below to continue.',
-  otp,
-  note = 'This OTP is valid for 10 minutes only. Do not share it with anyone.',
-  accentLabel = 'Visa & Voyage',
-}) => `
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
-    ${preheader}
-  </div>
-  <div style="margin:0; padding:32px 12px; background:#f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#0f172a;">
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:580px; margin:0 auto; background:#ffffff; border:1px solid #e2e8f0; border-radius:24px; overflow:hidden; box-shadow:0 18px 45px rgba(15, 23, 42, 0.08);">
-      
-      <!-- Top Brand Accent Bar -->
-      <tr>
-        <td style="height: 5px; background: linear-gradient(90deg, #0252D5 0%, #38bdf8 50%, #d97706 100%); line-height: 5px; font-size: 5px;">&nbsp;</td>
-      </tr>
-
-      <tr>
-        <td style="padding:32px 32px 20px 32px; background:#ffffff; text-align:center;">
-          <div style="margin-bottom: 12px;">
-            <img src="https://visavo.in/images/visa-voyage-logo.webp" alt="Visa &amp; Voyage" height="42" style="height: 42px; max-width: 200px; width: auto; border: 0; display: block; margin: 0 auto;" />
-          </div>
-          <div style="font-size: 22px; font-weight: 800; color: #0252D5; letter-spacing: -0.5px; margin: 0;">
-            Visa &amp; <span style="color: #d97706;">Voyage</span>
-          </div>
-          <div style="font-size: 12px; font-weight: 600; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase; margin-top: 3px;">
-            Your Journey, Our Priority
-          </div>
-
-          <div style="margin-top: 16px;">
-            <span style="display: inline-block; padding: 6px 16px; background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 9999px; color: #1d4ed8; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;">
-              🔒 Secure Verification
-            </span>
-          </div>
-        </td>
-      </tr>
-
-      <tr>
-        <td style="padding: 10px 36px 28px 36px; background-color: #ffffff; text-align: center;">
-          <h1 style="margin:12px 0 8px 0; font-size:26px; font-weight: 700; line-height:1.2; color:#0f172a;">${title}</h1>
-          <p style="margin:0 auto 20px auto; max-width:440px; font-size:14px; line-height:1.6; color:#475569;">
-            ${subtitle}
-          </p>
-
-          <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:20px auto 16px auto;">
-            <tr>
-              ${buildOtpBoxes(otp)}
-            </tr>
-          </table>
-
-          <div style="margin: 16px 0 24px 0;">
-            <span style="display:inline-block; padding:8px 16px; border-radius:10px; background:#f8fafc; color:#475569; font-size:12px; font-weight: 600; line-height:1.5; border:1px solid #e2e8f0;">
-              ⏱️ ${note}
-            </span>
-          </div>
-
-          <!-- Trust Badges Bar -->
-          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 24px; padding-top: 20px; border-top: 1px solid #f1f5f9;">
-            <tr>
-              <td align="center" width="33.33%" style="padding: 4px;">
-                <div style="font-size: 12px; font-weight: 700; color: #0252D5;">🔒 Secure</div>
-                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Encrypted OTP</div>
-              </td>
-              <td align="center" width="33.33%" style="padding: 4px; border-left: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">
-                <div style="font-size: 12px; font-weight: 700; color: #d97706;">⚡ Fast</div>
-                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Instant access</div>
-              </td>
-              <td align="center" width="33.33%" style="padding: 4px;">
-                <div style="font-size: 12px; font-weight: 700; color: #0252D5;">🤝 Support</div>
-                <div style="font-size: 11px; color: #64748b; margin-top: 2px;">visavo.in/contact</div>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-
-      <tr>
-        <td style="padding:20px 32px 24px 32px; text-align:center; background:#f8fafc; color:#94a3b8; font-size:12px; line-height:1.6; border-top:1px solid #f1f5f9;">
-          &copy; ${new Date().getFullYear()} <strong style="color: #0f172a;">Visa &amp; Voyage</strong> (<a href="https://visavo.in" style="color: #0252D5; text-decoration: none; font-weight: 600;">visavo.in</a>). All rights reserved.<br />
-          If you did not request this verification code, please ignore this email.
-        </td>
-      </tr>
-    </table>
-  </div>
-`;
 
 const normalizeFirebaseName = (decodedToken) =>
   String(decodedToken.name || decodedToken.email?.split('@')[0] || 'Google User').trim();
@@ -329,15 +235,20 @@ const signupUser = async (req, res) => {
           await Otp.deleteMany({ identifier, purpose: 'signup' });
           const otp = generateOTP();
           await Otp.create({ identifier, otp, purpose: 'signup' });
+          const { html, text, subject, attachments } = await buildUnifiedOtpEmail({
+            otp,
+            purpose: 'signup',
+            brandName: 'Visavo',
+            expiryMinutes: 10,
+            useInlineCid: true,
+          });
           const resent = await sendEmail({
             email,
-            subject: 'Visa & Voyage - Verify your account',
-            html: buildOtpEmailTemplate({
-              preheader: 'Your fresh Visa & Voyage verification code is ready.',
-              title: 'Your OTP Code',
-              subtitle: "Use the following One-Time Password (OTP) to verify your email and continue.",
-              otp,
-            }),
+            fromName: 'Visavo',
+            subject,
+            message: text,
+            html,
+            attachments,
           });
           if (!resent) {
             await Otp.deleteMany({ identifier, purpose: 'signup' });
@@ -368,6 +279,11 @@ const signupUser = async (req, res) => {
         return res.status(409).json({ success: false, message: 'An account with this email already exists. Please sign in instead.' });
       }
 
+      const cooldown = await findRecentDeletedAccountCooldown({ email });
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
+
       const user = await User.create({
         name,
         ...splitName(name),
@@ -383,15 +299,20 @@ const signupUser = async (req, res) => {
       const otp = generateOTP();
       await Otp.create({ identifier, otp, purpose: 'signup' });
 
+      const { html, text, subject, attachments } = await buildUnifiedOtpEmail({
+        otp,
+        purpose: 'signup',
+        brandName: 'Visavo',
+        expiryMinutes: 10,
+        useInlineCid: true,
+      });
       const signupSent = await sendEmail({
         email,
-        subject: 'Visa & Voyage - Verify your account',
-        html: buildOtpEmailTemplate({
-          preheader: 'Verify your Visa & Voyage account with this OTP.',
-          title: 'Your OTP Code',
-          subtitle: 'Use the following One-Time Password (OTP) to verify your email and continue.',
-          otp,
-        }),
+        fromName: 'Visavo',
+        subject,
+        message: text,
+        html,
+        attachments,
       });
 
       if (!signupSent) {
@@ -420,15 +341,10 @@ const signupUser = async (req, res) => {
           return res.status(201).json({ success: true, message: 'OTP resent. Please verify your account.' });
         }
         if (smsResult.skipped) {
-          const payload = {
+          return res.status(201).json({
             success: true,
-            message:
-              'OTP is ready.',
-          };
-          if (process.env.LOGIN_OTP_DEV_REVEAL === 'true') {
-            payload.devOtp = otp;
-          }
-          return res.status(201).json(payload);
+            message: 'OTP is ready.',
+          });
         }
         await Otp.deleteMany({ identifier, purpose: 'signup' });
         return res.status(502).json({
@@ -437,6 +353,11 @@ const signupUser = async (req, res) => {
         });
       }
       return res.status(400).json({ success: false, message: 'An account with this phone number already exists' });
+    }
+
+    const cooldown = await findRecentDeletedAccountCooldown({ phone: phoneKey });
+    if (cooldown) {
+      return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
     }
 
     const user = await User.create({
@@ -458,15 +379,10 @@ const signupUser = async (req, res) => {
       return res.status(201).json({ success: true, message: 'OTP sent to your phone. Please verify.' });
     }
     if (smsResult.skipped) {
-      const payload = {
+      return res.status(201).json({
         success: true,
-        message:
-          'Account created. OTP is ready.',
-      };
-      if (process.env.LOGIN_OTP_DEV_REVEAL === 'true') {
-        payload.devOtp = otp;
-      }
-      return res.status(201).json(payload);
+        message: 'Account created. OTP is ready.',
+      });
     }
 
     await Otp.deleteMany({ identifier, purpose: 'signup' });
@@ -513,12 +429,25 @@ const verifyOtp = async (req, res) => {
         ? await User.findOne({ email: parsed.email })
         : await findUserByPhoneKey(parsed.phoneKey);
     if (!user) {
+      const cooldown = await findRecentDeletedAccountCooldown(
+        parsed.kind === 'email' ? { email: parsed.email } : { phone: parsed.phoneKey }
+      );
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
     user.isVerified = true;
     await user.save();
     await Otp.deleteOne({ _id: otpRecord._id });
+    emitCollabActivitySignal({
+      kind: 'new_user',
+      targetId: String(user._id),
+      summary: `New user verified (${user.name || user.email || user.phone || 'User'})`,
+      requiredPermissions: ['users.view'],
+      invalidateNamespaces: ['adminUsers', 'adminAnalytics'],
+    });
 
     res.json({
       success: true,
@@ -572,6 +501,12 @@ const sendLoginOtp = async (req, res) => {
 
     const user = await findUserForLoginOtp(type, key);
     if (!user) {
+      const cooldown = await findRecentDeletedAccountCooldown(
+        type === 'email' ? { email: key } : { phone: key }
+      );
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
       return res.status(404).json({ success: false, message: "Account doesn't exist. Please sign up first." });
     }
 
@@ -593,16 +528,20 @@ const sendLoginOtp = async (req, res) => {
 
     let smsResult = null;
     if (type === 'email') {
+      const { html, text, subject, attachments } = await buildUnifiedOtpEmail({
+        otp,
+        purpose: 'login',
+        brandName: 'Visavo',
+        expiryMinutes: 10,
+        useInlineCid: true,
+      });
       const loginEmailSent = await sendEmail({
         email: key,
-        subject: 'Visa & Voyage - Login OTP',
-        html: buildOtpEmailTemplate({
-          preheader: 'Your Visa & Voyage login OTP is ready.',
-          title: 'Your OTP Code',
-          subtitle: 'Use the following One-Time Password (OTP) to log in to your account securely.',
-          otp,
-          note: `This ${otpLength}-digit OTP is valid for 10 minutes only. Do not share it with anyone.`,
-        })
+        fromName: 'Visavo',
+        subject,
+        message: text,
+        html,
+        attachments,
       });
       if (!loginEmailSent) {
         await Otp.deleteMany({ identifier: key, purpose: 'login' });
@@ -630,15 +569,8 @@ const sendLoginOtp = async (req, res) => {
       message:
         type === 'email'
           ? 'OTP sent to your email'
-          : smsResult?.skipped
-            ? 'OTP sent to your registered number'
-            : 'OTP sent to your registered number',
+          : 'OTP sent to your registered number',
     };
-    /** Only reveal dev OTP when explicitly enabled. */
-    const revealLoginOtp = process.env.LOGIN_OTP_DEV_REVEAL === 'true';
-    if (revealLoginOtp) {
-      payload.devOtp = otp;
-    }
     res.json(payload);
   } catch (error) {
     console.error(error);
@@ -685,6 +617,12 @@ const verifyLoginOtp = async (req, res) => {
 
     const user = await findUserForLoginOtp(type, key);
     if (!user) {
+      const cooldown = await findRecentDeletedAccountCooldown(
+        type === 'email' ? { email: key } : { phone: key }
+      );
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
       return res.status(404).json({ success: false, message: 'No account found with this identifier' });
     }
 
@@ -752,6 +690,20 @@ const syncUserFromFirebaseToken = async (decodedToken, createIfMissing = true) =
   let user = await User.findOne({ $or: lookup });
 
   if (!user) {
+    const cooldown = await findRecentDeletedAccountCooldown({
+      email: isValidEmail(email) ? email : undefined,
+      phone: phoneDigits || undefined,
+      googleId: isGoogle ? uid : undefined,
+      facebookId: isFacebook ? uid : undefined,
+      firebaseUid: uid,
+    });
+    if (cooldown) {
+      const err = new Error(cooldown.message);
+      err.statusCode = 403;
+      err.code = cooldown.code;
+      err.retryAfterAt = cooldown.retryAfterAt;
+      throw err;
+    }
     if (!createIfMissing) {
       return { user: null, isNewUser: true, decodedToken };
     }
@@ -770,6 +722,13 @@ const syncUserFromFirebaseToken = async (decodedToken, createIfMissing = true) =
         isGoogle || isFacebook ? String(decodedToken.picture || '').trim() : '',
       isVerified,
       ...(phoneDigits ? { phone: phoneDigits } : {}),
+    });
+    emitCollabActivitySignal({
+      kind: 'new_user',
+      targetId: String(user._id),
+      summary: `New user registered (${displayName})`,
+      requiredPermissions: ['users.view'],
+      invalidateNamespaces: ['adminUsers', 'adminAnalytics'],
     });
     return { user, isNewUser: true };
   }
@@ -862,9 +821,19 @@ const firebaseAuthLogin = async (req, res) => {
       msg.includes('service account') ||
       msg.includes('Firebase project ID') ||
       msg.includes('invalid') && msg.includes('JSON');
-    const status = error.statusCode === 400 ? 400 : notConfigured ? 503 : 401;
+    const status =
+      error.statusCode === 400 || error.statusCode === 403
+        ? error.statusCode
+        : notConfigured
+        ? 503
+        : 401;
     const message = error.message || 'Firebase log-in failed.';
-    res.status(status).json({ success: false, message });
+    res.status(status).json({
+      success: false,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.retryAfterAt ? { retryAfterAt: error.retryAfterAt } : {}),
+      message,
+    });
   }
 };
 
@@ -882,6 +851,18 @@ const checkIdentifierExists = async (req, res) => {
         .select('googleId facebookId authProvider linkedProviders password passwordManuallySet phone')
         .lean();
       if (!existing) {
+        const cooldown = await findRecentDeletedAccountCooldown({ email: lower });
+        if (cooldown) {
+          return res.json({
+            success: true,
+            exists: true,
+            recentlyDeleted: true,
+            code: cooldown.code,
+            retryAfterAt: cooldown.retryAfterAt,
+            type: 'email',
+            message: cooldown.message,
+          });
+        }
         return res.json({ success: true, exists: false });
       }
       const providers = normalizePhoneKeyList(existing);
@@ -913,6 +894,20 @@ const checkIdentifierExists = async (req, res) => {
           message: 'This mobile number already exists. Please login.',
         });
       }
+      if (!existing) {
+        const cooldown = await findRecentDeletedAccountCooldown({ phone: phoneKey });
+        if (cooldown) {
+          return res.json({
+            success: true,
+            exists: true,
+            recentlyDeleted: true,
+            code: cooldown.code,
+            retryAfterAt: cooldown.retryAfterAt,
+            type: 'phone',
+            message: cooldown.message,
+          });
+        }
+      }
     }
 
     return res.json({ success: true, exists: false });
@@ -937,7 +932,24 @@ const checkLoginMethod = async (req, res) => {
       }
     }
 
-    if (!user || !user.isVerified || user.password) {
+    if (!user) {
+      const cooldown = await findRecentDeletedAccountCooldown(
+        isValidEmail(lower) ? { email: lower } : { phone: normalizePhoneDigits(trimmed) }
+      );
+      if (cooldown) {
+        return res.json({
+          success: true,
+          hasPassword: true,
+          provider: null,
+          recentlyDeleted: true,
+          code: cooldown.code,
+          retryAfterAt: cooldown.retryAfterAt,
+          message: cooldown.message,
+        });
+      }
+      return res.json({ success: true, hasPassword: true, provider: null });
+    }
+    if (!user.isVerified || user.password) {
       return res.json({ success: true, hasPassword: true, provider: null });
     }
 
@@ -987,6 +999,12 @@ const loginUser = async (req, res) => {
     }
 
     if (!user) {
+      const cooldown = await findRecentDeletedAccountCooldown(
+        isValidEmail(lower) ? { email: lower } : { phone: normalizePhoneDigits(trimmed) }
+      );
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
       return res.status(404).json({
         success: false,
         message: isValidEmail(lower)
@@ -1252,7 +1270,6 @@ const requestProfilePhoneOtp = async (req, res) => {
       channel: result.channel,
       otpLength: result.otpLength,
       message: `OTP sent via ${result.channel}`,
-      ...(result.devOtp ? { devOtp: result.devOtp } : {}),
     });
   } catch (error) {
     res.status(error.statusCode || 500).json({
@@ -1340,7 +1357,6 @@ const requestProfileEmailOtp = async (req, res) => {
       channel: result.channel,
       otpLength: result.otpLength,
       message: `OTP sent to ${email}`,
-      ...(result.devOtp ? { devOtp: result.devOtp } : {}),
     });
   } catch (error) {
     res.status(error.statusCode || 500).json({
@@ -1529,10 +1545,20 @@ const resetPasswordRequest = async (req, res) => {
     const otp = generateOTP();
     await Otp.deleteMany({ identifier: user.email, purpose: 'password_reset' });
     await Otp.create({ identifier: user.email, otp, purpose: 'password_reset' });
+    const { html, text, subject, attachments } = await buildUnifiedOtpEmail({
+      otp,
+      purpose: 'password_reset',
+      brandName: 'Visavo',
+      expiryMinutes: 10,
+      useInlineCid: true,
+    });
     const resetSent = await sendEmail({
       email: user.email,
-      subject: 'Visa & Voyage - Password Reset OTP',
-      html: `<p>Your password reset OTP is: <strong>${otp}</strong></p>`
+      fromName: 'Visavo',
+      subject,
+      message: text,
+      html,
+      attachments,
     });
 
     if (!resetSent) {
@@ -1583,6 +1609,12 @@ const requestForgotPasswordOtp = async (req, res) => {
 
     const user = await findUserForLoginOtp(type, key);
     if (!user) {
+      const cooldown = await findRecentDeletedAccountCooldown(
+        type === 'email' ? { email: key } : { phone: key }
+      );
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
       const msg =
         type === 'phone'
           ? 'No account found for this phone number.'
@@ -1595,15 +1627,20 @@ const requestForgotPasswordOtp = async (req, res) => {
     await Otp.create({ identifier: key, otp, purpose: 'password_reset' });
 
     if (type === 'email') {
+      const { html, text, subject, attachments } = await buildUnifiedOtpEmail({
+        otp,
+        purpose: 'password_reset',
+        brandName: 'Visavo',
+        expiryMinutes: 10,
+        useInlineCid: true,
+      });
       const forgotSent = await sendEmail({
         email: key,
-        subject: 'Visa & Voyage - Password Reset OTP',
-        html: buildOtpEmailTemplate({
-          preheader: 'Use this OTP to reset your Visa & Voyage password.',
-          title: 'Reset OTP Code',
-          subtitle: 'Use the following One-Time Password (OTP) to reset your password and continue.',
-          otp,
-        })
+        fromName: 'Visavo',
+        subject,
+        message: text,
+        html,
+        attachments,
       });
 
       if (!forgotSent) {
@@ -1627,15 +1664,10 @@ const requestForgotPasswordOtp = async (req, res) => {
           `\n========== [Forgot password OTP] SMS not configured ==========\n  OTP: ${otp}\n  Phone key: ${key}\n==================================================\n`
         );
       }
-      const payload = {
+      return res.json({
         success: true,
-        message:
-          'Password reset OTP sent to your phone',
-      };
-      if (process.env.LOGIN_OTP_DEV_REVEAL === 'true') {
-        payload.devOtp = otp;
-      }
-      return res.json(payload);
+        message: 'Password reset OTP sent to your phone',
+      });
     }
 
     await Otp.deleteMany({ identifier: key, purpose: 'password_reset' });
@@ -1728,15 +1760,24 @@ const popupRequestOtp = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid phone number' });
     }
 
+    const activeUser = await findUserByPhoneKey(phoneKey);
+    if (!activeUser) {
+      const cooldown = await findRecentDeletedAccountCooldown({ phone: phoneKey });
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
+    }
+
     await Otp.deleteMany({ identifier: phoneKey, purpose: 'popup-auth' });
     const otp = generateOTP();
     await Otp.create({ identifier: phoneKey, otp, purpose: 'popup-auth' });
 
     const smsResult = await sendLoginOtpSms(phoneKey, otp);
-    // TEMPORARY: Ignore SMS failure and always return success with devOtp
-    const payload = { success: true, message: 'OTP generated (SMS skipped or failed)' };
-    payload.devOtp = otp;
-    return res.json(payload);
+    if (!smsResult.sent && !smsResult.skipped) {
+      await Otp.deleteMany({ identifier: phoneKey, purpose: 'popup-auth' });
+      return res.status(502).json({ success: false, message: 'Could not send OTP to your mobile number' });
+    }
+    return res.json({ success: true, message: 'OTP sent to your mobile number' });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -1776,6 +1817,11 @@ const popupVerifyOtp = async (req, res) => {
       });
     }
 
+    const cooldown = await findRecentDeletedAccountCooldown({ phone: phoneKey });
+    if (cooldown) {
+      return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+    }
+
     // New user -> return success, let frontend go to Page 2
     return res.json({ success: true, userExists: false, message: 'Move to details page' });
   } catch (error) {
@@ -1813,6 +1859,14 @@ const popupCompleteSignup = async (req, res) => {
       }
     }
 
+    const cooldown = await findRecentDeletedAccountCooldown({
+      phone: phoneKey,
+      email: email ? email.toLowerCase() : undefined,
+    });
+    if (cooldown) {
+      return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+    }
+
     const user = await User.create({
       name: `${firstName || ''} ${lastName || ''}`.trim() || 'User',
       phone: phoneKey,
@@ -1820,6 +1874,13 @@ const popupCompleteSignup = async (req, res) => {
       authProvider: 'phoneOtp',
       linkedProviders: ['phoneOtp'],
       isVerified: true
+    });
+    emitCollabActivitySignal({
+      kind: 'new_user',
+      targetId: String(user._id),
+      summary: `New user registered (${user.name})`,
+      requiredPermissions: ['users.view'],
+      invalidateNamespaces: ['adminUsers', 'adminAnalytics'],
     });
 
     await Otp.deleteOne({ _id: otpRecord._id });
@@ -1836,30 +1897,80 @@ const popupCompleteSignup = async (req, res) => {
   }
 };
 
+const resolveDeleteAccountTarget = (user, rawInput) => {
+  const input = String(rawInput || '').trim();
+  if (!user || !input) return null;
+
+  if (input.includes('@')) {
+    const userEmail = String(user.email || '').trim().toLowerCase();
+    if (!userEmail || userEmail !== input.toLowerCase()) {
+      return { error: 'This email address is not linked to your account.', field: 'identifier' };
+    }
+    return { kind: 'email', target: userEmail, channel: 'email' };
+  }
+
+  const inputDigits = input.replace(/\D/g, '');
+  const userDigits = String(user.phone || '').replace(/\D/g, '');
+  const matchesPhone = Boolean(
+    userDigits &&
+      inputDigits &&
+      (userDigits === inputDigits ||
+        (userDigits.length >= 10 && inputDigits.length >= 10 && userDigits.slice(-10) === inputDigits.slice(-10)))
+  );
+  if (!matchesPhone) {
+    return { error: 'This phone number is not linked to your account.', field: 'identifier' };
+  }
+  return { kind: 'phone', target: String(user.phone).trim(), channel: 'whatsapp' };
+};
+
 /**
  * @route   POST /api/users/profile/delete/send-otp
- * @desc    Send OTP to verify phone number for account deletion
+ * @desc    Send OTP to verify phone number or email for account deletion
  * @access  Private
  */
 const deleteAccountSendOtp = async (req, res) => {
   try {
     const userId = req.user._id || req.user.id;
-    const { phone } = req.body;
-    
-    const user = await User.findById(userId);
-    if (!user || user.phone !== phone) {
-      return res.status(400).json({ success: false, message: 'This phone number is not linked to your account.', field: 'phone' });
+    const rawIdentifier = String(req.body?.identifier || req.body?.email || req.body?.phone || '').trim();
+
+    if (!rawIdentifier) {
+      return res.status(400).json({ success: false, message: 'Please enter your registered mobile number or email.', field: 'identifier' });
     }
 
-    // Use the global configured OTP service, specifically forcing whatsapp and 4 digits
-    await sendConfiguredOtp({
-      rawIdentifier: phone,
-      requestedChannel: 'whatsapp',
+    const user = await User.findById(userId);
+    const resolved = resolveDeleteAccountTarget(user, rawIdentifier);
+    if (!resolved || resolved.error) {
+      return res.status(400).json({
+        success: false,
+        message: resolved?.error || 'Account verification details did not match.',
+        field: resolved?.field || 'identifier',
+      });
+    }
+
+    const settings = await loadOtpSettings();
+    const authControls = publicAuthControlsFromSettings(settings);
+    if (resolved.kind === 'phone' && !authControls.phoneOtpEnabled) {
+      return res.status(400).json({ success: false, message: 'WhatsApp OTP verification is currently disabled.', field: 'identifier' });
+    }
+    if (resolved.kind === 'email' && !authControls.emailOtpEnabled) {
+      return res.status(400).json({ success: false, message: 'Email OTP verification is currently disabled.', field: 'identifier' });
+    }
+
+    // Invalidate previous unused CAPTCHAs for this user so every new OTP requires a fresh CAPTCHA
+    await Captcha.deleteMany({ userId });
+
+    const otpRes = await sendConfiguredOtp({
+      rawIdentifier: resolved.target,
+      requestedChannel: resolved.channel,
       purpose: 'delete_account',
-      overrideLength: 4
+      overrideLength: 4,
     });
 
-    res.json({ success: true, message: 'OTP sent successfully via WhatsApp.' });
+    res.json({
+      success: true,
+      channel: otpRes?.channel || resolved.channel,
+      message: resolved.kind === 'email' ? 'OTP sent successfully to your email.' : 'OTP sent successfully via WhatsApp.',
+    });
   } catch (error) {
     if (error.statusCode) {
       return res.status(error.statusCode).json({ success: false, message: error.message });
@@ -1877,18 +1988,20 @@ const deleteAccountSendOtp = async (req, res) => {
 const deleteAccountVerifyOtp = async (req, res) => {
   try {
     const userId = req.user._id || req.user.id;
-    const { phone, otp } = req.body;
+    const rawIdentifier = String(req.body?.identifier || req.body?.email || req.body?.phone || '').trim();
+    const { otp } = req.body || {};
 
     const user = await User.findById(userId);
-    if (!user || user.phone !== phone) {
+    const resolved = resolveDeleteAccountTarget(user, rawIdentifier);
+    if (!resolved || resolved.error) {
       return res.status(400).json({ success: false, message: 'Invalid request' });
     }
 
     await verifyStoredOtp({
-      rawIdentifier: phone,
+      rawIdentifier: resolved.target,
       otp,
       purpose: 'delete_account',
-      consume: true
+      consume: true,
     });
 
     const deleteToken = jwt.sign(
@@ -1907,29 +2020,92 @@ const deleteAccountVerifyOtp = async (req, res) => {
   }
 };
 
+const buildIndustrySecurityCaptchaSvg = async () => {
+  const { resolveSiteTheme, mixHex } = require('../utils/siteLogoResolver');
+  const theme = await resolveSiteTheme().catch(() => ({
+    bg: '#EEDFC7',
+    surfaceBg: '#D9CCB4',
+    ink: '#2D2B22',
+    muted: '#6E6A59',
+    accent: '#607938',
+  }));
+
+  const captcha = svgCaptcha.create({
+    size: 6,
+    ignoreChars: '0o1iIlO',
+    noise: 3,
+    color: false,
+    width: 240,
+    height: 58,
+    fontSize: 44,
+  });
+
+  const glyphPalette = [
+    theme.ink,
+    theme.accent,
+    mixHex(theme.ink, theme.accent, 0.55),
+    theme.ink,
+    mixHex(theme.accent, theme.ink, 0.65),
+    theme.ink,
+  ];
+  const noiseStrokeA = mixHex(theme.ink, theme.bg, 0.24);
+  const noiseStrokeB = mixHex(theme.accent, theme.bg, 0.42);
+  const gridDotColor = mixHex(theme.ink, theme.bg, 0.16);
+
+  let glyphIdx = 0;
+  let styledSvg = String(captcha.data || '')
+    .replace(/<svg([^>]*)>/i, (_m, attrs) => {
+      const cleaned = attrs.replace(/\s*(width|height)="[^"]*"/gi, '');
+      return `<svg${cleaned} viewBox="0 0 240 58" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block">`;
+    })
+    .replace(/<path\s+d="([^"]+)"\s+stroke="[^"]*"\s+fill="none"\s*\/>/gi, (_m, d, offset) => {
+      const strokeColor = offset % 2 === 0 ? noiseStrokeA : noiseStrokeB;
+      return `<path d="${d}" stroke="${strokeColor}" stroke-width="1.25" stroke-opacity="0.65" fill="none"/>`;
+    })
+    .replace(/<path\s+fill="[^"]*"\s+d="([^"]+)"\s*\/>/gi, (_m, d) => {
+      const fill = glyphPalette[glyphIdx % glyphPalette.length];
+      glyphIdx += 1;
+      return `<path fill="${fill}" d="${d}"/>`;
+    });
+
+  // Add subtle security dot-matrix + wave underlay for OCR resistance while staying crisp to human eyes
+  const dots = [];
+  for (let x = 14; x < 236; x += 22) {
+    for (let y = 10; y < 54; y += 16) {
+      const jx = x + ((x * 7 + y) % 5) - 2;
+      const jy = y + ((y * 5 + x) % 5) - 2;
+      dots.push(`<circle cx="${jx}" cy="${jy}" r="1.05" fill="${gridDotColor}"/>`);
+    }
+  }
+  const securityUnderlay = `<g aria-hidden="true">${dots.join('')}<line x1="0" y1="16" x2="240" y2="42" stroke="${gridDotColor}" stroke-width="0.9"/><line x1="0" y1="44" x2="240" y2="14" stroke="${gridDotColor}" stroke-width="0.9"/></g>`;
+  styledSvg = styledSvg.replace(/(<svg[^>]*>)/i, `$1${securityUnderlay}`);
+
+  return { text: captcha.text, image: styledSvg };
+};
+
 /**
- * @route   GET /api/users/profile/delete/captcha
- * @desc    Generate CAPTCHA for account deletion
+ * @route   GET /api/users/profile/delete/security-check
+ * @desc    Generate theme-matched security CAPTCHA for account deletion
  * @access  Private
  */
 const deleteAccountGenerateCaptcha = async (req, res) => {
   try {
-    const captcha = svgCaptcha.create({
-      size: 6,
-      ignoreChars: '0o1i',
-      noise: 2,
-      color: true,
-      background: '#f8fafc'
-    });
-    
+    const userId = req.user?._id || req.user?.id || null;
+    if (userId) {
+      await Captcha.deleteMany({ userId });
+    }
+
+    const { text, image } = await buildIndustrySecurityCaptchaSvg();
     const captchaId = crypto.randomBytes(16).toString('hex');
-    
+
     await Captcha.create({
       captchaId,
-      text: captcha.text
+      userId,
+      text,
     });
 
-    res.json({ success: true, captchaId, image: captcha.data });
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({ success: true, captchaId, image });
   } catch (error) {
     console.error('[deleteAccountGenerateCaptcha]', error);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -1937,18 +2113,26 @@ const deleteAccountGenerateCaptcha = async (req, res) => {
 };
 
 /**
- * @route   POST /api/users/profile/delete/verify-captcha
+ * @route   POST /api/users/profile/delete/verify-security-check
  * @desc    Verify CAPTCHA without consuming it (for intermediate validation)
  * @access  Private
  */
 const deleteAccountVerifyCaptcha = async (req, res) => {
   try {
+    const userId = req.user?._id || req.user?.id || null;
     const { captchaId, captchaText } = req.body;
     if (!captchaId || !captchaText) {
       return res.status(400).json({ success: false, message: 'CAPTCHA is required', field: 'captcha' });
     }
     const captchaRecord = await Captcha.findOne({ captchaId });
-    if (!captchaRecord || captchaRecord.text.toLowerCase() !== captchaText.toLowerCase()) {
+    const ownerMismatch = Boolean(
+      captchaRecord?.userId && userId && String(captchaRecord.userId) !== String(userId)
+    );
+    if (
+      !captchaRecord ||
+      ownerMismatch ||
+      captchaRecord.text.toLowerCase() !== String(captchaText).trim().toLowerCase()
+    ) {
       if (captchaRecord) await Captcha.deleteOne({ _id: captchaRecord._id });
       return res.status(400).json({ success: false, message: 'Invalid CAPTCHA. Please try again.', field: 'captcha' });
     }
@@ -1978,23 +2162,28 @@ const deleteUserAccount = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid CAPTCHA. Please try again.', field: 'captcha' });
     }
 
-    // Validate deleteToken
-    if (!deleteToken) {
-      return res.status(400).json({ success: false, message: 'Verification required' });
-    }
-    let decoded;
-    try {
-      decoded = jwt.verify(deleteToken, process.env.JWT_SECRET);
-      if (decoded.action !== 'delete_account' || decoded.userId !== String(userId)) {
-        throw new Error('Invalid token');
+    // Validate deleteToken unless both WhatsApp OTP and Email OTP controls are disabled
+    const settings = await loadOtpSettings();
+    const authControls = publicAuthControlsFromSettings(settings);
+    const requiresOtp = Boolean(authControls.phoneOtpEnabled || authControls.emailOtpEnabled);
+
+    if (requiresOtp) {
+      if (!deleteToken) {
+        return res.status(400).json({ success: false, message: 'Verification required' });
       }
-    } catch (err) {
-      return res.status(400).json({ success: false, message: 'Verification expired or invalid' });
+      try {
+        const decoded = jwt.verify(deleteToken, process.env.JWT_SECRET);
+        if (decoded.action !== 'delete_account' || decoded.userId !== String(userId)) {
+          throw new Error('Invalid token');
+        }
+      } catch (err) {
+        return res.status(400).json({ success: false, message: 'Verification expired or invalid' });
+      }
     }
 
     // 1. Find the user
     const user = await User.findById(userId);
-    if (!user) {
+    if (!user || user.isDeleted) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
@@ -2009,20 +2198,59 @@ const deleteUserAccount = async (req, res) => {
       await Otp.deleteMany({ identifier: { $in: identifiers } });
     }
 
-    // 3. Delete associated TravelerProfile documents
+    // 3. Delete saved quick-fill TravelerProfile documents
     await TravelerProfile.deleteMany({ userId: userId });
 
-    // 4. Disassociate Application documents
-    await Application.updateMany({ user: userId }, { $unset: { user: 1 } });
+    // 4. Keep Application documents linked to userId for admin & financial audit retention
 
     // 5. Hide associated Support Chats from the user
-    await Conversation.updateMany(
-      { $or: [{ userId: userId }, { userEmail: user.email }] },
-      { $set: { hiddenFromUser: true } }
-    );
+    if (user.email) {
+      await Conversation.updateMany(
+        { $or: [{ userId: userId }, { userEmail: user.email }] },
+        { $set: { hiddenFromUser: true } }
+      );
+    } else {
+      await Conversation.updateMany(
+        { userId: userId },
+        { $set: { hiddenFromUser: true } }
+      );
+    }
 
-    // 6. Delete the User document
-    await User.findByIdAndDelete(userId);
+    // 6. Industry-standard soft delete:
+    // Archive contact & provider info for audit logs, keep Account ID & applications linked,
+    // and unset live unique auth fields so the same email/phone/OAuth can register a fresh account cleanly.
+    const providerLabel = user.googleId || user.firebaseUid
+      ? 'Google / OAuth'
+      : user.facebookId
+      ? 'Facebook'
+      : user.authProvider || 'Email / OTP';
+
+    await User.updateOne(
+      { _id: userId },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletedEmail: user.email || '',
+          deletedPhone: user.phone || '',
+          deletedGoogleId: user.googleId || '',
+          deletedFacebookId: user.facebookId || '',
+          deletedFirebaseUid: user.firebaseUid || '',
+          deletedAuthProvider: providerLabel,
+          isVerified: false,
+        },
+        $unset: {
+          email: 1,
+          phone: 1,
+          googleId: 1,
+          facebookId: 1,
+          firebaseUid: 1,
+          username: 1,
+          passportNumber: 1,
+          password: 1,
+        },
+      }
+    );
 
     res.json({ success: true, message: 'Account deleted successfully' });
   } catch (error) {
@@ -2042,9 +2270,11 @@ const getUserNotificationsFeed = async (req, res) => {
     const [blogNotifications, applications, transactions, convo] = await Promise.all([
       BlogNotification.find({ user: userId })
         .sort({ createdAt: -1 })
-        .limit(6)
+        .limit(10)
+        .populate({ path: 'actor', select: 'name username profileImage' })
         .populate({ path: 'blog', select: 'title slug' })
-        .populate({ path: 'comment', select: 'content createdAt' })
+        .populate({ path: 'comment', select: 'content parentComment createdAt' })
+        .populate({ path: 'parentComment', select: '_id content' })
         .lean()
         .catch(() => []),
       Application.find({ user: userId })

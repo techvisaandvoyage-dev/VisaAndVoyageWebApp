@@ -4,6 +4,7 @@ const Otp = require('../models/Otp');
 const Settings = require('../models/Settings');
 const User = require('../models/User');
 const sendEmail = require('../utils/sendEmail');
+const { buildUnifiedOtpEmail } = require('../utils/otpEmailTemplate');
 const { sendLoginOtpSms } = require('./smsService');
 const { validateEmailWithDomain } = require('../utils/emailDomainValidator');
 
@@ -261,28 +262,30 @@ const sendWhatsappOtp = async (phoneKey, otp, settings) => {
   }
 };
 
-const sendEmailOtp = async (email, otp, settings) => {
+const sendEmailOtp = async (email, otp, settings, purpose = 'auth') => {
   if (!channelConfigured(settings, 'email')) {
     return { sent: false, skipped: true, message: 'Email OTP is not configured' };
   }
-  const senderName = String(settings?.emailOtpSenderName || 'Visa & Voyage Security').trim();
+  const senderName = String(settings?.emailOtpSenderName || 'Visavo').trim();
+  const normalizedSenderName = /^yashrajtech$/i.test(senderName) ? 'Visavo' : senderName;
+
+  const { html: cidHtml, text: otpText, subject: otpSubject, attachments } = await buildUnifiedOtpEmail({
+    otp,
+    purpose,
+    brandName: normalizedSenderName,
+    expiryMinutes: 10,
+    useInlineCid: true,
+  });
 
   // Always prefer Resend (via sendEmail -> sendViaResend) whenever RESEND_API_KEY is configured
   if (String(process.env.RESEND_API_KEY || '').trim()) {
     const ok = await sendEmail({
       email,
-      fromName: senderName,
-      subject: 'Visa & Voyage - OTP Verification',
-      html: `
-        <div style="font-family:Arial,sans-serif;padding:24px;background:#f7fbff;color:#0f172a">
-          <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #dbe5f4;border-radius:20px;padding:28px">
-            <p style="margin:0 0 8px;color:#2563eb;font-weight:700">${senderName}</p>
-            <h1 style="margin:0 0 12px;font-size:28px">Your OTP Code</h1>
-            <p style="margin:0 0 24px;color:#475569">Use this code to continue. It expires in 10 minutes.</p>
-            <div style="font-size:36px;letter-spacing:10px;font-weight:800;color:#0757f9">${otp}</div>
-          </div>
-        </div>
-      `,
+      fromName: normalizedSenderName,
+      subject: otpSubject,
+      message: otpText,
+      html: cidHtml,
+      attachments,
     });
     if (ok) return { sent: true };
   }
@@ -294,6 +297,13 @@ const sendEmailOtp = async (email, otp, settings) => {
   
   if (provider === 'brevo' && brevoKey && senderEmail && typeof fetch === 'function') {
     try {
+      const { html: brevoHtml, subject: brevoSubject } = await buildUnifiedOtpEmail({
+        otp,
+        purpose,
+        brandName: normalizedSenderName,
+        expiryMinutes: 10,
+        useInlineCid: false,
+      });
       const response = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: {
@@ -302,19 +312,10 @@ const sendEmailOtp = async (email, otp, settings) => {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          sender: { email: senderEmail, name: senderName },
+          sender: { email: senderEmail, name: normalizedSenderName },
           to: [{ email }],
-          subject: 'Visa & Voyage - OTP Verification',
-          htmlContent: `
-            <div style="font-family:Arial,sans-serif;padding:24px;background:#f7fbff;color:#0f172a">
-              <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #dbe5f4;border-radius:20px;padding:28px">
-                <p style="margin:0 0 8px;color:#2563eb;font-weight:700">${senderName}</p>
-                <h1 style="margin:0 0 12px;font-size:28px">Your OTP Code</h1>
-                <p style="margin:0 0 24px;color:#475569">Use this code to continue. It expires in 10 minutes.</p>
-                <div style="font-size:36px;letter-spacing:10px;font-weight:800;color:#0757f9">${otp}</div>
-              </div>
-            </div>
-          `,
+          subject: brevoSubject,
+          htmlContent: brevoHtml,
         }),
       });
       if (response.ok) return { sent: true };
@@ -340,7 +341,7 @@ const sendEmailOtp = async (email, otp, settings) => {
         ? senderEmail.split('@')[1] 
         : senderEmail;
 
-      const companyName = String(settings?.companyName || 'YashRajTech').trim();
+      const companyName = String(settings?.companyName || normalizedSenderName || 'Visavo').trim();
 
       console.log("[MSG91 Email OTP] Variables attached:", {
         hasCompanyName: true,
@@ -412,28 +413,22 @@ const sendEmailOtp = async (email, otp, settings) => {
       }
     } catch (error) {
       console.error('[MSG91 Email OTP] Send error:', error.message || error);
-      return { sent: false, success: false, skipped: false, message: 'Email OTP is not configured' };
+      return { sent: false, skipped: false, message: 'Email OTP is not configured' };
     }
   }
   
   const ok = await sendEmail({
     email,
-    subject: 'Visa & Voyage - OTP Verification',
-    html: `
-      <div style="font-family:Arial,sans-serif;padding:24px;background:#f7fbff;color:#0f172a">
-        <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #dbe5f4;border-radius:20px;padding:28px">
-          <p style="margin:0 0 8px;color:#2563eb;font-weight:700">${senderName}</p>
-          <h1 style="margin:0 0 12px;font-size:28px">Your OTP Code</h1>
-          <p style="margin:0 0 24px;color:#475569">Use this code to continue. It expires in 10 minutes.</p>
-          <div style="font-size:36px;letter-spacing:10px;font-weight:800;color:#0757f9">${otp}</div>
-        </div>
-      </div>
-    `,
+    fromName: normalizedSenderName,
+    subject: otpSubject,
+    message: otpText,
+    html: cidHtml,
+    attachments,
   });
   return ok ? { sent: true } : { sent: false, skipped: false, message: 'Email OTP is not configured' };
 };
 
-const deliverOtp = async ({ identifier, otp, channel, settings }) => {
+const deliverOtp = async ({ identifier, otp, channel, settings, purpose = 'auth' }) => {
   if (channel === 'sms') {
     if (!channelConfigured(settings, 'sms')) {
       return { sent: false, skipped: true, message: 'SMS OTP is not configured' };
@@ -441,7 +436,7 @@ const deliverOtp = async ({ identifier, otp, channel, settings }) => {
     return sendLoginOtpSms(identifier.key, otp);
   }
   if (channel === 'whatsapp') return sendWhatsappOtp(identifier.key, otp, settings);
-  if (channel === 'email') return sendEmailOtp(identifier.key, otp, settings);
+  if (channel === 'email') return sendEmailOtp(identifier.key, otp, settings, purpose);
   return { sent: false, skipped: true, message: 'OTP channel is not configured' };
 };
 
@@ -464,7 +459,7 @@ const checkOtpRateLimit = (key) => {
   return { allowed: true };
 };
 
-const sendConfiguredOtp = async ({ rawIdentifier, requestedChannel = 'auto', purpose = 'auth', overrideLength }) => {
+const sendConfiguredOtp = async ({ rawIdentifier, requestedChannel = 'auto', purpose = 'auth', emailPurpose = '', overrideLength }) => {
   const identifier = normalizeIdentifier(rawIdentifier);
   if (identifier.type === 'invalid') {
     const err = new Error('Please enter a valid email address or mobile number');
@@ -526,7 +521,6 @@ const sendConfiguredOtp = async ({ rawIdentifier, requestedChannel = 'auto', pur
           identifier,
           channel,
           otpLength: length,
-          devOtp: settings.otpTestingAutofillEnabled !== false ? otp : undefined,
         };
       }
       failures.push(channel === 'whatsapp' ? 'WhatsApp OTP is not enabled' : channel === 'sms' ? 'SMS OTP is not configured' : 'Email OTP is not configured');
@@ -534,7 +528,7 @@ const sendConfiguredOtp = async ({ rawIdentifier, requestedChannel = 'auto', pur
     }
     const length = overrideLength || getChannelLength(settings, channel);
     const otp = generateOtp(length);
-    const result = await deliverOtp({ identifier, otp, channel, settings });
+    const result = await deliverOtp({ identifier, otp, channel, settings, purpose: emailPurpose || purpose });
     if (!result.sent && !result.skipped) {
       failures.push(result.message || `${channel} OTP failed`);
       continue;
@@ -564,7 +558,6 @@ const sendConfiguredOtp = async ({ rawIdentifier, requestedChannel = 'auto', pur
       identifier,
       channel,
       otpLength: length,
-      devOtp: testingMode && settings.otpTestingAutofillEnabled !== false ? otp : undefined,
     };
   }
 

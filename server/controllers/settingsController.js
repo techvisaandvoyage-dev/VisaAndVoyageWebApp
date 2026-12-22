@@ -13,6 +13,10 @@ const {
   DEFAULT_PAYMENT_SUMMARY_PAGE_CONFIG,
   sanitizePaymentSummaryPageConfig,
 } = require('../utils/couponUtils');
+const {
+  buildSettingsAuditMeta,
+  diffObjectArrays,
+} = require('../utils/auditDiffBuilder');
 
 const FRONTEND_TYPOGRAPHY_SPECS = {
   mobileScale: [100, 75, 125],
@@ -1112,6 +1116,7 @@ const updateSettings = async (req, res) => {
     });
     
     const settings = await loadSettingsDocument();
+    const beforeSettingsSnapshot = settings.toObject ? JSON.parse(JSON.stringify(settings.toObject())) : {};
     
     if (razorpayKeyId !== undefined) settings.razorpayKeyId = String(razorpayKeyId || '').trim();
     assignSecretUnlessEmpty(settings, 'razorpayKeySecret', razorpayKeySecret);
@@ -1420,6 +1425,8 @@ const updateSettings = async (req, res) => {
     }
 
     await settings.save();
+    const afterSettingsSnapshot = settings.toObject ? settings.toObject() : settings;
+    res.locals.auditMeta = buildSettingsAuditMeta(beforeSettingsSnapshot, safePayload, afterSettingsSnapshot);
     console.log('Settings updated successfully');
     res.json({
       success: true,
@@ -1755,6 +1762,19 @@ const uploadSeoAssets = async (req, res) => {
     }
 
     await settings.save();
+    res.locals.auditMeta = {
+      module: 'branding',
+      sectionKey: 'seo-manager',
+      sectionLabel: 'Settings → SEO Manager',
+      action: 'settings.seo_assets_updated',
+      summary: 'Updated Website Favicon & App Icons',
+      targetType: 'Settings',
+      targetId: 'global',
+      severity: 'info',
+      requiredPermissions: ['seo.manage', 'frontend.branding'],
+      invalidateNamespaces: ['adminSettings'],
+      changes: [{ field: 'Favicon Assets', from: 'Previous', to: 'Updated Favicon Assets' }],
+    };
 
     res.json({
       success: true,
@@ -1915,8 +1935,22 @@ module.exports = {
         return key && label ? { key, label } : null;
       }).filter(Boolean);
       const settings = await loadSettingsDocument();
+      const beforeSections = Array.isArray(settings.footerSections) ? JSON.parse(JSON.stringify(settings.footerSections)) : [];
       settings.footerSections = normalized;
       await settings.save();
+      res.locals.auditMeta = {
+        module: 'pages',
+        sectionKey: 'static-pages',
+        sectionLabel: 'Footer → Columns & Static Pages',
+        action: 'footer.sections_updated',
+        summary: 'Updated Footer Columns & Headings',
+        targetType: 'Footer',
+        targetId: 'global',
+        severity: 'info',
+        requiredPermissions: ['frontend.pages', 'frontend.branding'],
+        invalidateNamespaces: ['adminFooter', 'adminSettings', 'adminPages'],
+        changes: diffObjectArrays(beforeSections, normalized, 'Column', (s) => s?.label || s?.key),
+      };
       res.json({ success: true, data: normalized });
     } catch (error) {
       console.error('updateFooterSections:', error);

@@ -1,4 +1,5 @@
 const { FooterSocialIcon, FOOTER_SOCIAL_ICON_TYPES } = require('../models/FooterSocialIcon');
+const { diffFlatObjects } = require('../utils/auditDiffBuilder');
 
 const normalizeType = (value) => String(value ?? '').trim().toLowerCase();
 const normalizeEmailUrl = (value) => {
@@ -104,6 +105,23 @@ const createFooterSocialIcon = async (req, res) => {
       order: payload.order ?? await getNextFooterSocialIconOrder(),
     });
 
+    res.locals.auditMeta = {
+      module: 'branding',
+      sectionKey: 'footer-social-icons',
+      sectionLabel: 'Footer → Left Side → Social',
+      action: 'footer.social_added',
+      summary: `Added footer social icon "${payload.label}"`,
+      targetType: 'FooterSocialIcon',
+      targetId: String(icon._id),
+      severity: 'info',
+      requiredPermissions: ['frontend.branding', 'frontend.pages'],
+      invalidateNamespaces: ['adminFooter', 'footer'],
+      changes: [
+        { field: 'Label', from: 'New', to: payload.label },
+        { field: 'URL', from: '', to: payload.url },
+      ],
+    };
+
     return res.status(201).json({
       success: true,
       icon: serializeFooterSocialIcon(icon),
@@ -131,10 +149,30 @@ const updateFooterSocialIcon = async (req, res) => {
     };
     if (payload.order !== undefined) update.order = payload.order;
 
+    const existingIcon = await FooterSocialIcon.findById(req.params.id).lean();
+    if (!existingIcon) {
+      return res.status(404).json({ success: false, message: 'Footer social icon not found.' });
+    }
+
     const icon = await FooterSocialIcon.findByIdAndUpdate(req.params.id, update, { returnDocument: 'after' });
     if (!icon) {
       return res.status(404).json({ success: false, message: 'Footer social icon not found.' });
     }
+
+    const afterObj = serializeFooterSocialIcon(icon);
+    res.locals.auditMeta = {
+      module: 'branding',
+      sectionKey: 'footer-social-icons',
+      sectionLabel: 'Footer → Left Side → Social',
+      action: 'footer.social_updated',
+      summary: `Updated footer social icon "${payload.label}"`,
+      targetType: 'FooterSocialIcon',
+      targetId: String(icon._id),
+      severity: 'info',
+      requiredPermissions: ['frontend.branding', 'frontend.pages'],
+      invalidateNamespaces: ['adminFooter', 'footer'],
+      changes: diffFlatObjects(existingIcon, afterObj, ['label', 'type', 'url', 'isActive']),
+    };
 
     return res.json({
       success: true,
@@ -153,6 +191,20 @@ const deleteFooterSocialIcon = async (req, res) => {
     if (!icon) {
       return res.status(404).json({ success: false, message: 'Footer social icon not found.' });
     }
+
+    res.locals.auditMeta = {
+      module: 'branding',
+      sectionKey: 'footer-social-icons',
+      sectionLabel: 'Footer → Left Side → Social',
+      action: 'footer.social_deleted',
+      summary: `Removed footer social icon "${icon.label}"`,
+      targetType: 'FooterSocialIcon',
+      targetId: String(icon._id),
+      severity: 'important',
+      requiredPermissions: ['frontend.branding', 'frontend.pages'],
+      invalidateNamespaces: ['adminFooter', 'footer'],
+      changes: [{ field: 'Social Icon', from: icon.label, to: 'Deleted' }],
+    };
 
     return res.json({
       success: true,

@@ -35,6 +35,8 @@ const Login = () => {
     verifyAdminOtp,
     getAllowedAdminEmails,
     clearError,
+    sessionExpiredReason,
+    clearSessionExpiredReason,
   } = useAuthStore();
 
   // ── Form State ─────────────────────────────────────────────
@@ -88,6 +90,7 @@ const Login = () => {
   const handleRequestOtp = async (e) => {
     e.preventDefault();
     clearError();
+    clearSessionExpiredReason();
     setErrorMsg("");
     setSuccessMsg("");
 
@@ -229,6 +232,20 @@ const Login = () => {
 
           {/* ── Alerts ── */}
           <AnimatePresence mode="wait">
+            {sessionExpiredReason && !errorMsg && (
+              <motion.div
+                key="session-expired-alert"
+                initial={{ opacity: 0, y: -6, height: 0 }}
+                animate={{ opacity: 1, y: 0, height: "auto" }}
+                exit={{ opacity: 0, y: -6, height: 0 }}
+                className="mb-5 p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-amber-500 text-xs font-semibold flex items-start gap-2.5"
+                role="alert"
+              >
+                <Lock className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+                <span className="leading-relaxed">{sessionExpiredReason}</span>
+              </motion.div>
+            )}
+
             {errorMsg && (
               <motion.div
                 key="error-alert"

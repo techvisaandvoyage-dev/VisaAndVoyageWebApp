@@ -4,6 +4,7 @@ const OtpCode = require('../models/OtpCode');
 const OtpTracker = require('../models/OtpTracker');
 const Settings = require('../models/Settings');
 const sendEmail = require('./sendEmail');
+const { buildUnifiedOtpEmail } = require('./otpEmailTemplate');
 
 // Fallback baseline of authorized Administrator emails
 const DEFAULT_ADMIN_EMAILS = [
@@ -96,13 +97,26 @@ const getAllowedAdminEmails = async () => {
 };
 
 /**
- * Check if email is in the authorized admin whitelist
+ * Check if email is in the authorized admin whitelist and not suspended
  */
 const isEmailAuthorized = async (email) => {
   if (!email) return false;
   const clean = normalizeEmail(email);
   const allowed = await getAllowedAdminEmails();
-  return allowed.includes(clean);
+  if (!allowed.includes(clean)) return false;
+
+  if (isDbConnected()) {
+    try {
+      const Admin = require('../models/Admin');
+      const adminDoc = await Admin.findOne({ email: clean }).select('status').lean();
+      if (adminDoc && adminDoc.status === 'suspended') {
+        return false;
+      }
+    } catch {
+      // ignore fallback
+    }
+  }
+  return true;
 };
 
 /**
@@ -326,236 +340,33 @@ const getRemainingCooldownForOtp = async (email, purpose, key) => {
 };
 
 /**
- * Dispatch OTP email with Visa & Voyage luxury branding
+ * Dispatch OTP email with unified Visavo OTP template & website logo
  */
 const dispatchEmail = async ({ toEmail, otp, purpose }) => {
-  const companyName = 'Visa & Voyage';
-  const isAdminAddEmail = purpose === 'admin:add-email';
+  const { html, text, subject: baseSubject, attachments } = await buildUnifiedOtpEmail({
+    otp,
+    purpose,
+    brandName: 'Visavo',
+    expiryMinutes: OTP_EXPIRY_MINUTES,
+    useInlineCid: true,
+  });
+  const subject = `${otp} is your ${baseSubject.replace(/^Visavo\s*-\s*/i, '')} - Visavo`;
 
-  const subject = isAdminAddEmail
-    ? `${otp} is your Admin Authorization verification code - ${companyName}`
-    : `${otp} is your Admin Portal login code - ${companyName}`;
-
-  const otpDigitsHtml = String(otp || '')
-    .split('')
-    .map(
-      (digit) => `
-        <td style="padding: 0 5px;">
-          <div style="width: 52px; height: 60px; line-height: 60px; text-align: center; background: #eff6ff; border: 2px solid #0252D5; border-radius: 12px; color: #0252D5; font-size: 30px; font-weight: 800; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; box-shadow: 0 4px 12px rgba(2, 82, 213, 0.12);">
-            ${digit}
-          </div>
-        </td>`
-    )
-    .join('');
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <meta http-equiv="X-UA-Compatible" content="IE=edge">
-      <title>${subject}</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;">
-      <!-- Hidden Preheader -->
-      <div style="display: none; max-height: 0; overflow: hidden; opacity: 0; color: transparent; mso-hide: all;">
-        ${otp} is your Visa &amp; Voyage verification code. Valid for 2 minutes.
-      </div>
-
-      <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f1f5f9; padding: 40px 16px;">
-        <tr>
-          <td align="center">
-            <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 560px; background-color: #ffffff; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 48px rgba(15, 23, 42, 0.08); border: 1px solid #e2e8f0;">
-              
-              <!-- Top Accent Brand Bar -->
-              <tr>
-                <td style="height: 5px; background: linear-gradient(90deg, #0252D5 0%, #38bdf8 50%, #d97706 100%); line-height: 5px; font-size: 5px;">&nbsp;</td>
-              </tr>
-
-              <!-- Brand Header -->
-              <tr>
-                <td style="background-color: #ffffff; padding: 36px 32px 20px 32px; text-align: center; border-bottom: 1px solid #f1f5f9;">
-                  <!-- Official Logo Image with text fallback -->
-                  <div style="margin-bottom: 12px;">
-                    <img src="https://visavo.in/images/visa-voyage-logo.webp" alt="Visa &amp; Voyage" height="44" style="height: 44px; max-width: 220px; width: auto; border: 0; display: block; margin: 0 auto;" />
-                  </div>
-                  <div style="font-size: 22px; font-weight: 800; color: #0252D5; letter-spacing: -0.5px; margin: 0;">
-                    Visa &amp; <span style="color: #d97706;">Voyage</span>
-                  </div>
-                  <div style="font-size: 12px; font-weight: 600; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase; margin-top: 4px;">
-                    Your Journey, Our Priority
-                  </div>
-
-                  <!-- Security Badge -->
-                  <div style="margin-top: 16px;">
-                    <span style="display: inline-block; padding: 6px 16px; background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 9999px; color: #b45309; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;">
-                      🛡️ ${isAdminAddEmail ? 'Admin Privilege Authorization' : 'Admin Security Portal'}
-                    </span>
-                  </div>
-                </td>
-              </tr>
-
-              <!-- Content Body -->
-              <tr>
-                <td style="padding: 32px 36px; background-color: #ffffff;">
-                  <h2 style="color: #0f172a; font-size: 20px; font-weight: 700; margin: 0 0 10px 0; line-height: 1.3;">
-                    ${isAdminAddEmail ? 'Confirm Admin Access' : 'Sign-in Verification'}
-                  </h2>
-                  <p style="color: #475569; font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
-                    ${
-                      isAdminAddEmail
-                        ? `A request was made to authorize administrator privileges for <strong style="color: #0252D5;">${toEmail}</strong> on the Visa &amp; Voyage Admin Portal.`
-                        : `A sign-in request was initiated for your administrator account <strong style="color: #0252D5;">${toEmail}</strong> on the Visa &amp; Voyage Admin Portal.`
-                    }
-                    Use the secure one-time passcode below to verify your identity:
-                  </p>
-
-                  <!-- Modern Digit Boxes -->
-                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin: 24px auto 14px auto;">
-                    <tr>
-                      ${otpDigitsHtml}
-                    </tr>
-                  </table>
-
-                  <!-- Expiry notice -->
-                  <div style="text-align: center; margin-bottom: 24px;">
-                    <span style="display: inline-block; padding: 6px 14px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 12px; font-weight: 600; color: #475569;">
-                      ⏱️ Valid for <strong>2 minutes</strong> &bull; Single-use verification code
-                    </span>
-                  </div>
-
-                  <!-- Security Warning Card -->
-                  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 14px; margin-top: 16px;">
-                    <tr>
-                      <td style="padding: 14px 18px;">
-                        <table width="100%" cellpadding="0" cellspacing="0" border="0">
-                          <tr>
-                            <td width="24" valign="top" style="font-size: 16px; line-height: 1; padding-top: 2px;">⚠️</td>
-                            <td style="padding-left: 10px; font-size: 12px; line-height: 1.5; color: #92400e;">
-                              <strong>Security Notice:</strong> Never share this verification code with anyone. Visa &amp; Voyage administrators will never ask for your code. If you did not make this request, please review your account immediately.
-                            </td>
-                          </tr>
-                        </table>
-                      </td>
-                    </tr>
-                  </table>
-
-                  <!-- Trust Features Bar -->
-                  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 28px; padding-top: 20px; border-top: 1px solid #f1f5f9;">
-                    <tr>
-                      <td align="center" width="33.33%" style="padding: 4px;">
-                        <div style="font-size: 12px; font-weight: 700; color: #0252D5;">🔒 Encrypted</div>
-                        <div style="font-size: 11px; color: #64748b; margin-top: 2px;">End-to-end secure</div>
-                      </td>
-                      <td align="center" width="33.33%" style="padding: 4px; border-left: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0;">
-                        <div style="font-size: 12px; font-weight: 700; color: #d97706;">⚡ Instant OTP</div>
-                        <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Password-free sign in</div>
-                      </td>
-                      <td align="center" width="33.33%" style="padding: 4px;">
-                        <div style="font-size: 12px; font-weight: 700; color: #0252D5;">🛡️ Whitelisted</div>
-                        <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Authorized staff only</div>
-                      </td>
-                    </tr>
-                  </table>
-
-                </td>
-              </tr>
-
-              <!-- Footer -->
-              <tr>
-                <td style="background-color: #f8fafc; padding: 22px 28px; text-align: center; border-top: 1px solid #f1f5f9;">
-                  <p style="color: #64748b; font-size: 12px; margin: 0 0 6px 0; font-weight: 500;">
-                    &copy; ${new Date().getFullYear()} <strong style="color: #0f172a;">Visa &amp; Voyage</strong> (<a href="https://visavo.in" style="color: #0252D5; text-decoration: none; font-weight: 600;">visavo.in</a>). All rights reserved.
-                  </p>
-                  <p style="color: #94a3b8; font-size: 11px; margin: 0; line-height: 1.5;">
-                    Your trusted partner for seamless visa applications worldwide.<br/>
-                    Strictly restricted to authorized administrative personnel.
-                  </p>
-                </td>
-              </tr>
-
-            </table>
-          </td>
-        </tr>
-      </table>
-    </body>
-    </html>
-  `;
-
-  // 1. Try Resend API if configured
-  const resendApiKey = process.env.RESEND_API_KEY;
-  if (resendApiKey) {
-    try {
-      const fromEmail = process.env.RESEND_FROM_EMAIL || `Visa & Voyage <noreply@visavo.in>`;
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [toEmail],
-          subject,
-          html,
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-
-      const resendData = await res.json().catch(() => ({}));
-
-      if (res.ok) {
-        console.log(`[Resend] Admin OTP email dispatched successfully to ${toEmail} (ID: ${resendData?.id})`);
-        return true;
-      }
-
-      console.warn(`[Resend] API returned status ${res.status}:`, resendData);
-
-      // If custom domain is not yet verified in Resend, retry with Resend testing domain
-      if (res.status === 403 && !fromEmail.includes('onboarding@resend.dev')) {
-        try {
-          const fallbackRes = await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${resendApiKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              from: 'Visa & Voyage <onboarding@resend.dev>',
-              to: [toEmail],
-              subject,
-              html,
-            }),
-            signal: AbortSignal.timeout(8000),
-          });
-          const fallbackData = await fallbackRes.json().catch(() => ({}));
-          if (fallbackRes.ok) {
-            console.log(`[Resend Fallback] Admin OTP dispatched with onboarding@resend.dev to ${toEmail} (ID: ${fallbackData?.id})`);
-            return true;
-          }
-          console.warn('[Resend Fallback] Fallback status:', fallbackRes.status, fallbackData);
-        } catch (_) {}
-      }
-    } catch (resendErr) {
-      console.warn('[Resend] Warning:', resendErr.message);
-    }
-  }
-
-  // 2. Try Nodemailer sendEmail
   try {
     const sent = await sendEmail({
       email: toEmail,
+      fromName: 'Visavo',
       subject,
-      message: `Your Visa & Voyage Admin OTP is ${otp}. Valid for 2 minutes.`,
+      message: text,
       html,
+      attachments,
     });
     if (sent) {
-      console.log(`[SMTP] Admin OTP email dispatched to ${toEmail}`);
+      console.log(`[Admin OTP] Email dispatched to ${toEmail}`);
       return true;
     }
   } catch (emailErr) {
-    console.warn('[SMTP] Warning:', emailErr.message);
+    console.warn('[Admin OTP] Email dispatch failed:', emailErr.message);
   }
 
   return false;
@@ -604,7 +415,6 @@ const sendOtp = async ({ email, purpose = 'admin:login' }) => {
     message: `Verification code sent to ${toEmail}.`,
     cooldownSeconds: OTP_COOLDOWN_SECONDS,
     expiresInSeconds: OTP_EXPIRY_MINUTES * 60,
-    devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
   };
 };
 

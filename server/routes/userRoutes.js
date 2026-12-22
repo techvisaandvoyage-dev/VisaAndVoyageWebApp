@@ -35,7 +35,7 @@ const {
   getUserNotificationsFeed
 } = require('../controllers/userController');
 const { protect } = require('../middleware/authMiddleware');
-const { cacheResponse, invalidateUserOnSuccess } = require('../middleware/cache');
+const { cacheResponse, invalidateOnSuccess, invalidateUserOnSuccess } = require('../middleware/cache');
 const upload = require('../utils/uploadConfig');
 const { uploadOptimizer, processFiles, saveDocumentsToDisk } = require('../utils/uploadOptimizer');
 const {
@@ -84,12 +84,13 @@ const authVerifyLimiter = rateLimit({
 });
 
 // Auth routes
-router.post('/signup', otpSendLimiter, signupUser);
-router.post('/verify-otp', authVerifyLimiter, verifyOtp);
+const invalidateAdminUsersCache = invalidateOnSuccess('adminUsers', 'adminAnalytics');
+router.post('/signup', otpSendLimiter, invalidateAdminUsersCache, signupUser);
+router.post('/verify-otp', authVerifyLimiter, invalidateAdminUsersCache, verifyOtp);
 router.post('/send-login-otp', otpSendLimiter, sendLoginOtp);
-router.post('/verify-login-otp', authVerifyLimiter, verifyLoginOtp);
-router.post('/firebase-auth', authVerifyLimiter, firebaseAuthLogin);
-router.post('/firebase-google', authVerifyLimiter, firebaseGoogleLogin);
+router.post('/verify-login-otp', authVerifyLimiter, invalidateAdminUsersCache, verifyLoginOtp);
+router.post('/firebase-auth', authVerifyLimiter, invalidateAdminUsersCache, firebaseAuthLogin);
+router.post('/firebase-google', authVerifyLimiter, invalidateAdminUsersCache, firebaseGoogleLogin);
 router.post('/check-identifier', authVerifyLimiter, checkIdentifierExists);
 router.post('/check-login-method', authVerifyLimiter, checkLoginMethod);
 router.post('/login', authVerifyLimiter, loginUser);
@@ -97,15 +98,15 @@ router.post('/forgot-password/request-otp', otpSendLimiter, requestForgotPasswor
 router.post('/forgot-password/reset', authVerifyLimiter, resetForgotPassword);
 router.post('/popup/request-otp', otpSendLimiter, popupRequestOtp);
 router.post('/popup/verify-otp', authVerifyLimiter, popupVerifyOtp);
-router.post('/popup/complete-signup', authVerifyLimiter, popupCompleteSignup);
+router.post('/popup/complete-signup', authVerifyLimiter, invalidateAdminUsersCache, popupCompleteSignup);
 
 // Profile routes
 const profileCache = cacheResponse({ namespace: 'userProfile', ttl: 300, l1Ttl: 30, perUser: true });
 const invalidateProfile = invalidateUserOnSuccess('userProfile');
 
 router.get('/profile', protect, profileCache, getUserProfile);
-router.put('/profile/update', protect, invalidateProfile, updateUserProfile);
-router.put('/profile/complete', protect, invalidateProfile, completeUserProfile);
+router.put('/profile/update', protect, invalidateProfile, invalidateAdminUsersCache, updateUserProfile);
+router.put('/profile/complete', protect, invalidateProfile, invalidateAdminUsersCache, completeUserProfile);
 router.post('/profile/phone/request-otp', protect, otpSendLimiter, requestProfilePhoneOtp);
 router.post('/profile/phone/verify-otp', protect, authVerifyLimiter, invalidateProfile, verifyProfilePhoneOtp);
 router.post('/profile/email/request-otp', protect, otpSendLimiter, requestProfileEmailOtp);
@@ -128,12 +129,16 @@ router.post('/profile/delete/send-otp', protect, deleteAccountLimiter, deleteAcc
 router.post('/profile/delete/verify-otp', protect, deleteAccountLimiter, deleteAccountVerifyOtp);
 router.get('/profile/delete/security-check', protect, deleteAccountGenerateCaptcha);
 router.post('/profile/delete/verify-security-check', protect, deleteAccountVerifyCaptcha);
-router.delete('/profile', protect, deleteAccountLimiter, deleteUserAccount);
+router.delete('/profile', protect, deleteAccountLimiter, invalidateAdminUsersCache, deleteUserAccount);
 
 // Application routes
 const userAppsCache = cacheResponse({ namespace: 'userApps', ttl: 600, l1Ttl: 120, perUser: true });
 const userNotifFeedCache = cacheResponse({ namespace: 'userNotifFeed', ttl: 120, l1Ttl: 30, perUser: true });
-const invalidateUserApps = invalidateUserOnSuccess('userApps', 'userTx', 'userNotifFeed');
+const invalidateAdminAppsAndTx = invalidateOnSuccess('adminApps', 'adminTx', 'adminAnalytics', 'adminUsers');
+const invalidateUserApps = [
+  invalidateUserOnSuccess('userApps', 'userTx', 'userNotifFeed'),
+  invalidateAdminAppsAndTx,
+];
 
 router.get('/notifications-feed', protect, userNotifFeedCache, getUserNotificationsFeed);
 

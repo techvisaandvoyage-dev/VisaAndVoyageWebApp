@@ -11,6 +11,11 @@ const {
 const { publicAuthControlsFromSettings } = require('./authSettingsController');
 const { mergeVisitorOnLogin } = require('../utils/visitorMerge');
 const { validateEmailWithDomain } = require('../utils/emailDomainValidator');
+const {
+  findRecentDeletedAccountCooldown,
+  buildRecentlyDeletedResponse,
+} = require('../utils/accountDeletionCooldown');
+const { emitCollabActivitySignal } = require('../utils/adminCollabHub');
 
 const generateToken = (id) => jwt.sign({ id: String(id), role: 'user' }, process.env.JWT_SECRET, { expiresIn: '7d' });
 
@@ -107,6 +112,12 @@ const checkPhone = async (req, res) => {
     }
 
     const existingUser = await findUserForIdentifier(parsed);
+    if (!existingUser) {
+      const cooldown = await findRecentDeletedAccountCooldown({ phone: parsed.key });
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
+    }
     return res.json({ exists: Boolean(existingUser) });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message || 'Could not check phone number' });
@@ -131,6 +142,12 @@ const sendOtp = async (req, res) => {
     if (purpose === 'auth' && !rejectExisting && !popupFlow) {
       const existingUser = await findUserForIdentifier(parsed);
       if (!existingUser) {
+        const cooldown = await findRecentDeletedAccountCooldown(
+          parsed.type === 'email' ? { email: parsed.key } : { phone: parsed.key }
+        );
+        if (cooldown) {
+          return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+        }
         return res.status(404).json({
           success: false,
           message:
@@ -148,18 +165,29 @@ const sendOtp = async (req, res) => {
       }
     }
 
-    if (rejectExisting) {
+    if (rejectExisting || popupFlow) {
       if (parsed.type !== 'invalid') {
-        const dup = await checkDuplicateUser(
-          parsed.type === 'email' ? parsed.key : null,
-          parsed.type === 'phone' ? parsed.key : null
-        );
+        const dup = rejectExisting
+          ? await checkDuplicateUser(
+              parsed.type === 'email' ? parsed.key : null,
+              parsed.type === 'phone' ? parsed.key : null
+            )
+          : null;
         if (dup) {
           return res.status(400).json({
             success: false,
             message: dup.message,
             field: dup.field
           });
+        }
+        const activeUser = rejectExisting ? null : await findUserForIdentifier(parsed);
+        if (!activeUser) {
+          const cooldown = await findRecentDeletedAccountCooldown(
+            parsed.type === 'email' ? { email: parsed.key } : { phone: parsed.key }
+          );
+          if (cooldown) {
+            return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+          }
         }
       }
     }
@@ -168,13 +196,13 @@ const sendOtp = async (req, res) => {
       rawIdentifier,
       requestedChannel: req.body.channel || 'auto',
       purpose,
+      emailPurpose: rejectExisting ? 'signup' : purpose === 'auth' ? 'login' : purpose,
     });
     res.json({
       success: true,
       channel: result.channel,
       otpLength: result.otpLength,
       message: `OTP sent via ${result.channel}`,
-      ...(result.devOtp ? { devOtp: result.devOtp } : {}),
     });
   } catch (error) {
     res.status(error.statusCode || 500).json({
@@ -257,6 +285,13 @@ const verifyOtp = async (req, res) => {
           field: dup.field
         });
       }
+      const cooldown = await findRecentDeletedAccountCooldown({
+        email: emailToCheck || undefined,
+        phone: phoneToCheck || undefined,
+      });
+      if (cooldown) {
+        return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
+      }
       return res.json({ success: true, userExists: false, verified: true, message: 'OTP verified. Continue signup.' });
     }
 
@@ -279,6 +314,13 @@ const verifyOtp = async (req, res) => {
         message: dup.message,
         field: dup.field
       });
+    }
+    const cooldown = await findRecentDeletedAccountCooldown({
+      email: emailToCheck || undefined,
+      phone: phoneToCheck || undefined,
+    });
+    if (cooldown) {
+      return res.status(403).json(buildRecentlyDeletedResponse(cooldown));
     }
 
     // All checks passed and consume is true, delete the OTP
@@ -313,6 +355,13 @@ const verifyOtp = async (req, res) => {
       linkedProviders: [authProv],
       profileCompleted,
       isVerified: true,
+    });
+    emitCollabActivitySignal({
+      kind: 'new_user',
+      targetId: String(user._id),
+      summary: `New user registered (${name || parsed.key})`,
+      requiredPermissions: ['users.view'],
+      invalidateNamespaces: ['adminUsers', 'adminAnalytics'],
     });
 
     let resolvedVisitorId = req.body.visitorId;

@@ -7,8 +7,94 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import axios from "axios";
+import { useUIStore } from "./uiStore";
+import { setCustomPresetsRegistry } from "../utils/adminPermissions";
 
-const ADMIN_TOKEN_KEY = "admin_token";
+export const ADMIN_TOKEN_KEY = "admin_token";
+export const ADMIN_SESSION_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const ADMIN_SESSION_EXPIRED_MESSAGE =
+  "Your 24-hour admin session has expired. Please log in again to make changes.";
+
+const PUBLIC_ADMIN_AUTH_PATHS = [
+  "/admin/login",
+  "/admin/auth/send-otp",
+  "/admin/auth/resend-otp",
+  "/admin/auth/verify-otp",
+  "/admin/auth/allowed-emails",
+  "/config/seo",
+];
+
+const isPublicAuthRequest = (url = "") => {
+  const cleanPath = String(url).split("?")[0].replace(/^https?:\/\/[^/]+/i, "").replace(/^\/api/i, "");
+  return PUBLIC_ADMIN_AUTH_PATHS.some((path) => cleanPath === path || cleanPath.endsWith(path));
+};
+
+const parseJwtPayload = (token) => {
+  try {
+    if (!token || typeof token !== "string") return null;
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
+  }
+};
+
+export const getEffectiveSessionExpiresAt = (sessionExpiresAt, token) => {
+  const candidates = [];
+  const payload = parseJwtPayload(token);
+
+  if (payload) {
+    const iat = Number(payload.iat);
+    const exp = Number(payload.exp);
+    if (Number.isFinite(iat) && iat > 0) {
+      candidates.push(iat * 1000 + ADMIN_SESSION_TIMEOUT_MS);
+    }
+    if (Number.isFinite(exp) && exp > 0) {
+      candidates.push(exp * 1000);
+    }
+  }
+
+  const stored = Number(sessionExpiresAt);
+  if (Number.isFinite(stored) && stored > 0) {
+    candidates.push(stored);
+  }
+
+  if (candidates.length === 0) return null;
+  return Math.min(...candidates);
+};
+
+export const resolveSessionExpiresAt = (token, serverExpiresAt) => {
+  const candidates = [];
+  const fromTokenOrStore = getEffectiveSessionExpiresAt(null, token);
+  if (fromTokenOrStore) candidates.push(fromTokenOrStore);
+
+  if (serverExpiresAt) {
+    const parsed = Date.parse(serverExpiresAt);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      candidates.push(parsed);
+    }
+  }
+
+  candidates.push(Date.now() + ADMIN_SESSION_TIMEOUT_MS);
+  return Math.min(...candidates);
+};
+
+export const isAdminSessionExpired = (sessionExpiresAt, token) => {
+  if (!token) return true;
+  const effectiveExpiry = getEffectiveSessionExpiresAt(sessionExpiresAt, token);
+  if (!effectiveExpiry) return true;
+  return Date.now() >= effectiveExpiry;
+};
+
+const clearStoredAuth = () => {
+  localStorage.removeItem(ADMIN_TOKEN_KEY);
+  sessionStorage.removeItem("adminAuthenticated");
+  sessionStorage.removeItem("adminEmail");
+  sessionStorage.removeItem("adminToken");
+};
 
 // ── Axios Instance ───────────────────────────────────────────
 const normalizeServerUrl = (url) => {
@@ -29,13 +115,69 @@ export const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
+let lastTimeoutToastAt = 0;
+
+const notifySessionExpiredToast = (message) => {
+  const now = Date.now();
+  if (now - lastTimeoutToastAt > 3000) {
+    lastTimeoutToastAt = now;
+    useUIStore.getState().showToast(message || ADMIN_SESSION_EXPIRED_MESSAGE, "error");
+  }
+};
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+
+  if (!isPublicAuthRequest(config.url)) {
+    const state = useAuthStore.getState();
+    if (state.isAuthenticated || token) {
+      const expired = state.enforceSessionTimeout();
+      if (expired) {
+        notifySessionExpiredToast(ADMIN_SESSION_EXPIRED_MESSAGE);
+        const err = new axios.AxiosError(
+          ADMIN_SESSION_EXPIRED_MESSAGE,
+          "ERR_SESSION_EXPIRED",
+          config,
+          null,
+          {
+            status: 401,
+            statusText: "Unauthorized",
+            headers: {},
+            config,
+            data: {
+              success: false,
+              code: "TOKEN_EXPIRED",
+              message: ADMIN_SESSION_EXPIRED_MESSAGE,
+            },
+          }
+        );
+        return Promise.reject(err);
+      }
+    }
+  }
+
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const reqUrl = error?.config?.url;
+    if (status === 401 && error?.code !== "ERR_SESSION_EXPIRED" && !isPublicAuthRequest(reqUrl)) {
+      const serverMsg = error?.response?.data?.message || ADMIN_SESSION_EXPIRED_MESSAGE;
+      const state = useAuthStore.getState();
+      if (state.isAuthenticated || localStorage.getItem(ADMIN_TOKEN_KEY)) {
+        state.logout(serverMsg);
+        notifySessionExpiredToast(serverMsg);
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 // ── Auth Store Definition ──────────────────────────────────
 export const useAuthStore = create(
@@ -43,10 +185,12 @@ export const useAuthStore = create(
   persist(
     (set, get) => ({
       // ── State ──────────────────────────────────────────
-      user: null,             // Current user object or null
-      isAuthenticated: false, // Whether user is logged in
-      isLoading: false,       // Loading state for login action
-      error: null,            // Error message from login failure
+      user: null,                 // Current user object or null
+      isAuthenticated: false,     // Whether user is logged in
+      sessionExpiresAt: null,     // Unix ms timestamp (strict 24h after login)
+      sessionExpiredReason: null, // Message shown on login page after timeout
+      isLoading: false,           // Loading state for login action
+      error: null,                // Error message from login failure
 
       // ── Actions ────────────────────────────────────────
       
@@ -66,8 +210,15 @@ export const useAuthStore = create(
           if (data.success) {
             const rawUser = data.user || data.admin;
             const userObj = { role: "user", ...rawUser };
+            const sessionExpiresAt = resolveSessionExpiresAt(data.token, data.expiresAt);
             localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-            set({ user: userObj, isAuthenticated: true, isLoading: false });
+            set({
+              user: userObj,
+              isAuthenticated: true,
+              sessionExpiresAt,
+              sessionExpiredReason: null,
+              isLoading: false,
+            });
             return { success: true, role: userObj.role };
           }
         } catch (error) {
@@ -86,11 +237,18 @@ export const useAuthStore = create(
           const { data } = await api.post("/admin/login", { email, password });
           if (data.success) {
             const userObj = { ...data.admin, role: "admin" };
+            const sessionExpiresAt = resolveSessionExpiresAt(data.token, data.expiresAt);
             localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
             sessionStorage.setItem("adminAuthenticated", "true");
             sessionStorage.setItem("adminEmail", email);
             sessionStorage.setItem("adminToken", data.token);
-            set({ user: userObj, isAuthenticated: true, isLoading: false });
+            set({
+              user: userObj,
+              isAuthenticated: true,
+              sessionExpiresAt,
+              sessionExpiredReason: null,
+              isLoading: false,
+            });
             return { success: true };
           }
         } catch (error) {
@@ -113,7 +271,6 @@ export const useAuthStore = create(
             message: data.message,
             cooldownSeconds: data.cooldownSeconds || 30,
             expiresInSeconds: data.expiresInSeconds || 120,
-            devOtp: data.devOtp,
           };
         } catch (error) {
           const message = error.response?.data?.message || "Failed to send verification code";
@@ -134,7 +291,6 @@ export const useAuthStore = create(
             message: data.message,
             cooldownSeconds: data.cooldownSeconds || 30,
             expiresInSeconds: data.expiresInSeconds || 120,
-            devOtp: data.devOtp,
           };
         } catch (error) {
           const message = error.response?.data?.message || "Failed to resend verification code";
@@ -152,11 +308,19 @@ export const useAuthStore = create(
           const { data } = await api.post("/admin/auth/verify-otp", { email, otp });
           if (data.success) {
             const userObj = { ...data.admin, role: "admin" };
+            const sessionExpiresAt = resolveSessionExpiresAt(data.token, data.expiresAt);
             localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
             sessionStorage.setItem("adminAuthenticated", "true");
             sessionStorage.setItem("adminEmail", email);
             sessionStorage.setItem("adminToken", data.token);
-            set({ user: userObj, isAuthenticated: true, isLoading: false, error: null });
+            set({
+              user: userObj,
+              isAuthenticated: true,
+              sessionExpiresAt,
+              sessionExpiredReason: null,
+              isLoading: false,
+              error: null,
+            });
             return { success: true };
           }
           set({ isLoading: false });
@@ -195,8 +359,15 @@ export const useAuthStore = create(
           const { data } = await api.post("/users/verify-otp", { identifier, otp });
           if (data.success) {
             const userObj = { role: "user", ...data.user };
+            const sessionExpiresAt = resolveSessionExpiresAt(data.token, data.expiresAt);
             localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-            set({ user: userObj, isAuthenticated: true, isLoading: false });
+            set({
+              user: userObj,
+              isAuthenticated: true,
+              sessionExpiresAt,
+              sessionExpiredReason: null,
+              isLoading: false,
+            });
             return { success: true, role: userObj.role };
           }
         } catch (error) {
@@ -233,8 +404,15 @@ export const useAuthStore = create(
           const { data } = await api.post("/users/verify-login-otp", { identifier, otp });
           if (data.success) {
             const userObj = { role: "user", ...data.user };
+            const sessionExpiresAt = resolveSessionExpiresAt(data.token, data.expiresAt);
             localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-            set({ user: userObj, isAuthenticated: true, isLoading: false });
+            set({
+              user: userObj,
+              isAuthenticated: true,
+              sessionExpiresAt,
+              sessionExpiredReason: null,
+              isLoading: false,
+            });
             return { success: true, role: userObj.role };
           }
         } catch (error) {
@@ -255,7 +433,6 @@ export const useAuthStore = create(
           return {
             success: !!data.success,
             message: data.message,
-            devOtp: data.devOtp != null ? String(data.devOtp) : undefined,
           };
         } catch (error) {
           const message = error.response?.data?.message || "Failed to send reset OTP";
@@ -305,10 +482,78 @@ export const useAuthStore = create(
       /**
        * logout() — Clear auth state
        */
-      logout: () => {
-        localStorage.removeItem(ADMIN_TOKEN_KEY);
-        set({ user: null, isAuthenticated: false, error: null });
+      logout: (reason = null) => {
+        clearStoredAuth();
+        set({
+          user: null,
+          isAuthenticated: false,
+          sessionExpiresAt: null,
+          sessionExpiredReason: typeof reason === "string" && reason.trim() ? reason : null,
+          error: null,
+        });
       },
+
+      /**
+       * enforceSessionTimeout() — Force logout if 24-hour admin session has elapsed
+       * Returns true when session was expired and logged out.
+       */
+      enforceSessionTimeout: () => {
+        const { isAuthenticated, sessionExpiresAt } = get();
+        const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+        if (!isAuthenticated && !token) return false;
+
+        if (isAdminSessionExpired(sessionExpiresAt, token)) {
+          get().logout(ADMIN_SESSION_EXPIRED_MESSAGE);
+          return true;
+        }
+
+        const effectiveExpiry = getEffectiveSessionExpiresAt(sessionExpiresAt, token);
+        if (effectiveExpiry && effectiveExpiry !== sessionExpiresAt) {
+          set({ sessionExpiresAt: effectiveExpiry });
+        }
+        return false;
+      },
+
+      /**
+       * syncSessionFromServer() — Validate active session against server 24h cap
+       */
+      syncSessionFromServer: async () => {
+        const { isAuthenticated } = get();
+        const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+        if (!isAuthenticated || !token) return false;
+        if (get().enforceSessionTimeout()) return false;
+
+        try {
+          const { data } = await api.get("/admin/auth/me");
+          if (data?.success) {
+            const updates = {};
+            if (data.expiresAt) {
+              const nextExpiry = resolveSessionExpiresAt(token, data.expiresAt);
+              if (nextExpiry !== get().sessionExpiresAt) {
+                updates.sessionExpiresAt = nextExpiry;
+              }
+            }
+            if (Array.isArray(data.customPresets)) {
+              setCustomPresetsRegistry(data.customPresets);
+            }
+            if (data.admin && typeof data.admin === "object") {
+              updates.user = {
+                ...(get().user || {}),
+                ...data.admin,
+                role: "admin",
+              };
+            }
+            if (Object.keys(updates).length > 0) {
+              set(updates);
+            }
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      },
+
+      clearSessionExpiredReason: () => set({ sessionExpiredReason: null }),
 
       /**
        * clearError() — Dismiss the error message
@@ -404,16 +649,30 @@ export const useAuthStore = create(
     }),
     {
       name: "visa-voyage-admin-auth",          // localStorage key
-      partialize: (state) => ({   // Only persist user + auth status
+      partialize: (state) => ({   // Persist user + auth status + 24h expiry timestamp
         user: state.user,
         isAuthenticated: state.isAuthenticated,
+        sessionExpiresAt: state.sessionExpiresAt,
       }),
-      // Auto-heal corrupted state: if token says "logged in" but user object
-      // is missing, reset to logged-out so ProtectedRoute sends to /login
+      // Auto-heal corrupted or expired state on rehydrate
       onRehydrateStorage: () => (state) => {
-        if (state && state.isAuthenticated && !state.user) {
-          state.isAuthenticated = false;
-          localStorage.removeItem(ADMIN_TOKEN_KEY);
+        if (!state) return;
+        const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+        if (state.isAuthenticated) {
+          if (!state.user || isAdminSessionExpired(state.sessionExpiresAt, token)) {
+            clearStoredAuth();
+            state.user = null;
+            state.isAuthenticated = false;
+            state.sessionExpiresAt = null;
+            state.sessionExpiredReason = ADMIN_SESSION_EXPIRED_MESSAGE;
+          } else {
+            const effectiveExpiry = getEffectiveSessionExpiresAt(state.sessionExpiresAt, token);
+            if (effectiveExpiry) {
+              state.sessionExpiresAt = effectiveExpiry;
+            }
+          }
+        } else if (token) {
+          clearStoredAuth();
         }
       },
     }

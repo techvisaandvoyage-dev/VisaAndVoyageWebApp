@@ -6,6 +6,8 @@ const Application = require('../models/Application');
 const { loadSettingsDocument } = require('../utils/settingsDocument');
 const { calculateCouponDiscount } = require('../utils/couponUtils');
 const { buildReceiptPdfBuffer, sendPaymentReceiptEmail } = require('../utils/paymentReceipt');
+const sendEmail = require('../utils/sendEmail');
+const { invalidateCache } = require('../middleware/cache');
 
 const appendApplicationNote = (application, message) => {
   const line = String(message || '').trim();
@@ -13,6 +15,49 @@ const appendApplicationNote = (application, message) => {
   const current = String(application.notes || '').trim();
   if (current.includes(line)) return;
   application.notes = current ? `${current}\n${line}` : line;
+};
+
+const dispatchPaymentAttemptEmail = async ({
+  application,
+  req,
+  outcome = 'failed',
+  reason = '',
+  orderId = '',
+  paymentId = '',
+}) => {
+  const recipientEmail = String(application?.email || application?.user?.email || '').trim();
+  if (!recipientEmail) return false;
+
+  const { buildPaymentAttemptFailedEmail } = require('../utils/visaResultEmail');
+  const { serializeApplicationWithPricing } = require('./applicationController');
+  const { getBrandLogoEmailAttachment } = require('../utils/siteLogoResolver');
+
+  const emailApplication = await serializeApplicationWithPricing(application).catch(() => application);
+  const clientOrigin = process.env.CLIENT_URL || process.env.FRONTEND_URL || 'https://visavo.in';
+
+  const attachments = [];
+  const { attachment: logoAttachment, logoSrc } = await getBrandLogoEmailAttachment();
+  if (logoAttachment) attachments.push(logoAttachment);
+
+  const { subject, html, text } = buildPaymentAttemptFailedEmail({
+    application: emailApplication,
+    clientOrigin,
+    logoSrc,
+    outcome,
+    reason,
+    orderId,
+    paymentId,
+  });
+
+  await sendEmail({
+    email: recipientEmail,
+    subject,
+    message: text,
+    html,
+    fromName: 'Visa & Voyage',
+    attachments,
+  });
+  return true;
 };
 
 const getRazorpayCredentials = async () => {
@@ -96,6 +141,13 @@ const markApplicationPaidAndFinalize = async ({
   application.paymentMethod = 'Razorpay';
   const wasAlreadyPaid = application.paymentStatus === 'completed';
   application.paymentStatus = 'completed';
+  application.lastPaymentAttempt = {
+    status: '',
+    reason: '',
+    orderId: '',
+    paymentId: '',
+    attemptedAt: null,
+  };
   const paidNow = new Date();
   if (!wasAlreadyPaid) {
     application.appliedAt = paidNow;
@@ -346,11 +398,11 @@ const verifyPayment = async (req, res) => {
       return res.status(400).json({ success: false, message: 'applicationId is required' });
     }
 
-    const application = await Application.findById(applicationId);
+    const application = await Application.findById(applicationId).populate('user', 'name email');
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
-    if (String(application.user) !== String(req.user.id)) {
+    if (String(application.user?._id || application.user) !== String(req.user.id)) {
       return res.status(403).json({ success: false, message: 'Not allowed for this application' });
     }
 
@@ -500,11 +552,11 @@ const cancelPayment = async (req, res) => {
   try {
     const { applicationId, reason, razorpayOrderId } = req.body;
 
-    const application = await Application.findById(applicationId);
+    const application = await Application.findById(applicationId).populate('user', 'name email');
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
-    if (String(application.user) !== String(req.user.id)) {
+    if (String(application.user?._id || application.user) !== String(req.user.id)) {
       return res.status(403).json({ success: false, message: 'Not allowed for this application' });
     }
 
@@ -533,8 +585,24 @@ const cancelPayment = async (req, res) => {
       }
     }
 
+    const cancelReason = String(reason || 'Checkout closed before payment').trim();
+    const prevAttemptAt = application.lastPaymentAttempt?.attemptedAt
+      ? new Date(application.lastPaymentAttempt.attemptedAt).getTime()
+      : 0;
+    const isRecentSameOutcome =
+      !normalizedOrderId &&
+      application.lastPaymentAttempt?.status === 'cancelled' &&
+      Date.now() - prevAttemptAt < 120000;
+
     application.paymentStatus = 'pending_payment';
-    appendApplicationNote(application, reason || 'User closed checkout before paying');
+    application.lastPaymentAttempt = {
+      status: 'cancelled',
+      reason: cancelReason,
+      orderId: normalizedOrderId,
+      paymentId: '',
+      attemptedAt: new Date(),
+    };
+    appendApplicationNote(application, cancelReason);
     appendApplicationNote(application, `Payment not completed on ${new Date().toISOString()}`);
     await application.save();
 
@@ -548,7 +616,7 @@ const cancelPayment = async (req, res) => {
 
     if (pendingTx) {
       pendingTx.status = 'cancelled';
-      pendingTx.notes = reason || 'Checkout closed before payment';
+      pendingTx.notes = cancelReason;
       await pendingTx.save();
     } else {
       await Transaction.create({
@@ -557,8 +625,20 @@ const cancelPayment = async (req, res) => {
         razorpayOrderId: normalizedOrderId,
         amount: application.fee || 0,
         status: 'cancelled',
-        notes: reason || 'Checkout closed before payment'
+        notes: cancelReason,
       });
+    }
+
+    await invalidateCache('userApps', 'userTx', 'userNotifFeed').catch(() => {});
+
+    if (!isRecentSameOutcome) {
+      dispatchPaymentAttemptEmail({
+        application,
+        req,
+        outcome: 'cancelled',
+        reason: cancelReason,
+        orderId: normalizedOrderId,
+      }).catch((err) => console.error('Cancelled payment email failed:', err?.message || err));
     }
 
     res.json({ success: true, message: 'Payment cancellation recorded' });
@@ -580,11 +660,11 @@ const failPayment = async (req, res) => {
     const source = String(sourceRaw || 'gateway').toLowerCase();
     const normalizedOrderId = String(razorpayOrderId || '').trim();
 
-    const application = await Application.findById(applicationId);
+    const application = await Application.findById(applicationId).populate('user', 'name email');
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
-    if (String(application.user) !== String(req.user.id)) {
+    if (String(application.user?._id || application.user) !== String(req.user.id)) {
       return res.status(403).json({ success: false, message: 'Not allowed for this application' });
     }
 
@@ -612,18 +692,37 @@ const failPayment = async (req, res) => {
       }
     }
 
+    const outcome = source === 'dismiss' ? 'cancelled' : 'failed';
+    const attemptReason = String(
+      reason || (outcome === 'cancelled' ? 'User closed checkout before paying' : 'Payment failed')
+    ).trim();
+    const prevAttemptAt = application.lastPaymentAttempt?.attemptedAt
+      ? new Date(application.lastPaymentAttempt.attemptedAt).getTime()
+      : 0;
+    const isRecentSameOutcome =
+      !normalizedOrderId &&
+      application.lastPaymentAttempt?.status === outcome &&
+      Date.now() - prevAttemptAt < 120000;
+
     if (source === 'dismiss') {
       application.paymentStatus = 'pending_payment';
-      appendApplicationNote(application, reason || 'User closed checkout before paying');
+      appendApplicationNote(application, attemptReason);
       appendApplicationNote(application, `Payment not completed on ${new Date().toISOString()}`);
     } else {
       application.paymentStatus = 'failed';
       if (razorpayPaymentId) application.transactionId = razorpayPaymentId;
       if (!application.paymentMethod) application.paymentMethod = 'Razorpay';
-      appendApplicationNote(application, reason || 'Payment failed');
+      appendApplicationNote(application, attemptReason);
       if (normalizedOrderId) appendApplicationNote(application, `Failed order: ${normalizedOrderId}`);
       appendApplicationNote(application, `Payment failed on ${new Date().toISOString()}`);
     }
+    application.lastPaymentAttempt = {
+      status: outcome,
+      reason: attemptReason,
+      orderId: normalizedOrderId,
+      paymentId: String(razorpayPaymentId || '').trim(),
+      attemptedAt: new Date(),
+    };
     await application.save();
 
     const nextTxStatus = source === 'dismiss' ? 'cancelled' : 'failed';
@@ -640,7 +739,7 @@ const failPayment = async (req, res) => {
       pendingTx.status = nextTxStatus;
       pendingTx.razorpayPaymentId = razorpayPaymentId || pendingTx.razorpayPaymentId || '';
       pendingTx.paymentId = razorpayPaymentId || pendingTx.paymentId || '';
-      pendingTx.notes = reason || 'Payment failed';
+      pendingTx.notes = attemptReason;
       transaction = await pendingTx.save();
     } else {
       transaction = await Transaction.create({
@@ -651,8 +750,21 @@ const failPayment = async (req, res) => {
         paymentId: razorpayPaymentId || '',
         amount: application.fee || 0,
         status: nextTxStatus,
-        notes: reason || 'Payment failed',
+        notes: attemptReason,
       });
+    }
+
+    await invalidateCache('userApps', 'userTx', 'userNotifFeed').catch(() => {});
+
+    if (!isRecentSameOutcome) {
+      dispatchPaymentAttemptEmail({
+        application,
+        req,
+        outcome,
+        reason: attemptReason,
+        orderId: normalizedOrderId,
+        paymentId: razorpayPaymentId || '',
+      }).catch((err) => console.error('Failed payment email failed:', err?.message || err));
     }
 
     res.json({ success: true, message: 'Payment failure recorded', transaction });
@@ -681,6 +793,7 @@ const validateCoupon = async (req, res) => {
     if (!result.valid) {
       return res.status(400).json({ success: false, message: result.message });
     }
+
     return res.json({
       success: true,
       coupon: result.coupon,
@@ -705,16 +818,18 @@ const downloadApplicationReceipt = async (req, res) => {
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
-    if (application.paymentStatus !== 'completed') {
+    if (!['completed', 'partial_refund', 'refunded'].includes(application.paymentStatus)) {
       return res.status(400).json({ success: false, message: 'Receipt is available only after payment is completed.' });
     }
 
     const transaction = await Transaction.findOne({
       application: application._id,
-      status: 'success',
+      status: { $in: ['success', 'partial_refund', 'refunded'] },
     }).sort({ createdAt: -1 });
 
-    const pdfBuffer = await buildReceiptPdfBuffer(application, transaction, req.user);
+    const { serializeApplicationWithPricing } = require('./applicationController');
+    const serializedApp = await serializeApplicationWithPricing(application, { stripAdminInternal: true }).catch(() => application);
+    const pdfBuffer = await buildReceiptPdfBuffer(serializedApp, transaction, req.user);
     const filename = `Visa-Voyage-Receipt-${application.applicationId || application._id}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');
@@ -732,11 +847,11 @@ const reconcilePayment = async (req, res) => {
     if (!applicationId) {
       return res.status(400).json({ success: false, message: 'applicationId is required' });
     }
-    const application = await Application.findById(applicationId);
+    const application = await Application.findById(applicationId).populate('user', 'name email');
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
-    if (String(application.user) !== String(req.user.id)) {
+    if (String(application.user?._id || application.user) !== String(req.user.id)) {
       return res.status(403).json({ success: false, message: 'Not allowed for this application' });
     }
 
@@ -780,12 +895,489 @@ const reconcilePayment = async (req, res) => {
   }
 };
 
+/**
+ * @route   POST /api/admin/applications/:id/cancel-refund
+ * @desc    Cancel/Reject visa (all or specific travelers) and/or issue full/partial Razorpay or manual refund + optional email (Admin)
+ * @access  Private (Admin)
+ */
+const classifyRazorpayRefundError = (rzpErr, requestedAmount) => {
+  const reason = String(
+    rzpErr?.error?.description ||
+    rzpErr?.message ||
+    'Razorpay refund failed'
+  ).trim();
+  const code = String(rzpErr?.error?.code || rzpErr?.statusCode || 'RAZORPAY_REFUND_FAILED');
+  const lower = `${reason} ${code}`.toLowerCase();
+
+  let title = 'Refund Failed at Razorpay';
+  let hint = 'You can retry shortly or switch Refund Mode to Manual / Bank Transfer.';
+
+  if (/balance|insufficient|low|fund|settlement/.test(lower)) {
+    title = 'Low / Insufficient Balance in Razorpay';
+    hint = 'Your Razorpay account balance is insufficient for this refund. Add funds / wait for settlements, or switch to Manual / Bank Transfer.';
+  } else if (/already.*refund|fully refunded/.test(lower)) {
+    title = 'Payment Already Refunded on Razorpay';
+    hint = 'This Razorpay payment was already refunded. Check your Razorpay Dashboard or record it manually.';
+  } else if (/key|auth|unauthorized|does not exist|invalid.*id/.test(lower)) {
+    title = 'Razorpay Key / Payment ID Mismatch';
+    hint = 'Ensure Live/Test Razorpay keys in Admin Settings match this payment ID, or use Manual / Bank Transfer.';
+  } else if (/cancel|abort|timeout|network/.test(lower)) {
+    title = 'Refund Cancelled / Gateway Timeout';
+    hint = 'The gateway cancelled or timed out the refund request. Verify on Razorpay Dashboard before retrying.';
+  } else if (/bad_request_error|invalid request/.test(lower)) {
+    title = 'Refund Rejected by Razorpay (Invalid Request)';
+    hint = 'Razorpay rejected this refund (common on older/settled test payments or expired refund windows). Check this payment in Razorpay Dashboard, or switch Refund Mode to Manual / Bank Transfer.';
+  }
+
+  return {
+    title,
+    reason,
+    code,
+    hint,
+    attemptedAmount: Number(requestedAmount || 0),
+    timestamp: new Date().toISOString(),
+  };
+};
+
+const refundAndCancelApplication = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      statusAction, // 'none' | 'cancelled' | 'rejected'
+      cancelVisa, // legacy boolean fallback
+      issueRefund = false,
+      scope = 'all', // 'all' | 'specific'
+      travelerNos = [],
+      amount,
+      reason = '',
+      refundMode = 'auto', // 'auto' (Razorpay) | 'manual'
+      refundComponents = null, // { govtFee, serviceFee, gst }
+      sendEmailNotification = true,
+      emailOnly = false,
+    } = req.body || {};
+
+    const resolvedAction =
+      ['none', 'cancelled', 'rejected'].includes(statusAction)
+        ? statusAction
+        : cancelVisa === true
+        ? 'cancelled'
+        : 'none';
+
+    if (!emailOnly && resolvedAction === 'none' && !issueRefund) {
+      return res.status(400).json({
+        success: false,
+        message: 'Select at least one action: Issue Refund, Cancel Visa, or Reject Visa.',
+      });
+    }
+
+    const mongoose = require('mongoose');
+    const query = mongoose.Types.ObjectId.isValid(id)
+      ? { $or: [{ _id: id }, { applicationId: id }] }
+      : { applicationId: id };
+
+    const application = await Application.findOne(query).populate('user', 'name email');
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
+    const cleanReason = String(reason || '').trim();
+    const totalCount = Math.max(
+      1,
+      Number(application.travellerCount || application.travellerDocuments?.length || 1)
+    );
+    const normalizedTravelerNos = Array.isArray(travelerNos)
+      ? [...new Set(travelerNos.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 1 && n <= totalCount))]
+      : [];
+
+    if (!emailOnly && scope === 'specific' && normalizedTravelerNos.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select at least one traveler for specific-traveler action.',
+      });
+    }
+
+    const targetTravelerNos =
+      scope === 'specific'
+        ? normalizedTravelerNos
+        : Array.from({ length: totalCount }, (_, i) => i + 1);
+
+    const ensureTravelerDocEntry = (tNo) => {
+      if (!Array.isArray(application.travellerDocuments)) {
+        application.travellerDocuments = [];
+      }
+      let entry = application.travellerDocuments.find((t) => Number(t.travelerNo) === Number(tNo));
+      if (!entry) {
+        const nameFromArr = Array.isArray(application.travelerNames)
+          ? application.travelerNames[tNo - 1] || ''
+          : '';
+        application.travellerDocuments.push({
+          travelerNo: Number(tNo),
+          travelerName: nameFromArr,
+          status: 'pending',
+        });
+        entry = application.travellerDocuments[application.travellerDocuments.length - 1];
+      }
+      return entry;
+    };
+
+    const getTravelerDisplayLabel = (tNo) => {
+      const docEntry = (application.travellerDocuments || []).find((t) => Number(t.travelerNo) === Number(tNo));
+      const name =
+        String(docEntry?.travelerName || '').trim() ||
+        (Array.isArray(application.travelerNames) ? String(application.travelerNames[tNo - 1] || '').trim() : '') ||
+        (tNo === 1 ? `${application.firstName || ''} ${application.lastName || ''}`.trim() : '');
+      return name ? `Traveler ${tNo} (${name})` : `Traveler ${tNo}`;
+    };
+
+    let updatedTx = null;
+    let resolvedRefundId = application.refundId || '';
+    let thisRefundAmount = 0;
+    let resolvedRefundMethod = application.refundMethod || '';
+    let newPaymentStatus = application.paymentStatus;
+
+    if (!emailOnly && issueRefund) {
+      if (application.paymentStatus === 'refunded') {
+        return res.status(400).json({
+          success: false,
+          message: 'This application has already been fully refunded.',
+        });
+      }
+
+      const paidAmount = Number(application.fee || 0);
+      const alreadyRefunded = Number(application.refundAmount || 0);
+      const remainingRefundable = Math.max(0, paidAmount - alreadyRefunded);
+
+      const requestedAmount =
+        amount !== undefined && amount !== null && String(amount).trim() !== ''
+          ? Number(amount)
+          : scope === 'specific'
+          ? Math.round((paidAmount / totalCount) * targetTravelerNos.length)
+          : remainingRefundable || paidAmount;
+
+      if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Refund amount must be greater than ₹0.',
+        });
+      }
+      if (paidAmount > 0 && requestedAmount > remainingRefundable + 0.01) {
+        return res.status(400).json({
+          success: false,
+          message: `Refund amount (₹${requestedAmount}) exceeds remaining refundable balance (₹${remainingRefundable}).`,
+        });
+      }
+
+      const successTx = await Transaction.findOne({
+        application: application._id,
+        status: { $in: ['success', 'partial_refund'] },
+      }).sort({ createdAt: -1 });
+
+      const paymentId = String(
+        successTx?.razorpayPaymentId || successTx?.paymentId || application.transactionId || ''
+      ).trim();
+
+      const isPaid =
+        ['completed', 'partial_refund'].includes(application.paymentStatus) || Boolean(successTx);
+      if (!isPaid) {
+        return res.status(400).json({
+          success: false,
+          message: 'Cannot refund an unpaid application.',
+        });
+      }
+
+      const useRazorpay = refundMode !== 'manual' && paymentId.startsWith('pay_');
+
+      if (useRazorpay) {
+        try {
+          const instance = await getRazorpayInstance();
+          const refundRes = await instance.payments.refund(paymentId, {
+            amount: Math.round(requestedAmount * 100),
+            notes: {
+              reason: cleanReason || 'Admin refund',
+              scope: scope === 'specific' ? `Travelers: ${targetTravelerNos.join(',')}` : 'All travelers',
+              applicationId: String(application.applicationId || application._id),
+            },
+          });
+          resolvedRefundId = refundRes?.id || `rfnd_${Date.now()}`;
+          resolvedRefundMethod = 'razorpay';
+        } catch (rzpErr) {
+          const refundError = classifyRazorpayRefundError(rzpErr, requestedAmount);
+          try {
+            application.auditLog = Array.isArray(application.auditLog) ? application.auditLog : [];
+            application.auditLog.push({
+              action: 'REFUND_FAILED',
+              adminName: req.user?.email || 'Admin',
+              previousStatus: application.paymentStatus || 'completed',
+              newStatus: application.paymentStatus || 'completed',
+              fieldName: 'Razorpay Refund',
+              previousValue: `₹${requestedAmount}`,
+              newValue: refundError.code,
+              remark: `${refundError.title}: ${refundError.reason}`,
+            });
+            await application.save();
+          } catch {
+            /* non-blocking audit log save */
+          }
+          const { serializeApplicationWithPricing } = require('./applicationController');
+          const serializedOnFailure = await serializeApplicationWithPricing(application).catch(() => application);
+          return res.status(400).json({
+            success: false,
+            message: `${refundError.title}: ${refundError.reason}`,
+            refundError,
+            application: serializedOnFailure,
+          });
+        }
+      } else {
+        resolvedRefundId = `MANUAL-${Date.now()}`;
+        resolvedRefundMethod = 'manual';
+      }
+
+      thisRefundAmount = requestedAmount;
+      const cumulativeRefunded = alreadyRefunded + requestedAmount;
+      const isFullNow = paidAmount > 0 ? cumulativeRefunded >= paidAmount - 0.5 : true;
+      newPaymentStatus = isFullNow ? 'refunded' : 'partial_refund';
+
+      const scopeSummary =
+        scope === 'specific'
+          ? targetTravelerNos.map(getTravelerDisplayLabel).join(', ')
+          : 'All Travelers';
+      const componentParts = [];
+      if (refundComponents && typeof refundComponents === 'object') {
+        if (refundComponents.govtFee) componentParts.push('Govt Fee');
+        if (refundComponents.serviceFee) componentParts.push('Service Fee');
+        if (refundComponents.gst) componentParts.push('GST');
+      }
+      const componentLabel = componentParts.length > 0 ? componentParts.join(' + ') : '';
+      const refundNote = `${
+        resolvedRefundMethod === 'razorpay' ? 'Razorpay' : 'Manual'
+      } refund of ₹${requestedAmount} (${resolvedRefundId}) [${scopeSummary}${
+        componentLabel ? ` · ${componentLabel}` : ''
+      }]${
+        cleanReason ? ` — ${cleanReason}` : ''
+      }`;
+
+      if (successTx) {
+        successTx.status = newPaymentStatus;
+        successTx.refundId = resolvedRefundId;
+        successTx.notes = refundNote;
+        await successTx.save();
+        updatedTx = successTx;
+      } else {
+        updatedTx = await Transaction.create({
+          user: application.user?._id || application.user,
+          application: application._id,
+          razorpayPaymentId: paymentId,
+          paymentId,
+          amount: requestedAmount,
+          status: newPaymentStatus,
+          refundId: resolvedRefundId,
+          notes: refundNote,
+        });
+      }
+
+      const perSelectedShare =
+        targetTravelerNos.length > 0
+          ? Math.round((requestedAmount / targetTravelerNos.length) * 100) / 100
+          : requestedAmount;
+      targetTravelerNos.forEach((tNo) => {
+        const entry = ensureTravelerDocEntry(tNo);
+        entry.refundAmount = Number(entry.refundAmount || 0) + perSelectedShare;
+        entry.refundId = resolvedRefundId;
+        entry.refundReason = cleanReason;
+        entry.refundedAt = new Date();
+      });
+
+      application.paymentStatus = newPaymentStatus;
+      application.refundId = resolvedRefundId;
+      application.refundAmount = cumulativeRefunded;
+      application.refundReason = cleanReason;
+      application.refundMethod = resolvedRefundMethod;
+      if (refundComponents && typeof refundComponents === 'object') {
+        const prev = alreadyRefunded > 0 && application.refundComponents?.label ? application.refundComponents : null;
+        const nextGovt = Boolean(refundComponents.govtFee);
+        const nextService = Boolean(refundComponents.serviceFee);
+        const nextGst = Boolean(refundComponents.gst);
+        const mergedGovt = prev ? Boolean(prev.govtFee) || nextGovt : nextGovt;
+        const mergedService = prev ? Boolean(prev.serviceFee) || nextService : nextService;
+        const mergedGst = prev ? Boolean(prev.gst) || nextGst : nextGst;
+        const nextGovtAmt = Number(refundComponents.govtFeeAmount || 0);
+        const nextServiceAmt = Number(refundComponents.serviceFeeAmount || 0);
+        const nextGstAmt = Number(refundComponents.gstAmount || 0);
+        const parts = [];
+        if (mergedGovt) parts.push('Govt Fee');
+        if (mergedService) parts.push('Service Fee');
+        if (mergedGst) parts.push('GST');
+        application.refundComponents = {
+          govtFee: mergedGovt,
+          serviceFee: mergedService,
+          gst: mergedGst,
+          govtFeeAmount: Math.round(((prev ? Number(prev.govtFeeAmount || 0) : 0) + nextGovtAmt) * 100) / 100,
+          serviceFeeAmount: Math.round(((prev ? Number(prev.serviceFeeAmount || 0) : 0) + nextServiceAmt) * 100) / 100,
+          gstAmount: Math.round(((prev ? Number(prev.gstAmount || 0) : 0) + nextGstAmt) * 100) / 100,
+          label: parts.join(' + '),
+        };
+        application.markModified('refundComponents');
+      }
+      application.auditLog = Array.isArray(application.auditLog) ? application.auditLog : [];
+      application.auditLog.push({
+        action: 'REFUND_PROCESSED',
+        adminName: req.user?.email || 'Admin',
+        previousStatus: alreadyRefunded > 0 ? 'partial_refund' : 'completed',
+        newStatus: newPaymentStatus,
+        fieldName: resolvedRefundMethod === 'razorpay' ? 'Razorpay Refund' : 'Manual Refund',
+        newValue: `₹${requestedAmount} (${resolvedRefundId})`,
+        remark: [componentLabel ? `Refunded: ${componentLabel}` : '', cleanReason].filter(Boolean).join(' — ') || undefined,
+      });
+      application.refundedAt = new Date();
+      appendApplicationNote(application, refundNote);
+    }
+
+    if (!emailOnly && resolvedAction !== 'none') {
+      targetTravelerNos.forEach((tNo) => {
+        const entry = ensureTravelerDocEntry(tNo);
+        entry.status = resolvedAction;
+      });
+
+      if (scope === 'all' || targetTravelerNos.length >= totalCount) {
+        application.status = resolvedAction;
+        if (resolvedAction === 'cancelled') application.cancelledAt = new Date();
+        if (resolvedAction === 'rejected' && cleanReason) application.rejectReason = cleanReason;
+      } else {
+        // Check if ALL travelers are now cancelled or rejected
+        const allStatuses = Array.from({ length: totalCount }, (_, i) => {
+          const e = (application.travellerDocuments || []).find((t) => Number(t.travelerNo) === i + 1);
+          return e?.status || 'pending';
+        });
+        if (allStatuses.every((st) => st === 'cancelled')) {
+          application.status = 'cancelled';
+          application.cancelledAt = new Date();
+        } else if (allStatuses.every((st) => st === 'rejected' || st === 'cancelled')) {
+          application.status = 'rejected';
+        }
+      }
+
+      if (cleanReason) {
+        application.adminRemark = cleanReason;
+      }
+      const actionText = resolvedAction === 'rejected' ? 'rejected' : 'cancelled';
+      const scopeLabel =
+        scope === 'specific'
+          ? targetTravelerNos.map(getTravelerDisplayLabel).join(', ')
+          : 'Entire Application';
+      appendApplicationNote(
+        application,
+        `${scopeLabel} ${actionText} by Admin on ${new Date().toISOString()}${cleanReason ? `: ${cleanReason}` : ''}`
+      );
+    }
+
+    if (!emailOnly) {
+      application.markModified('travellerDocuments');
+      await application.save();
+      await invalidateCache('userApps', 'userTx', 'userNotifFeed').catch(() => {});
+    }
+
+    const { serializeApplicationWithPricing } = require('./applicationController');
+    const serializedApp = await serializeApplicationWithPricing(application).catch(() => application);
+
+    const shouldSendMail = emailOnly || sendEmailNotification;
+    const recipientEmail = String(application.email || application.user?.email || '').trim();
+    if (shouldSendMail && recipientEmail) {
+      const { buildRefundStatusEmail } = require('../utils/visaResultEmail');
+      const { getBrandLogoEmailAttachment } = require('../utils/siteLogoResolver');
+
+      const siteSettings = await Settings.findOne({ singleton: 'global' }).lean().catch(() => null);
+      const clientOrigin = process.env.CLIENT_URL || process.env.FRONTEND_URL || 'https://visavo.in';
+      const apiOrigin =
+        process.env.PUBLIC_API_URL ||
+        process.env.BACKEND_URL ||
+        `${req.protocol}://${req.get('host')}`;
+
+      const attachments = [];
+      const { attachment: logoAttachment, logoSrc } = await getBrandLogoEmailAttachment(siteSettings);
+      if (logoAttachment) attachments.push(logoAttachment);
+
+      const mailRefundAmount = emailOnly
+        ? Number(application.refundAmount || amount || 0)
+        : thisRefundAmount;
+      const mailAction = emailOnly
+        ? application.status === 'rejected'
+          ? 'rejected'
+          : application.status === 'cancelled'
+          ? 'cancelled'
+          : 'none'
+        : resolvedAction;
+
+      const { subject, html, text } = buildRefundStatusEmail({
+        application: serializedApp,
+        clientOrigin,
+        apiOrigin,
+        logoSrc,
+        customNote: cleanReason || application.refundReason || application.adminRemark || '',
+        uploadSettings: {
+          enableFileUpload: siteSettings?.enableFileUpload !== false,
+          enableGDriveUpload: siteSettings?.enableGDriveUpload !== false,
+        },
+        refundAmount: mailRefundAmount,
+        refundAction: mailAction,
+        scope,
+        targetTravelerNos,
+      });
+
+      sendEmail({
+        email: recipientEmail,
+        subject,
+        message: text,
+        html,
+        fromName: 'Visa & Voyage',
+        attachments,
+      }).catch((err) =>
+        console.error('Refund/Status notification email failed:', err?.message || err)
+      );
+    }
+
+    const appRef = String(serializedApp?.applicationId || application?.applicationId || id);
+    res.locals.auditMeta = {
+      module: 'refunds',
+      sectionKey: 'applications',
+      sectionLabel: 'Activity Center → Applications (Refund)',
+      action: emailOnly ? 'application.refund_email_sent' : 'application.refund',
+      summary: emailOnly
+        ? `Sent refund/status email for Application #${appRef}`
+        : `Processed refund / update on Application #${appRef}${application?.countryName ? ` (${application.countryName})` : ''}`,
+      targetType: 'Application',
+      targetId: appRef,
+      severity: emailOnly ? 'info' : 'critical',
+      changes: [
+        ...(issueRefund && !emailOnly ? [{ field: 'Refund', from: 'Paid', to: `₹${thisRefundAmount}` }] : []),
+        ...(resolvedAction && resolvedAction !== 'none' ? [{ field: 'Status', from: 'Previous', to: resolvedAction }] : []),
+      ],
+    };
+
+    return res.json({
+      success: true,
+      message: emailOnly
+        ? `Refund / status email sent to ${recipientEmail || 'applicant'}.`
+        : issueRefund && resolvedAction !== 'none'
+        ? `${resolvedAction === 'rejected' ? 'Rejected' : 'Cancelled'} & ₹${thisRefundAmount} refund processed (${resolvedRefundId}).`
+        : issueRefund
+        ? `Refund of ₹${thisRefundAmount} processed (${resolvedRefundId}).`
+        : `Marked as ${resolvedAction}.`,
+      application: serializedApp,
+      transaction: updatedTx,
+    });
+  } catch (error) {
+    console.error('Error in refundAndCancelApplication:', error);
+    return res.status(500).json({ success: false, message: 'Server error processing refund/cancellation' });
+  }
+};
+
 module.exports = {
   createOrder,
   verifyPayment,
   cancelPayment,
   failPayment,
   reconcilePayment,
+  refundAndCancelApplication,
   getMyTransactions,
   getAllTransactions,
   validateCoupon,

@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const { protect, requireAdmin } = require('../middleware/authMiddleware');
+const { protect, requireAdmin, requirePermission } = require('../middleware/authMiddleware');
 const optionalAuth = require('../middleware/optionalAuth');
 const requireUser = require('../middleware/requireUser');
 const { cacheResponse, invalidateOnSuccess, invalidateUserOnSuccess } = require('../middleware/cache');
+const { auditAdminMutations } = require('../utils/adminAuditMiddleware');
 const {
   commentCreateLimiter,
   likeLimiter,
@@ -18,16 +19,18 @@ const likeCtrl = require('../controllers/blogLikeController');
 const extra = require('../controllers/blogEngagementController');
 
 const blogCache = cacheResponse({ namespace: 'blog', ttl: 900, l1Ttl: 60 });
-const invalidateBlogCache = invalidateOnSuccess('blog');
+const invalidateBlogCache = invalidateOnSuccess('blog', 'adminBlogs');
+router.use(auditAdminMutations('/blog'));
 
 router.get('/categories', blogReadLimiter, blogCache, catCtrl.listCategoriesPublic);
-router.post('/categories', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, catCtrl.createCategory);
-router.put('/categories/:id', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, catCtrl.updateCategory);
-router.delete('/categories/:id', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, catCtrl.deleteCategory);
+router.post('/categories', protect, requireAdmin, requirePermission('blogs.manage'), blogWriteLimiter, invalidateBlogCache, catCtrl.createCategory);
+router.put('/categories/:id', protect, requireAdmin, requirePermission('blogs.manage'), blogWriteLimiter, invalidateBlogCache, catCtrl.updateCategory);
+router.delete('/categories/:id', protect, requireAdmin, requirePermission('blogs.manage'), blogWriteLimiter, invalidateBlogCache, catCtrl.deleteCategory);
 router.patch(
   '/categories/reorder',
   protect,
   requireAdmin,
+  requirePermission('blogs.manage'),
   blogWriteLimiter,
   invalidateBlogCache,
   catCtrl.reorderCategories
@@ -41,7 +44,7 @@ router.get('/me/notifications', protect, requireUser, cacheResponse({ namespace:
 router.patch('/me/notifications/read', protect, requireUser, invalidateUserOnSuccess('userBlogNotif', 'userNotifFeed'), extra.markNotificationsRead);
 
 router.get('/', blogReadLimiter, blogCache, postCtrl.listBlogs);
-router.post('/', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, postCtrl.createBlog);
+router.post('/', protect, requireAdmin, requirePermission('blogs.manage'), blogWriteLimiter, invalidateBlogCache, postCtrl.createBlog);
 
 router.get('/:slug/related', blogReadLimiter, blogCache, postCtrl.getRelated);
 router.get('/:slug/share', blogReadLimiter, blogCache, extra.shareMeta);
@@ -51,8 +54,8 @@ router.post('/:id/like', protect, requireUser, likeLimiter, likeCtrl.toggleBlogL
 router.get('/:id/comments', optionalAuth, blogReadLimiter, cmtCtrl.getComments);
 router.post('/:id/comments', protect, requireUser, commentCreateLimiter, cmtCtrl.createComment);
 
-router.put('/:id', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, postCtrl.updateBlog);
-router.delete('/:id', protect, requireAdmin, blogWriteLimiter, invalidateBlogCache, postCtrl.deleteBlog);
+router.put('/:id', protect, requireAdmin, requirePermission('blogs.manage'), blogWriteLimiter, invalidateBlogCache, postCtrl.updateBlog);
+router.delete('/:id', protect, requireAdmin, requirePermission('blogs.manage'), blogWriteLimiter, invalidateBlogCache, postCtrl.deleteBlog);
 
 router.get('/:slug', optionalAuth, blogReadLimiter, cacheResponse({ namespace: 'blog', ttl: 900, l1Ttl: 60, skipIfAuthenticated: true }), postCtrl.getBlogBySlug);
 

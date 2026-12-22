@@ -8,7 +8,8 @@ import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import { Select } from "../components/ui/Input";
 import { StatusBadge } from "../components/ui/Badge";
-import { api, SERVER_URL } from "../store/authStore";
+import { api, SERVER_URL, useAuthStore } from "../store/authStore";
+import { hasAdminPermission } from "../utils/adminPermissions";
 import { getApplicationProgress, resolveApplicationStatus, getFurtherInfoEntries } from "../utils/applicationProgress";
 import { fmtDate, fmtDateTime } from "../utils/formatDate";
 import { getFileUrl } from "../utils/fileUrl";
@@ -237,6 +238,8 @@ const Details = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { showToast } = useUIStore();
+  const adminUser = useAuthStore((state) => state.user);
+  const canManageApplications = hasAdminPermission(adminUser, "applications.manage");
   const bookings = useDataStore((state) => state.bookings);
   const [documentPreview, setDocumentPreview] = useState(null);
   const [application, setApplication] = useState(null);
@@ -879,18 +882,20 @@ const Details = () => {
                   <FileText size={18} className="text-emerald-400" />
                   Uploaded Documents
                 </h2>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  className="bg-cyan hover:bg-cyan-dim"
-                  leftIcon={<Mail size={14} />}
-                  loading={sendingVisaMail}
-                  disabled={sendingVisaMail}
-                  onClick={handleSendVisaMail}
-                >
-                  {sendingVisaMail ? "Sending…" : "Send Mail"}
-                </Button>
+                {canManageApplications && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    className="bg-cyan hover:bg-cyan-dim"
+                    leftIcon={<Mail size={14} />}
+                    loading={sendingVisaMail}
+                    disabled={sendingVisaMail}
+                    onClick={handleSendVisaMail}
+                  >
+                    {sendingVisaMail ? "Sending…" : "Send Mail"}
+                  </Button>
+                )}
               </div>
 
               {travelerDocumentCards.length > 0 && (
@@ -943,19 +948,22 @@ const Details = () => {
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            ref={(el) => {
-                              travelerVisaInputRefs.current[travelerNo] = el;
-                            }}
-                            type="file"
-                            className="sr-only"
-                            accept=".pdf,image/png,image/jpeg,image/jpg,image/webp"
-                            disabled={Boolean(travelerVisaUploading[travelerNo])}
-                            onChange={(e) => {
-                              handleTravelerVisaFileUpload(travelerNo, e.target.files?.[0] ?? null);
-                              e.target.value = "";
-                            }}
-                          />
+                          <StatusBadge status={traveler.status || "pending"} />
+                          {canManageApplications && (
+                            <input
+                              ref={(el) => {
+                                travelerVisaInputRefs.current[travelerNo] = el;
+                              }}
+                              type="file"
+                              className="sr-only"
+                              accept=".pdf,image/png,image/jpeg,image/jpg,image/webp"
+                              disabled={Boolean(travelerVisaUploading[travelerNo])}
+                              onChange={(e) => {
+                                handleTravelerVisaFileUpload(travelerNo, e.target.files?.[0] ?? null);
+                                e.target.value = "";
+                              }}
+                            />
+                          )}
                           {traveler.visaFilePath && (
                             <Button
                               type="button"
@@ -974,22 +982,24 @@ const Details = () => {
                               Open Visa
                             </Button>
                           )}
-                          <Button
-                            type="button"
-                            variant={traveler.visaFilePath ? "secondary" : "primary"}
-                            size="sm"
-                            className={`h-8 text-xs ${!traveler.visaFilePath ? "bg-cyan hover:bg-cyan-dim" : ""}`}
-                            leftIcon={<Upload size={12} />}
-                            loading={Boolean(travelerVisaUploading[travelerNo])}
-                            disabled={Boolean(travelerVisaUploading[travelerNo])}
-                            onClick={() => travelerVisaInputRefs.current[travelerNo]?.click()}
-                          >
-                            {travelerVisaUploading[travelerNo]
-                              ? "Uploading…"
-                              : traveler.visaFilePath
-                                ? "Replace Visa"
-                                : "Upload Visa"}
-                          </Button>
+                          {canManageApplications && (
+                            <Button
+                              type="button"
+                              variant={traveler.visaFilePath ? "secondary" : "primary"}
+                              size="sm"
+                              className={`h-8 text-xs ${!traveler.visaFilePath ? "bg-cyan hover:bg-cyan-dim" : ""}`}
+                              leftIcon={<Upload size={12} />}
+                              loading={Boolean(travelerVisaUploading[travelerNo])}
+                              disabled={Boolean(travelerVisaUploading[travelerNo])}
+                              onClick={() => travelerVisaInputRefs.current[travelerNo]?.click()}
+                            >
+                              {travelerVisaUploading[travelerNo]
+                                ? "Uploading…"
+                                : traveler.visaFilePath
+                                  ? "Replace Visa"
+                                  : "Upload Visa"}
+                            </Button>
+                          )}
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1096,19 +1106,21 @@ const Details = () => {
                                   >
                                     <Download size={14} />
                                   </button>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(updatingOtherDocs[travelerNo])}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleDeleteTravelerOtherDoc(travelerNo, docIdx);
-                                    }}
-                                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
-                                    title={`Delete other document ${docIdx + 1}`}
-                                    aria-label={`Delete other document ${docIdx + 1}`}
-                                  >
-                                    <span className="text-[10px] font-semibold">×</span>
-                                  </button>
+                                  {canManageApplications && (
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(updatingOtherDocs[travelerNo])}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleDeleteTravelerOtherDoc(travelerNo, docIdx);
+                                      }}
+                                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                                      title={`Delete other document ${docIdx + 1}`}
+                                      aria-label={`Delete other document ${docIdx + 1}`}
+                                    >
+                                      <span className="text-[10px] font-semibold">×</span>
+                                    </button>
+                                  )}
                                 </div>
                               );
                             })}

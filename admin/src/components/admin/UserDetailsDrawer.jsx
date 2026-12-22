@@ -207,10 +207,11 @@ const UserDetailsDrawer = ({
       };
 
   const latestVisitor = visitors[0] || null;
-  const formattedPhone = user?.phone
-    ? String(user.phone).replace(/\D/g, "").length === 10
-      ? `+91 ${String(user.phone).replace(/\D/g, "").slice(0, 5)} ${String(user.phone).replace(/\D/g, "").slice(5)}`
-      : user.phone
+  const rawPhone = user?.phone || user?.deletedPhone || "";
+  const formattedPhone = rawPhone
+    ? String(rawPhone).replace(/\D/g, "").length === 10
+      ? `+91 ${String(rawPhone).replace(/\D/g, "").slice(0, 5)} ${String(rawPhone).replace(/\D/g, "").slice(5)}`
+      : rawPhone
     : "N/A";
 
   return createPortal(
@@ -304,27 +305,33 @@ const UserDetailsDrawer = ({
                             <h2 className="text-[20px] font-extrabold tracking-[-0.03em] text-[#0b1220] truncate">
                               {user.name}
                             </h2>
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                user.isVerified
-                                  ? "bg-[#dbeafe] text-[#1d4ed8]"
-                                  : "bg-[#fef3c7] text-[#b45309]"
-                              }`}
-                            >
-                              <ShieldCheck size={11} />
-                              {user.isVerified ? "Verified" : "Unverified"}
-                            </span>
+                            {user.isDeleted ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#fee2e2] text-[#b91c1c] border border-[#fecaca]">
+                                Deleted Account
+                              </span>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                  user.isVerified
+                                    ? "bg-[#dbeafe] text-[#1d4ed8]"
+                                    : "bg-[#fef3c7] text-[#b45309]"
+                                }`}
+                              >
+                                <ShieldCheck size={11} />
+                                {user.isVerified ? "Verified" : "Unverified"}
+                              </span>
+                            )}
                             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f1f5f9] border border-[#e9edf3] text-[#0b1220]">
                               {user.authProvider || "Email / OTP"}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-3 mt-1 text-[12px] text-[#64748b]">
-                            {user.email && (
+                            {(user.email || user.deletedEmail) && (
                               <span className="inline-flex items-center gap-1 break-all">
-                                <Mail size={12} /> {user.email}
+                                <Mail size={12} /> {user.email || user.deletedEmail}
                               </span>
                             )}
-                            {user.phone && (
+                            {rawPhone && (
                               <span className="inline-flex items-center gap-1">
                                 <Phone size={12} /> {formattedPhone}
                               </span>
@@ -333,6 +340,12 @@ const UserDetailsDrawer = ({
                         </div>
                       </div>
                     </div>
+
+                    {user.isDeleted && (
+                      <div className="rounded-[10px] border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-[12px] text-[#991b1b] font-medium">
+                        Account deleted{user.deletedAt ? ` on ${formatTimestamp(user.deletedAt)}` : ""}. Account ID, contact snapshot, and linked applications are preserved for admin &amp; financial audit. The user can re-register with the same email or phone as a fresh account.
+                      </div>
+                    )}
 
                     {/* 4 Mini Stats */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -401,8 +414,12 @@ const UserDetailsDrawer = ({
                         <div className="divide-y divide-[#e9edf3] border-y border-[#e9edf3] text-[13px]">
                           {[
                             ["Full Name", user.name || "N/A"],
+                            ["Account Status", user.isDeleted ? "Deleted Account" : "Active"],
+                            ...(user.isDeleted && user.deletedAt
+                              ? [["Deleted On", formatTimestamp(user.deletedAt)]]
+                              : []),
                             ["Account ID", user.accountId ? `#${user.accountId}` : "N/A"],
-                            ["Email", user.email || "N/A"],
+                            ["Email", user.email || user.deletedEmail || "N/A"],
                             ["Mobile", formattedPhone],
                             ["Age", user.age || "N/A"],
                             ["Gender", user.gender || "N/A"],

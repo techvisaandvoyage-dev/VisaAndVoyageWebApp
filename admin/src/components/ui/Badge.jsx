@@ -87,6 +87,9 @@ export const StatusBadge = ({ status, ...props }) => {
     return <span className="text-text-muted px-2 py-1">-</span>;
   }
 
+  const raw = String(status || "").trim().toLowerCase();
+  const normalizedStatus = raw === "under_review" ? "review" : (raw || "pending");
+
   const labels = {
     pending:   "Pending",
     approved:  "Approved",
@@ -98,40 +101,97 @@ export const StatusBadge = ({ status, ...props }) => {
     doc_pending: "Missing Documents",
     drive_link_pending: "Upload Drive Link",
   };
+  const fallbackLabel = normalizedStatus
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
   return (
-    <Badge variant={status} dot {...props}>
-      {labels[status] || status}
+    <Badge variant={normalizedStatus} dot {...props}>
+      {labels[normalizedStatus] || fallbackLabel}
     </Badge>
   );
 };
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 
 export const StatusDropdown = ({ currentStatus, onChange, disabled, options = ["pending", "review", "submitted", "approved", "rejected"] }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const ref = useRef(null);
+  const [menuStyle, setMenuStyle] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const updatePosition = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const menuWidth = Math.max(rect.width, 165);
+    const estimatedHeight = options.length * 36 + 16;
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+    const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
+
+    setMenuStyle(
+      openUpward
+        ? {
+            position: "fixed",
+            left,
+            bottom: window.innerHeight - rect.top + 6,
+            minWidth: menuWidth,
+            zIndex: 9999,
+          }
+        : {
+            position: "fixed",
+            left,
+            top: rect.bottom + 6,
+            minWidth: menuWidth,
+            zIndex: 9999,
+          }
+    );
+  }, [options.length]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    updatePosition();
+
     const handleClickOutside = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) {
-        setIsOpen(false);
+      if (
+        triggerRef.current?.contains(e.target) ||
+        menuRef.current?.contains(e.target)
+      ) {
+        return;
       }
+      setIsOpen(false);
     };
+    const handleScrollOrResize = () => updatePosition();
+    const handleEsc = (e) => {
+      if (e.key === "Escape") setIsOpen(false);
+    };
+
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    window.addEventListener("resize", handleScrollOrResize);
+    window.addEventListener("scroll", handleScrollOrResize, true);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("resize", handleScrollOrResize);
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [isOpen, updatePosition]);
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative inline-block" ref={triggerRef}>
       <button
         type="button"
         disabled={disabled}
         onClick={(e) => {
           e.stopPropagation();
-          setIsOpen(!isOpen);
+          if (!isOpen) updatePosition();
+          setIsOpen((prev) => !prev);
         }}
-        className="flex items-center gap-1.5 focus:outline-none disabled:opacity-50 transition-opacity hover:opacity-80 rounded-full border border-transparent hover:border-cyan/30 p-0.5"
+        className="flex items-center gap-1.5 focus:outline-none disabled:opacity-50 transition-opacity hover:opacity-80 rounded-full border border-transparent hover:border-cyan/30 p-0.5 cursor-pointer"
       >
         <StatusBadge status={currentStatus || "pending"} />
         <svg className={`w-3.5 h-3.5 text-text-muted transition-transform ${isOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -139,33 +199,39 @@ export const StatusDropdown = ({ currentStatus, onChange, disabled, options = ["
         </svg>
       </button>
 
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -5 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -5 }}
-            transition={{ duration: 0.15 }}
-            className="absolute right-0 mt-2 min-w-[140px] bg-surface border border-border rounded-xl shadow-xl z-[100] p-1.5 flex flex-col gap-1"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {options.map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChange(opt);
-                  setIsOpen(false);
-                }}
-                className={`flex items-center px-2 py-1.5 rounded-lg text-left text-sm transition-colors hover:bg-surface-2 ${currentStatus === opt ? "bg-surface-3" : ""}`}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isOpen && menuStyle && (
+              <motion.div
+                ref={menuRef}
+                style={menuStyle}
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.14 }}
+                className="bg-surface border border-border rounded-xl shadow-2xl p-1.5 flex flex-col gap-1"
+                onClick={(e) => e.stopPropagation()}
               >
-                <StatusBadge status={opt} />
-              </button>
-            ))}
-          </motion.div>
+                {options.map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onChange(opt);
+                      setIsOpen(false);
+                    }}
+                    className={`flex items-center px-2 py-1.5 rounded-lg text-left text-sm transition-colors hover:bg-surface-2 cursor-pointer ${currentStatus === opt ? "bg-surface-3" : ""}`}
+                  >
+                    <StatusBadge status={opt} />
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 };

@@ -68,7 +68,7 @@ const BlogCard = ({ post, index }) => {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-40px" }}
       transition={{ duration: 0.45, delay: Math.min(index * 0.04, 0.4), ease: "easeOut" }}
-      className="group relative isolate flex flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3] transition-all duration-300 sm:hover:-translate-y-1 sm:hover:shadow-[8px_10px_24px_#8c8273,-6px_-6px_18px_#d6c9b3]"
+      className="group relative isolate flex flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] border border-[#2D2B22]/10 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-outer-drop-shadow)] transition-all duration-300 sm:hover:-translate-y-1"
     >
       <Link to={`/blog/${post.slug}`} className="relative isolate block overflow-hidden bg-[#dfd2bc]">
         <ImageWithShimmer
@@ -128,7 +128,7 @@ const BlogCard = ({ post, index }) => {
 };
 
 const SkeletonCard = () => (
-  <div className="overflow-hidden rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
+  <div className="overflow-hidden rounded-[24px] border border-[#2D2B22]/10 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-outer-drop-shadow)]">
     <div className="aspect-[4/3] animate-pulse bg-[#dfd2bc]" />
     <div className="space-y-3 p-6">
       <div className="h-4 w-3/4 animate-pulse rounded-lg bg-[#dfd2bc]" />
@@ -393,7 +393,7 @@ const BlogListingPage = () => {
           <div ref={heroBackRef} className="mb-5 sm:mb-12 flex justify-start">
             <Link
               to="/"
-              className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border border-[#2D2B22]/15 bg-[#EEDFC7] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] shadow-[2px_4px_10px_rgba(45,43,34,0.28)] transition-all hover:-translate-y-px hover:bg-[#f5ead8] active:translate-y-[1px] active:bg-[#dfd2bc]"
+              className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border border-[#2D2B22]/15 bg-[#EEDFC7] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:-translate-y-px hover:bg-[#f5ead8] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
             >
               <ArrowLeft size={15} />
               <span>Back</span>
@@ -421,7 +421,7 @@ const BlogListingPage = () => {
           <div ref={searchWrapRef} className="relative z-40 mx-auto mt-6 sm:mt-8 max-w-xl">
             <form
               onSubmit={handleSearchSubmit}
-              className="flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7]/95 p-1 sm:p-1.5 shadow-[0_14px_36px_rgba(25,24,18,0.35)] backdrop-blur"
+              className="flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7]/95 p-1 sm:p-1.5 ![box-shadow:var(--master-outer-drop-shadow)] backdrop-blur"
             >
               <span className="pl-2.5 sm:pl-3 text-[#607938] shrink-0">
                 <Search size={17} />
@@ -445,14 +445,14 @@ const BlogListingPage = () => {
               />
               <button
                 type="submit"
-                className="blog-search-input shrink-0 rounded-lg sm:rounded-xl bg-[#607938] px-3.5 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-[2px_3px_6px_rgba(45,43,34,0.22)] transition-all hover:bg-[#536930] active:translate-y-[1px]"
+                className="blog-search-input shrink-0 rounded-lg sm:rounded-xl bg-[#607938] px-3.5 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] transition-all hover:bg-[#536930] active:translate-y-[1px]"
               >
                 Search
               </button>
             </form>
 
             {searchFocused && searchDraft.trim().length > 0 && (
-              <div className="absolute left-0 right-0 top-full mt-2 overflow-hidden rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] text-left shadow-[0_18px_40px_rgba(25,24,18,0.28)]">
+              <div className="absolute left-0 right-0 top-full mt-2 overflow-hidden rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#EEDFC7] text-left ![box-shadow:var(--master-outer-drop-shadow)]">
                 {suggestions.length > 0 ? (
                   <div className="max-h-72 overflow-y-auto divide-y divide-[#2D2B22]/10">
                     {suggestions.map((post) => (
@@ -493,7 +493,7 @@ const BlogListingPage = () => {
             <div className="shrink-0 pl-4 sm:pl-6 pr-2.5 py-2 sm:py-2.5 border-r border-[#2D2B22]/10">
               <Link
                 to="/"
-                className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 rounded-[10px] sm:rounded-[12px] bg-[#EEDFC7] pl-2.5 pr-3 sm:pl-3 sm:pr-3.5 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] shadow-[2px_3px_6px_rgba(45,43,34,0.16)] transition-all hover:text-[#607938] active:translate-y-[1px] active:bg-[#dfd2bc]"
+                className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 rounded-[10px] sm:rounded-[12px] bg-[#EEDFC7] pl-2.5 pr-3 sm:pl-3 sm:pr-3.5 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:text-[#607938] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
               >
                 <ArrowLeft size={15} />
                 <span>Back</span>
@@ -574,7 +574,7 @@ const BlogListingPage = () => {
               ))}
             </div>
           ) : posts.length === 0 ? (
-            <div className="rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] py-20 text-center shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
+            <div className="rounded-[24px] border border-[#2D2B22]/10 bg-[var(--bg,#EEDFC7)] py-20 text-center ![box-shadow:var(--master-outer-drop-shadow)]">
               <p className="text-base font-extrabold text-[#2D2B22]">No articles yet.</p>
               <p className="mt-1 text-sm text-[#6E6A59]">
                 Check back soon or try a different category.
@@ -595,7 +595,7 @@ const BlogListingPage = () => {
                 size="lg"
                 onClick={handleLoadMore}
                 loading={loadingMore}
-                className="rounded-xl bg-[#607938] px-8 text-white shadow-[2px_3px_8px_rgba(45,43,34,0.22)] hover:bg-[#536930]"
+                className="rounded-xl bg-[#607938] px-8 text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] hover:bg-[#536930]"
               >
                 Load more
               </Button>

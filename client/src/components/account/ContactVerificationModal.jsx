@@ -52,12 +52,10 @@ const ContactVerificationModal = ({
   const [phoneOtpDigits, setPhoneOtpDigits] = useState(createEmptyOtp(6));
   const [phoneOtpLength, setPhoneOtpLength] = useState(6);
   const [phoneOtpChannel, setPhoneOtpChannel] = useState("");
-  const [phoneDevOtp, setPhoneDevOtp] = useState("");
   const [emailError, setEmailError] = useState("");
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailOtpDigits, setEmailOtpDigits] = useState(createEmptyOtp(6));
   const [emailOtpLength, setEmailOtpLength] = useState(6);
-  const [emailDevOtp, setEmailDevOtp] = useState("");
 
   useEffect(() => {
     let mounted = true;
@@ -84,14 +82,12 @@ const ContactVerificationModal = ({
       setPhoneOtpDigits(createEmptyOtp(6));
       setPhoneOtpLength(6);
       setPhoneOtpChannel("");
-      setPhoneDevOtp("");
     } else {
       setValue(String(user?.email || "").trim());
       setEmailError("");
       setEmailOtpSent(false);
       setEmailOtpDigits(createEmptyOtp(6));
       setEmailOtpLength(6);
-      setEmailDevOtp("");
     }
   }, [isOpen, mode, phoneCountryOptions, user?.phone, user?.email]);
 
@@ -124,26 +120,23 @@ const ContactVerificationModal = ({
     setPhoneOtpSent(false);
     setPhoneOtpDigits(createEmptyOtp(phoneOtpLength));
     setPhoneOtpChannel("");
-    setPhoneDevOtp("");
   };
 
   const handleSendPhoneOtp = async () => {
     if (!validatePhone()) return;
 
-    const { success, message, devOtp, channel, otpLength } = await requestProfilePhoneOtp(getEnteredFullPhone());
+    const { success, message, channel, otpLength } = await requestProfilePhoneOtp(getEnteredFullPhone());
     if (!success) {
       showToast(message || "Could not send OTP.", "error");
       return;
     }
 
     const nextLength = otpLength === 4 ? 4 : 6;
-    const nextDevOtp = devOtp != null ? String(devOtp).slice(0, nextLength) : "";
     setPhoneOtpSent(true);
     setPhoneOtpLength(nextLength);
-    setPhoneOtpDigits(nextDevOtp ? nextDevOtp.split("").slice(0, nextLength) : createEmptyOtp(nextLength));
+    setPhoneOtpDigits(createEmptyOtp(nextLength));
     setPhoneOtpChannel(channel || "");
-    setPhoneDevOtp(nextDevOtp);
-    showToast(nextDevOtp ? "Testing OTP filled automatically." : "OTP sent to your mobile number.", "success");
+    showToast("OTP sent to your mobile number.", "success");
   };
 
   const handleVerifyPhoneOtp = async () => {
@@ -170,7 +163,6 @@ const ContactVerificationModal = ({
   const resetEmailOtp = () => {
     setEmailOtpSent(false);
     setEmailOtpDigits(createEmptyOtp(emailOtpLength));
-    setEmailDevOtp("");
   };
 
   const handleSendEmailOtp = async () => {
@@ -182,18 +174,16 @@ const ContactVerificationModal = ({
       return;
     }
     setEmailError("");
-    const { success, message, devOtp, otpLength } = await requestProfileEmailOtp(em);
+    const { success, message, otpLength } = await requestProfileEmailOtp(em);
     if (!success) {
       showToast(message || "Could not send OTP.", "error");
       return;
     }
     const nextLength = otpLength === 4 ? 4 : 6;
-    const nextDevOtp = devOtp != null ? String(devOtp).slice(0, nextLength) : "";
     setEmailOtpSent(true);
     setEmailOtpLength(nextLength);
-    setEmailOtpDigits(nextDevOtp ? nextDevOtp.split("").slice(0, nextLength) : createEmptyOtp(nextLength));
-    setEmailDevOtp(nextDevOtp);
-    showToast(nextDevOtp ? "Testing OTP filled automatically." : `OTP sent to ${em}.`, "success");
+    setEmailOtpDigits(createEmptyOtp(nextLength));
+    showToast(`OTP sent to ${em}.`, "success");
   };
 
   const handleVerifyEmailOtp = async () => {
@@ -408,11 +398,6 @@ const ContactVerificationModal = ({
                   Resend
                 </button>
               </div>
-              {phoneDevOtp && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
-                  Test OTP: <span className="font-mono font-bold tracking-widest text-amber-900">{phoneDevOtp}</span>
-                </div>
-              )}
               <OtpInput value={phoneOtpDigits} onChange={setPhoneOtpDigits} disabled={isLoading} length={phoneOtpLength} />
             </div>
           )}
@@ -452,11 +437,6 @@ const ContactVerificationModal = ({
                   Resend
                 </button>
               </div>
-              {emailDevOtp && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
-                  Test OTP: <span className="font-mono font-bold tracking-widest text-amber-900">{emailDevOtp}</span>
-                </div>
-              )}
               <OtpInput value={emailOtpDigits} onChange={setEmailOtpDigits} disabled={isLoading} length={emailOtpLength} />
             </div>
           )}

@@ -230,7 +230,10 @@ export const resolveApplicationStatus = (
 ) => {
   if (!application || typeof application !== "object") return "pending";
 
-  const isPaid = application.paymentStatus === "completed" || application.paymentStatus === "Paid";
+  const isPaid =
+    application.paymentStatus === "completed" ||
+    application.paymentStatus === "partial_refund" ||
+    application.paymentStatus === "Paid";
 
   if (application.status === "rejected" || application.status === "cancelled") {
     return application.status;

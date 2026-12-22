@@ -4,7 +4,7 @@
 //  - OTP uses /verify-otp (signup verification, marks isVerified)
 // ============================================================
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   Eye,
   EyeOff,
@@ -176,8 +176,36 @@ const ProfileCompletionStep = ({ values, errors, showEmail, onChange, onSubmit, 
   </motion.div>
 );
 
+const safeRedirectPath = (raw) => {
+  if (!raw || typeof raw !== "string") return "/";
+  const path = raw.trim().split("#")[0];
+  if (!path.startsWith("/") || path.startsWith("//")) return "/";
+  if (path === "/login" || path.startsWith("/login?") || path === "/register" || path.startsWith("/register?")) {
+    return "/";
+  }
+  return path || "/";
+};
+
+const resolveFromLocation = (from) => {
+  if (!from) return "";
+  if (typeof from === "string") return from;
+  if (typeof from === "object" && from.pathname) {
+    return `${from.pathname}${from.search || ""}`;
+  }
+  return "";
+};
+
 const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthenticated }) => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const postRegisterPath = safeRedirectPath(
+    searchParams.get("redirect") || resolveFromLocation(location.state?.from)
+  );
+  const loginTargetUrl =
+    postRegisterPath && postRegisterPath !== "/"
+      ? `/login?redirect=${encodeURIComponent(postRegisterPath)}`
+      : "/login";
   const {
     register,
     verifyOtp,
@@ -203,7 +231,6 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
   const [otpLength, setOtpLength] = useState(6);
   const [otpChannel, setOtpChannel] = useState("");
   const [strength, setStrength] = useState(0); // 0–4
-  const [signupDevOtp, setSignupDevOtp] = useState("");
   const [confirmPasswordError, setConfirmPasswordError] = useState("");
   const [signupMethod, setSignupMethod] = useState("");
   const [signupUsesPassword, setSignupUsesPassword] = useState(false);
@@ -214,10 +241,12 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
   const [pendingSocialToken, setPendingSocialToken] = useState(null);
   const [socialLoading, setSocialLoading] = useState(null);
   const [existingAccountMsg, setExistingAccountMsg] = useState("");
+  const [existingAccountRecentlyDeleted, setExistingAccountRecentlyDeleted] = useState(false);
 
   useEffect(() => {
     if (step !== 1) {
       setExistingAccountMsg("");
+      setExistingAccountRecentlyDeleted(false);
       return undefined;
     }
     const trimmed = String(identifier || "").trim();
@@ -228,6 +257,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
 
     if (!shouldCheck) {
       setExistingAccountMsg("");
+      setExistingAccountRecentlyDeleted(false);
       return undefined;
     }
 
@@ -241,11 +271,16 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
         if (cancelled) return;
         if (data?.exists) {
           setExistingAccountMsg(data.message || "This email already exists. Please login.");
+          setExistingAccountRecentlyDeleted(Boolean(data.recentlyDeleted));
         } else {
           setExistingAccountMsg("");
+          setExistingAccountRecentlyDeleted(false);
         }
       } catch {
-        if (!cancelled) setExistingAccountMsg("");
+        if (!cancelled) {
+          setExistingAccountMsg("");
+          setExistingAccountRecentlyDeleted(false);
+        }
       }
     }, 450);
 
@@ -272,7 +307,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
       onClose?.();
       return;
     }
-    navigate("/", { replace: true });
+    navigate(postRegisterPath, { replace: true });
   };
 
   // ── Password strength checker ─────────────────────────────
@@ -343,6 +378,12 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
     try {
       const { idToken, user: firebaseUser } = await signInWithGooglePopup();
       const existingRes = await loginWithFirebaseGoogle(idToken, { createIfMissing: false });
+      if (!existingRes?.success) {
+        if (existingRes?.message) {
+          showToast(existingRes.message, "error");
+        }
+        return;
+      }
       if (existingRes?.success && existingRes.user && !existingRes.isNewUser) {
         if (!needsProfileCompletion(existingRes.user, "google")) {
           showToast("Signed in to your existing account with Google.");
@@ -381,6 +422,12 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
     try {
       const { idToken, user: firebaseUser } = await signInWithFacebookPopup();
       const existingRes = await loginWithFirebaseFacebook(idToken, { createIfMissing: false });
+      if (!existingRes?.success) {
+        if (existingRes?.message) {
+          showToast(existingRes.message, "error");
+        }
+        return;
+      }
       if (existingRes?.success && existingRes.user && !existingRes.isNewUser) {
         if (!needsProfileCompletion(existingRes.user, "facebook")) {
           showToast("Signed in to your existing account with Facebook.");
@@ -462,7 +509,6 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
       setOtpLength(nextLength);
       setOtpChannel(otpResult.channel || "");
       setOtpDigits(Array.from({ length: nextLength }, () => ""));
-      setSignupDevOtp(otpResult.devOtp && String(otpResult.devOtp).length >= 4 ? String(otpResult.devOtp) : "");
       setSignupUsesPassword(Boolean(withPassword));
       startTimer();
       setStep(2);
@@ -517,7 +563,6 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
       setOtpChannel(otpResult.channel || "");
       setOtpDigits(Array.from({ length: nextLength }, () => ""));
       startTimer();
-      if (otpResult.devOtp && String(otpResult.devOtp).length >= 4) setSignupDevOtp(String(otpResult.devOtp));
       showToast(
         parsed.type === "phone"
           ? "A new code was sent to your phone."
@@ -634,7 +679,6 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
     clearError();
     setFieldErrors({});
     setOtpDigits(Array.from({ length: otpLength }, () => ""));
-    setSignupDevOtp("");
     setConfirmPasswordError("");
   };
 
@@ -666,7 +710,8 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                   </button>
                 ) : (
                   <Link
-                    to="/login"
+                    to={loginTargetUrl}
+                    state={location.state}
                     replace
                     className="absolute -left-2 top-0 p-2 text-text-muted hover:text-text-primary transition-colors"
                   >
@@ -859,6 +904,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                       setIdentifier(sanitizeAuthIdentifierInput(e.target.value));
                       setFieldErrors({});
                       setExistingAccountMsg("");
+                      setExistingAccountRecentlyDeleted(false);
                       clearError();
                     }}
                     error={fieldErrors.email || fieldErrors.phone || fieldErrors.both}
@@ -868,14 +914,19 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                   />
                   {identifier.trim() && existingAccountMsg ? (
                     <p className="px-4 text-[12px] font-semibold leading-snug text-[#9a3412]">
-                      {existingAccountMsg}{" "}
-                      <button
-                        type="button"
-                        onClick={() => (embedded && onSwitchToLogin ? onSwitchToLogin() : navigate("/login"))}
-                        className="underline underline-offset-2 font-bold text-[#607938] bg-transparent border-0 p-0 cursor-pointer"
-                      >
-                        Login
-                      </button>
+                      {existingAccountMsg}
+                      {!existingAccountRecentlyDeleted && (
+                        <>
+                          {" "}
+                          <button
+                            type="button"
+                            onClick={() => (embedded && onSwitchToLogin ? onSwitchToLogin() : navigate(loginTargetUrl, { state: location.state }))}
+                            className="underline underline-offset-2 font-bold text-[#607938] bg-transparent border-0 p-0 cursor-pointer"
+                          >
+                            Login
+                          </button>
+                        </>
+                      )}
                     </p>
                   ) : identifier.trim() && (
                     <p
@@ -994,7 +1045,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                       Log in
                     </button>
                   ) : (
-                    <Link to="/login" replace className="font-bold text-[#607938] hover:text-[#4e632d] transition-colors">
+                    <Link to={loginTargetUrl} state={location.state} replace className="font-bold text-[#607938] hover:text-[#4e632d] transition-colors">
                       Log in
                     </Link>
                   )}
@@ -1034,23 +1085,6 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                   )}
                 </p>
               </div>
-
-              {signupDevOtp.length >= 4 && (
-                <div className="mb-6 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-[14px] text-amber-700">
-                  <p className="mb-1 font-medium">Testing mode</p>
-                  <p className="mb-2">
-                    Your signup OTP:{" "}
-                    <span className="font-mono font-bold tracking-widest text-amber-900">{signupDevOtp}</span>
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setOtpDigits(signupDevOtp.split("").slice(0, otpLength))}
-                    className="font-medium text-amber-700 underline-offset-2 hover:text-amber-900 hover:underline"
-                  >
-                    Fill OTP boxes
-                  </button>
-                </div>
-              )}
 
               <form onSubmit={handleOtpSubmit} className="space-y-6">
                 <AnimatePresence>

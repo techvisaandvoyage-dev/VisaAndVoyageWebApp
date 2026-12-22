@@ -121,7 +121,7 @@ const updateFeeManagerRow = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Country not found.' });
     }
 
-    const { currency, amount, exchangeRate, forexFeePercent, totals } = await parseEditablePayload(country, req.body);
+    const { currency, amount, exchangeRate, forexFeePercent, totals, row: beforeRow } = await parseEditablePayload(country, req.body);
     const updatedAt = new Date();
 
     country.feeManager = {
@@ -145,10 +145,40 @@ const updateFeeManagerRow = async (req, res) => {
 
     await country.save();
 
+    const afterRow = buildFeeManagerRow(country, settings);
+    const feeChanges = [];
+    if (String(beforeRow.currency) !== String(afterRow.currency)) {
+      feeChanges.push({ field: 'Currency', from: beforeRow.currency, to: afterRow.currency });
+    }
+    if (Number(beforeRow.amount) !== Number(afterRow.amount)) {
+      feeChanges.push({ field: 'Govt Fee', from: `${beforeRow.currency} ${beforeRow.amount}`, to: `${afterRow.currency} ${afterRow.amount}` });
+    }
+    if (Number(beforeRow.forexFeePercent) !== Number(afterRow.forexFeePercent)) {
+      feeChanges.push({ field: 'Forex %', from: `${beforeRow.forexFeePercent}%`, to: `${afterRow.forexFeePercent}%` });
+    }
+    if (Number(beforeRow.serviceFeeBeforeGST) !== Number(afterRow.serviceFeeBeforeGST)) {
+      feeChanges.push({ field: 'Service Fee', from: `₹${beforeRow.serviceFeeBeforeGST}`, to: `₹${afterRow.serviceFeeBeforeGST}` });
+    }
+    if (Number(beforeRow.totalFeeInINR) !== Number(afterRow.totalFeeInINR)) {
+      feeChanges.push({ field: 'Total Fee (INR)', from: `₹${beforeRow.totalFeeInINR}`, to: `₹${afterRow.totalFeeInINR}` });
+    }
+
+    res.locals.auditMeta = {
+      module: 'fees',
+      sectionKey: 'fee-update-manager',
+      sectionLabel: 'Body → Cards → Fee Update Manager',
+      action: 'fees.country_updated',
+      summary: `Updated fee structure for ${country.name || 'Country'}`,
+      targetType: 'FeeConfig',
+      targetId: String(country._id),
+      severity: 'critical',
+      changes: feeChanges,
+    };
+
     res.json({
       success: true,
       message: 'Fee updated successfully',
-      row: buildFeeManagerRow(country, settings),
+      row: afterRow,
     });
   } catch (error) {
     console.error('updateFeeManagerRow error:', error);
@@ -219,6 +249,23 @@ const bulkUpdateFeeManagerRows = async (req, res) => {
       await country.save();
       updatedRows.push(buildFeeManagerRow(country, settings));
     }
+
+    res.locals.auditMeta = {
+      module: 'fees',
+      sectionKey: 'fee-update-manager',
+      sectionLabel: 'Body → Cards → Fee Update Manager',
+      action: 'fees.bulk_updated',
+      summary: `Bulk updated fees for ${updatedRows.length} countries`,
+      targetType: 'FeeConfig',
+      targetId: 'bulk',
+      severity: 'critical',
+      changes: [
+        ...(bulkValues.currency ? [{ field: 'Currency', from: 'previous', to: bulkValues.currency }] : []),
+        ...(bulkValues.amount !== undefined && bulkValues.amount !== '' ? [{ field: 'Govt Amount', from: 'previous', to: bulkValues.amount }] : []),
+        ...(bulkValues.forexFeePercent !== undefined && bulkValues.forexFeePercent !== '' ? [{ field: 'Forex %', from: 'previous', to: `${bulkValues.forexFeePercent}%` }] : []),
+        ...(bulkValues.serviceFeeBeforeGST !== undefined && bulkValues.serviceFeeBeforeGST !== '' ? [{ field: 'Service Fee', from: 'previous', to: `₹${bulkValues.serviceFeeBeforeGST}` }] : []),
+      ],
+    };
 
     res.json({
       success: true,

@@ -134,61 +134,57 @@ const cacheResponse = ({
   };
 };
 
-/**
- * Invalidate one or more cache namespaces from both L1 and Redis.
- * @param {...string} namespaces
- */
-const invalidateCache = async (...namespaces) => {
-  const prefixes = namespaces.map((ns) => `cache:${ns}:`);
+const invalidateByPrefixes = async (prefixes = []) => {
+  if (!Array.isArray(prefixes) || prefixes.length === 0) return;
   deleteByPrefixL1(prefixes);
 
   const redis = getRedisClient();
   if (!redis) return;
 
   try {
-    for (const prefix of prefixes) {
-      let cursor = '0';
-      do {
-        const reply = await redis.scan(cursor, {
-          MATCH: `${prefix}*`,
-          COUNT: 100,
-        });
-        cursor = String(reply.cursor);
-        if (reply.keys && reply.keys.length > 0) {
-          await redis.del(reply.keys);
+    const matchPattern = prefixes.length === 1 ? `${prefixes[0]}*` : 'cache:*';
+    const matchedKeys = [];
+    let cursor = '0';
+    do {
+      const reply = await redis.scan(cursor, {
+        MATCH: matchPattern,
+        COUNT: 1000,
+      });
+      cursor = String(reply.cursor);
+      if (reply.keys && reply.keys.length > 0) {
+        if (prefixes.length === 1) {
+          matchedKeys.push(...reply.keys);
+        } else {
+          for (const k of reply.keys) {
+            if (prefixes.some((p) => k.startsWith(p))) {
+              matchedKeys.push(k);
+            }
+          }
         }
-      } while (cursor !== '0');
+      }
+    } while (cursor !== '0');
+
+    if (matchedKeys.length > 0) {
+      await redis.del(matchedKeys);
     }
   } catch {
     // Best-effort invalidation
   }
 };
 
+/**
+ * Invalidate one or more cache namespaces from both L1 and Redis.
+ * @param {...string} namespaces
+ */
+const invalidateCache = async (...namespaces) => {
+  const prefixes = namespaces.filter(Boolean).map((ns) => `cache:${ns}:`);
+  await invalidateByPrefixes(prefixes);
+};
+
 const invalidateUserCache = async (userId, ...namespaces) => {
   if (!userId) return;
-  const prefixes = namespaces.map((ns) => `cache:${ns}:u:${userId}:`);
-  deleteByPrefixL1(prefixes);
-
-  const redis = getRedisClient();
-  if (!redis) return;
-
-  try {
-    for (const prefix of prefixes) {
-      let cursor = '0';
-      do {
-        const reply = await redis.scan(cursor, {
-          MATCH: `${prefix}*`,
-          COUNT: 100,
-        });
-        cursor = String(reply.cursor);
-        if (reply.keys && reply.keys.length > 0) {
-          await redis.del(reply.keys);
-        }
-      } while (cursor !== '0');
-    }
-  } catch {
-    // Best-effort invalidation
-  }
+  const prefixes = namespaces.filter(Boolean).map((ns) => `cache:${ns}:u:${userId}:`);
+  await invalidateByPrefixes(prefixes);
 };
 
 /**

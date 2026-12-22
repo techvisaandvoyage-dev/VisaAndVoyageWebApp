@@ -1,6 +1,7 @@
 const StaticPage = require('../models/StaticPage');
 const Settings = require('../models/Settings');
 const { normalizeKeywords, slugify, stripUnsafeHtml } = require('../utils/staticPageUtils');
+const { diffFlatObjects, formatAuditVal } = require('../utils/auditDiffBuilder');
 
 const PAGE_TEMPLATES = new Set(['general', 'blog', 'faq', 'legal', 'visa-info']);
 const PAGE_STATUSES = new Set(['draft', 'published']);
@@ -160,6 +161,23 @@ const createStaticPage = async (req, res) => {
     payload.slug = await ensureUniqueSlug(payload.slug);
 
     const page = await StaticPage.create(payload);
+    res.locals.auditMeta = {
+      module: 'pages',
+      sectionKey: 'static-pages',
+      sectionLabel: 'Footer → Static Pages',
+      action: 'page.created',
+      summary: `Created page "${page.title}"`,
+      targetType: 'StaticPage',
+      targetId: String(page._id),
+      severity: 'info',
+      requiredPermissions: ['frontend.pages', 'frontend.branding'],
+      invalidateNamespaces: ['adminPages', 'pages'],
+      changes: [
+        { field: 'Title', from: 'New', to: formatAuditVal(page.title) },
+        { field: 'Slug', from: '', to: `/${page.slug}` },
+        { field: 'Status', from: '', to: page.status },
+      ],
+    };
     res.status(201).json({ success: true, page: serializePage(page) });
   } catch (error) {
     console.error('createStaticPage:', error);
@@ -186,8 +204,49 @@ const updateStaticPage = async (req, res) => {
         ? existing.publishedAt || new Date()
         : null;
 
+    const beforePage = {
+      title: existing.title,
+      slug: existing.slug,
+      summary: existing.summary,
+      status: existing.status,
+      template: existing.template,
+      footerSection: existing.footerSection,
+      metaTitle: existing.seo?.metaTitle || '',
+      metaDescription: existing.seo?.metaDescription || '',
+      contentLength: String(existing.content || '').length,
+    };
+
     Object.assign(existing, payload);
     await existing.save();
+
+    const afterPage = {
+      title: existing.title,
+      slug: existing.slug,
+      summary: existing.summary,
+      status: existing.status,
+      template: existing.template,
+      footerSection: existing.footerSection,
+      metaTitle: existing.seo?.metaTitle || '',
+      metaDescription: existing.seo?.metaDescription || '',
+      contentLength: String(existing.content || '').length,
+    };
+    const changes = diffFlatObjects(beforePage, afterPage, ['title', 'slug', 'status', 'footerSection', 'template', 'metaTitle', 'metaDescription']);
+    if (beforePage.contentLength !== afterPage.contentLength) {
+      changes.push({ field: 'Page Content', from: `${beforePage.contentLength} chars`, to: `${afterPage.contentLength} chars` });
+    }
+    res.locals.auditMeta = {
+      module: 'pages',
+      sectionKey: 'static-pages',
+      sectionLabel: 'Footer → Static Pages',
+      action: 'page.updated',
+      summary: `Updated static page "${existing.title}"`,
+      targetType: 'StaticPage',
+      targetId: String(existing._id),
+      severity: 'info',
+      requiredPermissions: ['frontend.pages', 'frontend.branding'],
+      invalidateNamespaces: ['adminPages', 'pages'],
+      changes,
+    };
 
     res.json({ success: true, page: serializePage(existing) });
   } catch (error) {
@@ -202,6 +261,19 @@ const deleteStaticPage = async (req, res) => {
     if (!page) {
       return res.status(404).json({ success: false, message: 'Page not found.' });
     }
+    res.locals.auditMeta = {
+      module: 'pages',
+      sectionKey: 'static-pages',
+      sectionLabel: 'Footer → Static Pages',
+      action: 'page.deleted',
+      summary: `Deleted static page "${page.title}"`,
+      targetType: 'StaticPage',
+      targetId: String(page._id),
+      severity: 'important',
+      requiredPermissions: ['frontend.pages', 'frontend.branding'],
+      invalidateNamespaces: ['adminPages', 'pages'],
+      changes: [{ field: 'Page', from: page.title, to: 'Deleted' }],
+    };
     res.json({ success: true, message: 'Page deleted successfully.' });
   } catch (error) {
     console.error('deleteStaticPage:', error);
@@ -216,9 +288,24 @@ const toggleStaticPageStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Page not found.' });
     }
 
+    const prevStatus = page.status;
     page.status = page.status === 'published' ? 'draft' : 'published';
     page.publishedAt = page.status === 'published' ? (page.publishedAt || new Date()) : null;
     await page.save();
+
+    res.locals.auditMeta = {
+      module: 'pages',
+      sectionKey: 'static-pages',
+      sectionLabel: 'Footer → Static Pages',
+      action: 'page.status_toggled',
+      summary: `${page.status === 'published' ? 'Published' : 'Unpublished'} page "${page.title}"`,
+      targetType: 'StaticPage',
+      targetId: String(page._id),
+      severity: 'info',
+      requiredPermissions: ['frontend.pages', 'frontend.branding'],
+      invalidateNamespaces: ['adminPages', 'pages'],
+      changes: [{ field: `${page.title} Status`, from: prevStatus, to: page.status }],
+    };
 
     res.json({ success: true, page: serializePage(page) });
   } catch (error) {

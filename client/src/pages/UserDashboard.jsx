@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  PlusCircle, Clock, CheckCircle, FileText, ChevronRight, ChevronDown, Check, Calendar, Search, Filter,
+  PlusCircle, Clock, FileText, ChevronRight, ChevronDown, Check, Calendar, Search, Filter,
   TrendingUp, Globe, ArrowLeft, User, Mail, Smartphone, Download, Users, Star, Pencil, Trash2, ShieldCheck,
   Upload, ExternalLink, LogOut, AlertTriangle, ArrowUpDown, Eye, Plane, X,
 } from "lucide-react";
@@ -215,7 +215,23 @@ const UserDashboard = () => {
   }, []);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState(() => {
+    try {
+      const saved = window.sessionStorage.getItem("vv_dashboard_status_filter");
+      return ["all", "pending", "review", "approved", "rejected", "refunded"].includes(saved)
+        ? saved
+        : "all";
+    } catch {
+      return "all";
+    }
+  });
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem("vv_dashboard_status_filter", statusFilter);
+    } catch {
+      /* ignore */
+    }
+  }, [statusFilter]);
   const [sortBy, setSortBy] = useState(() => {
     try {
       const saved = window.sessionStorage.getItem("vv_dashboard_sort");
@@ -486,8 +502,23 @@ const UserDashboard = () => {
     return undefined;
   };
 
-  const getBookingCategory = (booking, resolvedStatus, allTravelersApproved = false) => {
-    if (booking.status === "approved" || resolvedStatus === "approved" || allTravelersApproved) return "approved";
+  const isBookingRefunded = (booking) =>
+    ["refunded", "partial_refund", "refund_pending"].includes(booking?.paymentStatus) ||
+    Number(booking?.refundAmount || 0) > 0;
+
+  const isBookingRejected = (booking, resolvedStatus = "") => {
+    if (booking?.status === "rejected" || resolvedStatus === "rejected") return true;
+    const travellers = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
+    const tCount = Math.max(1, Number(booking?.travellerCount || 1));
+    return Array.from({ length: tCount }, (_, idx) => idx + 1).some((tNo) => {
+      const td = travellers.find((t) => Number(t.travelerNo) === tNo);
+      return td?.status === "rejected";
+    });
+  };
+
+  const getBookingCategory = (booking, resolvedStatus, hasAnyApprovedTraveler = false) => {
+    if (booking.status === "cancelled") return "cancelled";
+    if (hasAnyApprovedTraveler || booking.status === "approved" || resolvedStatus === "approved") return "approved";
     if (booking.status === "rejected" || resolvedStatus === "rejected") return "rejected";
     if (resolvedStatus === "review") return "review";
     return "pending";
@@ -540,14 +571,14 @@ const UserDashboard = () => {
     );
     const resolvedStatus = resolveApplicationStatus(booking, derivedProgress);
     const travellers = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
-    const tCount = Math.max(1, Number(booking?.travellerCount || 1), travellers.length);
-    const allTravelersApproved =
+    const tCount = Math.max(1, Number(booking?.travellerCount || 1));
+    const hasAnyApprovedTraveler =
       tCount > 0 &&
-      Array.from({ length: tCount }, (_, idx) => idx + 1).every((tNo) => {
+      Array.from({ length: tCount }, (_, idx) => idx + 1).some((tNo) => {
         const td = travellers.find((t) => Number(t.travelerNo) === tNo);
         return td?.status === "approved" || Boolean(td?.visaFilePath);
       });
-    const category = getBookingCategory(booking, resolvedStatus, allTravelersApproved);
+    const category = getBookingCategory(booking, resolvedStatus, hasAnyApprovedTraveler);
     return { booking, derivedProgress, resolvedStatus, category };
   });
 
@@ -636,7 +667,13 @@ const UserDashboard = () => {
         const tokens = rawQ.split(/\s+/).filter(Boolean);
         matchSearch = tokens.every((tok) => searchableText.includes(tok));
       }
-      const matchStatus = statusFilter === "all" || category === statusFilter;
+      const matchStatus =
+        statusFilter === "all" ||
+        (statusFilter === "refunded"
+          ? isBookingRefunded(booking)
+          : statusFilter === "rejected"
+            ? isBookingRejected(booking, resolvedStatus)
+            : category === statusFilter);
 
       let matchTravelRange = true;
       if (travelRange.from || travelRange.to) {
@@ -699,12 +736,9 @@ const UserDashboard = () => {
     approved: enrichedBookings.filter((item) => item.category === "approved").length,
     pending: enrichedBookings.filter((item) => item.category === "pending").length,
     review: enrichedBookings.filter((item) => item.category === "review").length,
-    rejected: enrichedBookings.filter((item) => item.category === "rejected").length,
+    rejected: enrichedBookings.filter(({ booking, resolvedStatus }) => isBookingRejected(booking, resolvedStatus)).length,
+    refunded: enrichedBookings.filter(({ booking }) => isBookingRefunded(booking)).length,
   };
-
-  const urgentBookingItem = enrichedBookings
-    .filter((item) => item.category === "pending")
-    .sort((a, b) => getTravelDaysDelta(a.booking.travelDate) - getTravelDaysDelta(b.booking.travelDate))[0];
 
   const openTravelerModal = (traveler = null) => {
     setEditingTravelerId(traveler?._id || "");
@@ -1059,6 +1093,7 @@ const UserDashboard = () => {
                   { key: "review", label: dashCopy.underReviewLabel || "Under Review", count: stats.review },
                   { key: "approved", label: dashCopy.approvedLabel || "Approved", count: stats.approved },
                   { key: "rejected", label: dashCopy.rejectedFilterLabel || "Rejected", count: stats.rejected },
+                  { key: "refunded", label: dashCopy.refundedFilterLabel || "Refunded", count: stats.refunded },
                 ].map((tab) => (
                   <button
                     key={tab.key}
@@ -1075,54 +1110,6 @@ const UserDashboard = () => {
                 ))}
               </div>
             </div>
-
-            {/* Urgent Action Alert Banner */}
-            {urgentBookingItem ? (
-              <div className="ud-alert">
-                <div className="ud-alert-ic">
-                  <AlertTriangle size={20} />
-                </div>
-                <div className="ud-alert-body">
-                  <strong>
-                    {stats.pending}{" "}
-                    {stats.pending === 1
-                      ? dashCopy.urgentNeedActionSingleText || "application needs your action"
-                      : dashCopy.urgentNeedActionPluralText || "applications need your action"}
-                  </strong>
-                  <p>
-                    {dashCopy.urgentMostUrgentPrefix || "Most urgent:"}{" "}
-                    {urgentBookingItem.booking.countryName || "Visa Application"},{" "}
-                    {dashCopy.urgentTravelPrefix || "travel"}{" "}
-                    {fmtDate(urgentBookingItem.booking.travelDate)}.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="ud-alert-btn"
-                  onClick={() => {
-                    if (urgentBookingItem.booking.paymentStatus !== "completed") {
-                      handlePayClick(urgentBookingItem.booking);
-                    } else {
-                      navigate(`/dashboard/application/${urgentBookingItem.booking._id || urgentBookingItem.booking.id}`);
-                    }
-                  }}
-                >
-                  {urgentBookingItem.booking.paymentStatus !== "completed"
-                    ? `${dashCopy.urgentPayButtonPrefix || "Pay"} ₹${Number(urgentBookingItem.booking.totalAmount ?? urgentBookingItem.booking.fee ?? 0).toLocaleString("en-IN")}`
-                    : dashCopy.urgentUploadDocsButtonText || "Upload docs"}
-                </button>
-              </div>
-            ) : (
-              <div className="ud-alert is-clear">
-                <div className="ud-alert-ic">
-                  <CheckCircle size={20} />
-                </div>
-                <div className="ud-alert-body">
-                  <strong>{dashCopy.allCaughtUpTitle || "You are all caught up"}</strong>
-                  <p>{dashCopy.allCaughtUpSubtitle || "No pending payments or missing documents right now."}</p>
-                </div>
-              </div>
-            )}
 
             {/* My Applications Toolbar & Boarding Pass Cards */}
             <div className="mb-8">
@@ -1228,27 +1215,8 @@ const UserDashboard = () => {
                 </div>
               </div>
 
-              {hasActiveFilters && (
+              {(searchQuery.trim() || travelRange.from || travelRange.to) && (
                 <div className="ud-active-filters" aria-label="Active filters">
-                  {statusFilter !== "all" && (
-                    <button
-                      type="button"
-                      className="ud-filter-chip"
-                      onClick={() => setStatusFilter("all")}
-                    >
-                      <span>
-                        Status:{" "}
-                        {statusFilter === "pending"
-                          ? "Pending Action"
-                          : statusFilter === "review"
-                            ? "Under Review"
-                            : statusFilter === "approved"
-                              ? "Approved"
-                              : "Rejected"}
-                      </span>
-                      <X size={12} />
-                    </button>
-                  )}
                   {searchQuery.trim() && (
                     <button
                       type="button"
@@ -1272,13 +1240,6 @@ const UserDashboard = () => {
                       <X size={12} />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="ud-clear-all-btn"
-                    onClick={clearAllFilters}
-                  >
-                    Clear all
-                  </button>
                 </div>
               )}
 
@@ -1314,34 +1275,68 @@ const UserDashboard = () => {
                 filteredBookings.map(({ booking, derivedProgress, resolvedStatus, category }, i) => {
                   const bookingId = booking._id || booking.id;
                   const amount = Number(booking.totalAmount ?? booking.fee ?? 0);
-                  const isPaid = booking.paymentStatus === "completed";
+                  const isPaid = booking.paymentStatus === "completed" || booking.paymentStatus === "partial_refund";
+                  const isRefunded = booking.paymentStatus === "refunded";
+                  const isPaidOrRefunded = isPaid || isRefunded;
                   const rootDrive = String(booking?.gdriveLink || "").trim();
                   const travellers = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
                   const hasDrive = Boolean(rootDrive) || travellers.some((entry) => String(entry?.gdriveLink || "").trim());
                   const countdown = getTravelCountdownText(booking.travelDate);
-                  const travelDelta = getTravelDaysDelta(booking.travelDate);
-                  const isTravelPassed = !isPaid && travelDelta < 0;
-                  const canUpdateTravelDate = !isPaid && travelDelta <= 0;
 
-                  const tCount = Math.max(1, Number(booking?.travellerCount || 1), travellers.length);
-                  const allTravelersApproved =
-                    tCount > 0 &&
-                    Array.from({ length: tCount }, (_, idx) => idx + 1).every((tNo) => {
-                      const td = travellers.find((t) => Number(t.travelerNo) === tNo);
-                      return td?.status === "approved" || Boolean(td?.visaFilePath);
-                    });
+                  const tCount = Math.max(1, Number(booking?.travellerCount || 1));
+                  const approvedTravelerCount =
+                    tCount > 0
+                      ? Array.from({ length: tCount }, (_, idx) => idx + 1).filter((tNo) => {
+                          const td = travellers.find((t) => Number(t.travelerNo) === tNo);
+                          return td?.status === "approved" || Boolean(td?.visaFilePath);
+                        }).length
+                      : 0;
+                  const rejectedTravelerCount =
+                    tCount > 0
+                      ? Array.from({ length: tCount }, (_, idx) => idx + 1).filter((tNo) => {
+                          const td = travellers.find((t) => Number(t.travelerNo) === tNo);
+                          return td?.status === "rejected";
+                        }).length
+                      : 0;
+                  const cancelledTravelerCount =
+                    tCount > 0
+                      ? Array.from({ length: tCount }, (_, idx) => idx + 1).filter((tNo) => {
+                          const td = travellers.find((t) => Number(t.travelerNo) === tNo);
+                          return td?.status === "cancelled";
+                        }).length
+                      : 0;
+                  const allTravelersApproved = tCount > 0 && approvedTravelerCount === tCount;
+                  const isPartiallyApproved = approvedTravelerCount > 0 && approvedTravelerCount < tCount;
+                  const isPartiallyRejected =
+                    approvedTravelerCount === 0 && rejectedTravelerCount > 0 && rejectedTravelerCount < tCount;
+                  const isPartiallyCancelled =
+                    approvedTravelerCount === 0 &&
+                    rejectedTravelerCount === 0 &&
+                    cancelledTravelerCount > 0 &&
+                    cancelledTravelerCount < tCount;
 
                   const isDocsDone =
                     category === "review" ||
                     category === "approved" ||
                     allTravelersApproved ||
+                    isPartiallyApproved ||
                     Boolean(booking.visaFilePath) ||
                     (uploadSettings.enableFileUpload
                       ? Boolean(derivedProgress.allDocumentsUploaded)
                       : Boolean(derivedProgress.allPassportsUploaded));
-                  const isApproved = category === "approved" || allTravelersApproved;
-                  const stepDone = [true, isPaid, isDocsDone, isApproved, isApproved];
-                  const currentStepIndex = category === "rejected" ? -2 : stepDone.indexOf(false);
+                  const isApproved = category === "approved" || allTravelersApproved || isPartiallyApproved;
+                  const isSettledOrTerminal =
+                    isPaidOrRefunded ||
+                    isApproved ||
+                    booking.status === "cancelled" ||
+                    booking.status === "rejected" ||
+                    category === "rejected";
+                  const travelDelta = getTravelDaysDelta(booking.travelDate);
+                  const isTravelPassed = !isSettledOrTerminal && travelDelta < 0;
+                  const canUpdateTravelDate = !isSettledOrTerminal && travelDelta <= 0;
+                  const isPaymentStepDone = isPaidOrRefunded || isApproved;
+                  const stepDone = [true, isPaymentStepDone, isDocsDone, isApproved, isApproved];
+                  const currentStepIndex = category === "rejected" && !isApproved ? -2 : stepDone.indexOf(false);
                   const stepLabels = [
                     dashCopy.stepAppliedLabel || "Applied",
                     dashCopy.stepPaymentLabel || "Payment",
@@ -1350,16 +1345,67 @@ const UserDashboard = () => {
                     dashCopy.stepVisaLabel || "Visa",
                   ];
 
+                  const hasAnyRefund = isBookingRefunded(booking);
+                  const refundChipLabel =
+                    booking.paymentStatus === "refund_pending"
+                      ? "Refund Pending"
+                      : booking.paymentStatus === "partial_refund"
+                        ? "Partial Refund"
+                        : "Refunded";
+
                   const statusChip =
-                    isApproved
-                      ? { cls: "c-ok", text: dashCopy.approvedLabel || "Approved" }
-                      : category === "rejected"
+                    booking.status === "cancelled"
+                      ? { cls: "c-rej", text: "Cancelled" }
+                      : isPartiallyApproved
+                        ? { cls: "c-ok", text: `${approvedTravelerCount}/${tCount} Approved` }
+                        : allTravelersApproved || (isApproved && rejectedTravelerCount === 0)
+                          ? { cls: "c-ok", text: dashCopy.approvedLabel || "Approved" }
+                          : category === "rejected" || rejectedTravelerCount === tCount
+                            ? { cls: "c-rej", text: dashCopy.rejectedFilterLabel || "Rejected" }
+                            : isPartiallyRejected
+                              ? { cls: "c-rej", text: `${rejectedTravelerCount}/${tCount} Rejected` }
+                              : isPartiallyCancelled
+                                ? { cls: "c-rej", text: `${cancelledTravelerCount}/${tCount} Cancelled` }
+                                : isRefunded
+                                  ? { cls: "c-rev", text: "Refunded" }
+                                  : category === "review"
+                                    ? { cls: "c-rev", text: dashCopy.underReviewLabel || "Under Review" }
+                                    : booking.paymentStatus === "failed"
+                                      ? { cls: "c-rej", text: "Payment Failed" }
+                                      : !isPaid && booking.lastPaymentAttempt?.status === "cancelled"
+                                        ? { cls: "c-pend", text: "Payment Cancelled" }
+                                        : !isPaid
+                                          ? { cls: "c-pend", text: dashCopy.pendingPaymentChipText || "Pending payment" }
+                                          : { cls: "c-pend", text: dashCopy.documentsPendingChipText || "Documents pending" };
+
+                  const approvedFilterChip =
+                    approvedTravelerCount > 0 && approvedTravelerCount < tCount
+                      ? { cls: "c-ok", text: `${approvedTravelerCount}/${tCount} Approved` }
+                      : allTravelersApproved || (isApproved && rejectedTravelerCount === 0)
+                        ? { cls: "c-ok", text: dashCopy.approvedLabel || "Approved" }
+                        : null;
+
+                  const rejectedFilterChip =
+                    rejectedTravelerCount > 0 && rejectedTravelerCount < tCount
+                      ? { cls: "c-rej", text: `${rejectedTravelerCount}/${tCount} Rejected` }
+                      : category === "rejected" || rejectedTravelerCount === tCount || booking.status === "rejected"
                         ? { cls: "c-rej", text: dashCopy.rejectedFilterLabel || "Rejected" }
-                        : category === "review"
-                          ? { cls: "c-rev", text: dashCopy.underReviewLabel || "Under Review" }
-                          : !isPaid
-                            ? { cls: "c-pend", text: dashCopy.pendingPaymentChipText || "Pending payment" }
-                            : { cls: "c-pend", text: dashCopy.documentsPendingChipText || "Documents pending" };
+                        : null;
+
+                  let displayedChips = [];
+                  if (statusFilter === "approved" && approvedFilterChip) {
+                    displayedChips = [approvedFilterChip];
+                  } else if (statusFilter === "rejected" && rejectedFilterChip) {
+                    displayedChips = [rejectedFilterChip];
+                  } else {
+                    displayedChips = [statusChip];
+                    if (isPartiallyApproved && rejectedFilterChip) {
+                      displayedChips.push(rejectedFilterChip);
+                    }
+                    if (hasAnyRefund && statusChip.text !== "Refunded") {
+                      displayedChips.push({ cls: "c-rev", text: refundChipLabel });
+                    }
+                  }
 
                   return (
                     <motion.article
@@ -1380,7 +1426,11 @@ const UserDashboard = () => {
                         />
                         <h3>{booking.countryName || "Unknown Country"}</h3>
                         <div className="ud-chips">
-                          <span className={`ud-chip ${statusChip.cls}`}>{statusChip.text}</span>
+                          {displayedChips.map((chip, idx) => (
+                            <span key={`${chip.text}-${idx}`} className={`ud-chip ${chip.cls}`}>
+                              {chip.text}
+                            </span>
+                          ))}
                         </div>
                       </div>
 
@@ -1435,49 +1485,8 @@ const UserDashboard = () => {
 
                       {/* Right: Price, Countdown & CTAs */}
                       <div className="ud-br">
-                        <div
-                          className="group relative inline-flex flex-col items-end z-10 hover:z-50"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="ud-price cursor-default">
-                            ₹{amount.toLocaleString("en-IN")}
-                          </div>
-                          <div className="pointer-events-none invisible absolute right-0 top-full z-30 mt-2 w-64 translate-y-1 rounded-2xl border border-cyan/20 bg-surface px-3 py-3 text-left opacity-0 shadow-[0_18px_40px_-20px_rgba(0,212,255,0.28)] transition duration-200 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100">
-                            <div className="space-y-2 text-xs">
-                              <div className="flex items-center justify-between gap-3 text-text-secondary">
-                                <span>
-                                  {dashCopy.govFeeLabel || "Government Fee"}
-                                  {Number(booking.travellerCount || 1) > 1 ? ` x${Number(booking.travellerCount || 1)}` : ""}
-                                </span>
-                                <span className="font-semibold text-text-primary">
-                                  ₹{Number(booking.governmentFeeTotal || 0).toLocaleString("en-IN")}
-                                </span>
-                              </div>
-                              <div className="flex items-center justify-between gap-3 text-text-secondary">
-                                <span>
-                                  {dashCopy.serviceFeeLabel || "Our Service Fee"}
-                                  {Number(booking.travellerCount || 1) > 1 ? ` x${Number(booking.travellerCount || 1)}` : ""}
-                                </span>
-                                <span className="font-semibold text-text-primary">
-                                  ₹{Number(booking.serviceFeeTotal || 0).toLocaleString("en-IN")}
-                                </span>
-                              </div>
-                              <div className="flex items-center justify-between gap-3 text-text-secondary">
-                                <span>{dashCopy.gstLabel || "GST"}</span>
-                                <span className="font-semibold text-text-primary">
-                                  ₹{Number(booking.gstAmount || 0).toLocaleString("en-IN")}
-                                </span>
-                              </div>
-                              <div className="border-t border-border pt-2">
-                                <div className="flex items-center justify-between gap-3">
-                                  <span className="font-semibold text-text-primary">{dashCopy.totalAmountLabel || "Total Amount"}</span>
-                                  <span className="font-bold text-cyan">
-                                    ₹{amount.toLocaleString("en-IN")}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
+                        <div className="ud-price">
+                          ₹{amount.toLocaleString("en-IN")}
                         </div>
 
                         {isTravelPassed ? (
@@ -1487,15 +1496,20 @@ const UserDashboard = () => {
                         )}
 
                         <div className="ud-cta" onClick={(e) => e.stopPropagation()}>
-                          {!isPaid ? (
+                          {!isSettledOrTerminal ? (
                             <button
                               type="button"
                               className="ud-btn pri"
                               onClick={() => handlePayClick(booking)}
                             >
-                              {dashCopy.urgentPayButtonPrefix || "Pay"} ₹{amount.toLocaleString("en-IN")}
+                              {booking.paymentStatus === "failed"
+                                ? "Retry Payment"
+                                : booking.lastPaymentAttempt?.status === "cancelled"
+                                  ? "Complete Payment"
+                                  : dashCopy.urgentPayButtonPrefix || "Pay"}{" "}
+                              ₹{amount.toLocaleString("en-IN")}
                             </button>
-                          ) : category === "pending" ? (
+                          ) : isPaid && category === "pending" ? (
                             <button
                               type="button"
                               className="ud-btn pri"

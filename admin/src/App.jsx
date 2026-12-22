@@ -2,14 +2,88 @@ import { useEffect } from "react";
 import { BrowserRouter } from "react-router-dom";
 import AppRoutes from "./routes/AppRoutes";
 import { useUIStore } from "./store/uiStore";
-import { api } from "./store/authStore";
+import {
+  api,
+  useAuthStore,
+  ADMIN_TOKEN_KEY,
+  ADMIN_SESSION_EXPIRED_MESSAGE,
+  getEffectiveSessionExpiresAt,
+} from "./store/authStore";
 import { CheckCircle, AlertCircle, Info, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 function App() {
-  const { toast, hideToast } = useUIStore();
+  const { toast, hideToast, showToast } = useUIStore();
+  const {
+    isAuthenticated,
+    sessionExpiresAt,
+    enforceSessionTimeout,
+    syncSessionFromServer,
+    logout,
+  } = useAuthStore();
   const configuredBase = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
   const routerBase = configuredBase && configuredBase !== "/" ? configuredBase : undefined;
+
+  // Sync session expiration with backend once when authenticated
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    syncSessionFromServer();
+  }, [isAuthenticated, syncSessionFromServer]);
+
+  // Enforce strict 24-hour Admin session timeout (timer + tab focus/wake + cross-tab sync)
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+
+    const handleTimeoutCheck = () => {
+      const expired = enforceSessionTimeout();
+      if (expired) {
+        showToast(ADMIN_SESSION_EXPIRED_MESSAGE, "error");
+      }
+      return expired;
+    };
+
+    if (handleTimeoutCheck()) return undefined;
+
+    const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+    const effectiveExpiry = getEffectiveSessionExpiresAt(sessionExpiresAt, token);
+    let logoutTimer;
+
+    if (effectiveExpiry) {
+      const remainingMs = Math.max(0, effectiveExpiry - Date.now());
+      // Clamp to 32-bit signed max for setTimeout safety
+      const safeDelay = Math.min(remainingMs, 2147483647);
+      logoutTimer = window.setTimeout(handleTimeoutCheck, safeDelay);
+    }
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "hidden") return;
+      handleTimeoutCheck();
+    };
+
+    const onStorageChange = (e) => {
+      if (e.key === ADMIN_TOKEN_KEY && !e.newValue) {
+        logout(ADMIN_SESSION_EXPIRED_MESSAGE);
+      }
+    };
+
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    window.addEventListener("storage", onStorageChange);
+
+    return () => {
+      if (logoutTimer) window.clearTimeout(logoutTimer);
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      window.removeEventListener("storage", onStorageChange);
+    };
+  }, [
+    isAuthenticated,
+    sessionExpiresAt,
+    enforceSessionTimeout,
+    syncSessionFromServer,
+    logout,
+    showToast,
+  ]);
 
   // Sync dynamic favicon from server SEO settings
   useEffect(() => {

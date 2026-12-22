@@ -645,6 +645,7 @@ const ApplicationDetails = () => {
   const [bookingLoaded, setBookingLoaded] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsModalOpen, setTermsModalOpen] = useState(false);
+  const [termsPromptAndPay, setTermsPromptAndPay] = useState(false);
   const [termsPage, setTermsPage] = useState(null);
   const [termsPageLoading, setTermsPageLoading] = useState(false);
   const [termsPageError, setTermsPageError] = useState("");
@@ -1110,8 +1111,22 @@ const ApplicationDetails = () => {
   }, [booking?.applicantNotesHistory, bookingApplicantNotes]);
   const activeApplicantNotes = applicantNotesDraft;
   const showLegacyUploadSections = false;
-  const hashRequestedUploadSection = (location.hash || "").replace(/^#/, "") === "document-upload-section";
-  const canUploadDocuments = booking?.status !== "approved" && booking?.status !== "rejected";
+  const hashTarget = (location.hash || "").replace(/^#/, "");
+  const hashRequestedUploadSection = hashTarget === "document-upload-section";
+  const hashRequestedPaySection = hashTarget === "pay";
+
+  useEffect(() => {
+    if (!hashRequestedPaySection) return;
+    const t = window.setTimeout(() => {
+      inlinePayCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [hashRequestedPaySection, booking?._id]);
+  const canUploadDocuments =
+    booking?.status !== "approved" &&
+    booking?.status !== "rejected" &&
+    booking?.status !== "cancelled" &&
+    booking?.paymentStatus !== "refunded";
   const canSaveApplicantNotes =
     booking?.status === "pending" ||
     booking?.status === "review" ||
@@ -2181,10 +2196,11 @@ const ApplicationDetails = () => {
   };
 
   const handleOpenPaymentTerms = () => {
+    setTermsPromptAndPay(false);
     setTermsModalOpen(true);
   };
 
-  const handleProceedToPaymentSummary = async () => {
+  const handleProceedToPaymentSummary = async ({ bypassTermsCheck = false } = {}) => {
     if (booking?.paymentStatus !== "completed" && getTravelDaysDelta(booking?.travelDate) < 0) {
       openChangeDateModal(booking, {
         openPayAfterSave: true,
@@ -2192,8 +2208,9 @@ const ApplicationDetails = () => {
       });
       return;
     }
-    if (!termsAccepted) {
-      showToast("Please accept the terms and conditions.", "error");
+    if (!bypassTermsCheck && !termsAccepted) {
+      setTermsPromptAndPay(true);
+      setTermsModalOpen(true);
       return;
     }
     if (!razorpayReady) {
@@ -2234,19 +2251,48 @@ const ApplicationDetails = () => {
         description: `${applicationForPayment?.countryName || "Visa"} - service fee`,
         applicantName: user?.name || "Applicant",
         applicantEmail: user?.email || "",
-        onSuccess: () => {
+        onSuccess: async () => {
           setTermsModalOpen(false);
+          try {
+            const { data: refreshed } = await api.get(`/users/applications/${encodeURIComponent(appId)}`);
+            if (refreshed?.application) {
+              setLiveBooking(refreshed.application);
+              updateBookingDetails(appId, refreshed.application);
+            }
+          } catch {
+            /* non-blocking */
+          }
+          await fetchUserApplications().catch(() => {});
           showToast("Payment successful!", "success");
           navigate(`/dashboard/application/${encodeURIComponent(appId)}`, { replace: true });
         },
-        onDismiss: () => {
+        onDismiss: async () => {
           setTermsModalOpen(false);
-          showToast("Payment was not completed. You can continue from this page anytime.", "info");
+          try {
+            const { data: refreshed } = await api.get(`/users/applications/${encodeURIComponent(appId)}`);
+            if (refreshed?.application) {
+              setLiveBooking(refreshed.application);
+              updateBookingDetails(appId, refreshed.application);
+            }
+          } catch {
+            /* non-blocking */
+          }
+          await fetchUserApplications().catch(() => {});
+          showToast("Payment was not completed. Your draft is saved and you can retry anytime.", "info");
         },
-        onFailure: (message) => {
+        onFailure: async (message) => {
           setTermsModalOpen(false);
-          showToast(message || "Payment could not be started.", "error");
-          navigate(`/dashboard?payment=failed&applicationId=${encodeURIComponent(appId)}`, { replace: true });
+          try {
+            const { data: refreshed } = await api.get(`/users/applications/${encodeURIComponent(appId)}`);
+            if (refreshed?.application) {
+              setLiveBooking(refreshed.application);
+              updateBookingDetails(appId, refreshed.application);
+            }
+          } catch {
+            /* non-blocking */
+          }
+          await fetchUserApplications().catch(() => {});
+          showToast(message || "Payment failed. Your application is saved — please retry.", "error");
         },
       });
     } catch (err) {
@@ -2304,12 +2350,37 @@ const ApplicationDetails = () => {
     return !selectedPassport && hasEffectiveTravelerDocument(tNo, "passport", savedDocuments);
   }).length;
   const travellerDocsArr = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
-  const allTravelersApproved =
-    travelerCount > 0 &&
-    Array.from({ length: travelerCount }, (_, i) => i + 1).every((tNo) => {
-      const td = travellerDocsArr.find((t) => Number(t.travelerNo) === tNo);
-      return td?.status === "approved" || Boolean(td?.visaFilePath);
-    });
+  const approvedTravelersCount =
+    travelerCount > 0
+      ? Array.from({ length: travelerCount }, (_, i) => i + 1).filter((tNo) => {
+          const td = travellerDocsArr.find((t) => Number(t.travelerNo) === tNo);
+          return td?.status === "approved" || Boolean(td?.visaFilePath);
+        }).length
+      : 0;
+  const rejectedTravelersCount =
+    travelerCount > 0
+      ? Array.from({ length: travelerCount }, (_, i) => i + 1).filter((tNo) => {
+          const td = travellerDocsArr.find((t) => Number(t.travelerNo) === tNo);
+          return td?.status === "rejected";
+        }).length
+      : 0;
+  const cancelledTravelersCount =
+    travelerCount > 0
+      ? Array.from({ length: travelerCount }, (_, i) => i + 1).filter((tNo) => {
+          const td = travellerDocsArr.find((t) => Number(t.travelerNo) === tNo);
+          return td?.status === "cancelled";
+        }).length
+      : 0;
+  const allTravelersApproved = travelerCount > 0 && approvedTravelersCount === travelerCount;
+  const isPartiallyApproved = approvedTravelersCount > 0 && approvedTravelersCount < travelerCount;
+  const allTravelersRejected = travelerCount > 0 && rejectedTravelersCount === travelerCount;
+  const isPartiallyRejected =
+    approvedTravelersCount === 0 && rejectedTravelersCount > 0 && rejectedTravelersCount < travelerCount;
+  const isPartiallyCancelled =
+    approvedTravelersCount === 0 &&
+    rejectedTravelersCount === 0 &&
+    cancelledTravelersCount > 0 &&
+    cancelledTravelersCount < travelerCount;
   const allTravelersHaveVisa =
     travelerCount > 0 &&
     Array.from({ length: travelerCount }, (_, i) => i + 1).every((tNo) => {
@@ -2317,17 +2388,46 @@ const ApplicationDetails = () => {
       return Boolean(td?.visaFilePath);
     });
 
-  const isPaymentDone = booking.paymentStatus === "completed";
+  const isPaymentDone = booking.paymentStatus === "completed" || booking.paymentStatus === "partial_refund";
+  const isRefunded = booking.paymentStatus === "refunded";
+  const isPartialRefund = booking.paymentStatus === "partial_refund";
+  const isPaidOrRefunded = isPaymentDone || isRefunded;
+  const isPaymentFailed = !isPaidOrRefunded && booking.paymentStatus === "failed";
+  const isPaymentCancelled =
+    !isPaidOrRefunded &&
+    booking.paymentStatus === "pending_payment" &&
+    booking.lastPaymentAttempt?.status === "cancelled";
+  const hasUnsuccessfulPaymentAttempt = isPaymentFailed || isPaymentCancelled;
+  const refundedAmountValue = Number(
+    booking.refundAmount || (isRefunded ? (booking.totalAmount ?? booking.fee ?? 0) : 0)
+  );
+  const hasRefund = isRefunded || isPartialRefund || refundedAmountValue > 0;
+  const effectiveBookingStatus =
+    allTravelersApproved && booking.status !== "rejected" && booking.status !== "cancelled"
+      ? "approved"
+      : isPartiallyApproved && booking.status !== "cancelled"
+        ? "partial_approved"
+        : allTravelersRejected
+          ? "rejected"
+          : booking.status;
+  const isApprovedOrVisaReady =
+    effectiveBookingStatus === "approved" ||
+    effectiveBookingStatus === "partial_approved" ||
+    Boolean(booking.visaFilePath);
+  const isTerminalOrSettled =
+    isPaidOrRefunded ||
+    isApprovedOrVisaReady ||
+    effectiveBookingStatus === "cancelled" ||
+    effectiveBookingStatus === "rejected";
   const travelDelta = getTravelDaysDelta(booking.travelDate);
-  const isTravelDatePassed = !isPaymentDone && travelDelta < 0;
-  const canUpdateTravelDate = !isPaymentDone && travelDelta <= 0;
+  const isTravelDatePassed = !isTerminalOrSettled && travelDelta < 0;
+  const canUpdateTravelDate = !isTerminalOrSettled && travelDelta <= 0;
   const isDocsDone = allTravelersComplete || (uploadedPassportCount === travelerCount && (!uploadSettings.enableGDriveUpload || driveLinkSaved));
-  const isApprovedOrVisaReady = booking.status === "approved" || Boolean(booking.visaFilePath) || allTravelersApproved;
-  const isVisaStepComplete = Boolean(booking.visaFilePath) || allTravelersHaveVisa || allTravelersApproved;
+  const isVisaStepComplete = Boolean(booking.visaFilePath) || allTravelersHaveVisa || allTravelersApproved || isPartiallyApproved;
   const isDocsStepDone = isDocsDone || isApprovedOrVisaReady;
-  const progressStepsDone = [true, isPaymentDone, isDocsStepDone, isApprovedOrVisaReady, isVisaStepComplete];
+  const isPaymentStepDone = isPaidOrRefunded || isApprovedOrVisaReady;
+  const progressStepsDone = [true, isPaymentStepDone, isDocsStepDone, isApprovedOrVisaReady, isVisaStepComplete];
   const activeProgressIndex = progressStepsDone.indexOf(false);
-  const effectiveBookingStatus = allTravelersApproved && booking.status !== "rejected" ? "approved" : booking.status;
 
   const firstTravelerDoc = travellerDocsArr.find((t) => Number(t.travelerNo) === 1);
   const anyTravelerHasOwnVisa = travellerDocsArr.some((t) => Boolean(t?.visaFilePath));
@@ -2342,23 +2442,45 @@ const ApplicationDetails = () => {
     (travelerCount === 1 ? firstTravelerDoc?.visaFileName : "") ||
     (topSingleVisaPath ? topSingleVisaPath.split("/").pop() : "visa.pdf");
   const statusChipClass =
-    effectiveBookingStatus === "approved"
+    effectiveBookingStatus === "approved" || effectiveBookingStatus === "partial_approved"
       ? "c-ok"
-      : effectiveBookingStatus === "rejected"
+      : effectiveBookingStatus === "rejected" ||
+          effectiveBookingStatus === "cancelled" ||
+          isPartiallyRejected ||
+          isPartiallyCancelled ||
+          isPaymentFailed
         ? "c-err"
-        : isPaymentDone
+        : detailsHeaderStatus === "review"
           ? "c-rev"
-          : "c-pay";
+          : detailsHeaderStatus === "doc_pending" || detailsHeaderStatus === "drive_link_pending"
+            ? "c-doc"
+            : isPaymentDone
+              ? "c-rev"
+              : "c-pay";
   const statusChipLabel =
     effectiveBookingStatus === "approved"
       ? dashCopy.approvedLabel || "Approved"
-      : effectiveBookingStatus === "rejected"
-        ? dashCopy.rejectedFilterLabel || "Rejected"
-        : detailsHeaderStatus === "pending_payment"
-          ? dashCopy.pendingPaymentChipText || "Pending Payment"
-          : detailsHeaderStatus === "under_review" || isPaymentDone
-            ? dashCopy.underReviewLabel || "Under Review"
-            : dashCopy.detailsPendingUploadDocText || "Pending Upload Doc";
+      : effectiveBookingStatus === "partial_approved"
+        ? `${approvedTravelersCount}/${travelerCount} Approved`
+        : effectiveBookingStatus === "cancelled"
+          ? "Cancelled"
+          : effectiveBookingStatus === "rejected"
+            ? dashCopy.rejectedFilterLabel || "Rejected"
+            : isPartiallyRejected
+              ? `${rejectedTravelersCount}/${travelerCount} Rejected`
+              : isPartiallyCancelled
+                ? `${cancelledTravelersCount}/${travelerCount} Cancelled`
+                : booking.paymentStatus === "refunded"
+                  ? "Refunded"
+                  : isPaymentFailed
+                    ? "Payment Failed"
+                    : isPaymentCancelled
+                      ? "Payment Cancelled"
+                      : detailsHeaderStatus === "pending_payment"
+                        ? dashCopy.pendingPaymentChipText || "Pending Payment"
+                        : detailsHeaderStatus === "review" || detailsHeaderStatus === "under_review"
+                          ? dashCopy.underReviewLabel || "Under Review"
+                          : dashCopy.detailsPendingUploadDocText || "Pending Upload Doc";
   const requiredDriveDocs = visibleRequiredDocFields.filter((field) => field.key !== "passport");
   const optionalDriveDocs = visibleOtherDocFields;
 
@@ -2398,7 +2520,7 @@ const ApplicationDetails = () => {
 
   const handleRemoveTraveler = async (targetNo, targetName) => {
     const appId = booking?._id || booking?.id;
-    if (!appId || travelerCount <= 1 || isPaymentDone) return;
+    if (!appId || travelerCount <= 1 || isTerminalOrSettled) return;
     setRemovingTravelerNo(targetNo);
     try {
       const { data } = await api.put(`/users/applications/${appId}`, {
@@ -2479,8 +2601,17 @@ const ApplicationDetails = () => {
               </div>
             </div>
 
-            <div className="my-2.5">
+            <div className="my-2.5 flex flex-wrap items-center gap-2">
               <span className={`ad-chip ${statusChipClass}`}>{statusChipLabel}</span>
+              {hasRefund && statusChipLabel !== "Refunded" && (
+                <span className={`ad-chip ${booking.paymentStatus === "refund_pending" ? "c-pay" : "c-ok"}`}>
+                  {booking.paymentStatus === "refund_pending"
+                    ? "Refund Pending"
+                    : isPartialRefund
+                      ? "Partial Refund"
+                      : "Refunded"}
+                </span>
+              )}
             </div>
 
             <div className="ad-rows">
@@ -2508,11 +2639,19 @@ const ApplicationDetails = () => {
                 <span>{dashCopy.detailsReturnDateLabel || "Return Date"}</span>
                 <b>{booking.returnDate ? formatOrdinalDate(booking.returnDate) : (dashCopy.detailsNotSpecifiedText || "Not specified")}</b>
               </div>
-              {isPaymentDone && (
+              {isPaidOrRefunded && (
                 <>
                   <div>
                     <span>{dashCopy.detailsPaymentStatusLabel || "Payment Status"}</span>
-                    <b>{dashCopy.detailsPaymentCompletedText || "Completed"}</b>
+                    <b>
+                      {isRefunded
+                        ? "Refunded"
+                        : isPartialRefund
+                          ? "Partial Refund"
+                          : booking.paymentStatus === "refund_pending"
+                            ? "Refund Pending"
+                            : (dashCopy.detailsPaymentCompletedText || "Completed")}
+                    </b>
                   </div>
                   <div>
                     <span>{dashCopy.detailsTransactionIdLabel || "Transaction ID"}</span>
@@ -2524,6 +2663,18 @@ const ApplicationDetails = () => {
                   </div>
                 </>
               )}
+              {!isPaidOrRefunded && (
+                <div>
+                  <span>{dashCopy.detailsPaymentStatusLabel || "Payment Status"}</span>
+                  <b>
+                    {isPaymentFailed
+                      ? "Payment Failed"
+                      : isPaymentCancelled
+                        ? "Checkout Cancelled"
+                        : "Pending Payment"}
+                  </b>
+                </div>
+              )}
               <div>
                 <span>{dashCopy.detailsTravellersLabel || "Travellers"}</span>
                 <b>{travelerCount}</b>
@@ -2531,48 +2682,57 @@ const ApplicationDetails = () => {
             </div>
 
             <div className="mt-3.5">
-              <div className="group relative inline-block">
-                <div className="text-xs opacity-80">
-                  {isPaymentDone ? (dashCopy.detailsAmountPaidLabel || "Amount paid") : (dashCopy.detailsAmountDueLabel || "Amount due")}
+              <div className="inline-block">
+                <div className="relative inline-flex items-center gap-1.5 text-xs">
+                  <span className="text-white/90">
+                    {isPaidOrRefunded ? (dashCopy.detailsAmountPaidLabel || "Amount paid") : (dashCopy.detailsAmountDueLabel || "Amount due")}
+                  </span>
+                  <span
+                    tabIndex={0}
+                    aria-label="Fee breakdown"
+                    className="peer inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border border-white/50 text-white/90 transition hover:bg-white/20 hover:text-white focus:outline-none"
+                  >
+                    <Info size={11} />
+                  </span>
+                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 ml-2.5 w-64 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-left text-[#1e293b] opacity-0 shadow-xl transition duration-200 peer-hover:visible peer-hover:opacity-100 peer-focus:visible peer-focus:opacity-100">
+                    <div className="space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-3 text-[#475569]">
+                        <span>
+                          {dashCopy.govFeeLabel || "Government Fee"}
+                          {travelerCount > 1 ? ` x${travelerCount}` : ""}
+                        </span>
+                        <span className="font-semibold text-[#0f172a]">
+                          {"\u20B9"}{Number(booking.governmentFeeTotal || 0).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 text-[#475569]">
+                        <span>
+                          {dashCopy.serviceFeeLabel || "Our Service Fee"}
+                          {travelerCount > 1 ? ` x${travelerCount}` : ""}
+                        </span>
+                        <span className="font-semibold text-[#0f172a]">
+                          {"\u20B9"}{Number(booking.serviceFeeTotal || 0).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 text-[#475569]">
+                        <span>{dashCopy.gstLabel || "GST"}</span>
+                        <span className="font-semibold text-[#0f172a]">
+                          {"\u20B9"}{Number(booking.gstAmount || 0).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <div className="border-t border-slate-200 pt-2 flex items-center justify-between gap-3 font-bold text-[#0f172a]">
+                        <span>{dashCopy.totalAmountLabel || "Total Amount"}</span>
+                        <span>{"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div className="ad-big cursor-default">
                   {"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}
                 </div>
-                <div className="pointer-events-none invisible absolute left-0 top-full z-30 mt-1 w-64 rounded-2xl border border-black/10 bg-[var(--bg,#ecdfc7)] px-3.5 py-3 text-left text-[var(--ink,#2b2a1e)] opacity-0 shadow-xl transition duration-200 group-hover:visible group-hover:opacity-100">
-                  <div className="space-y-2 text-xs">
-                    <div className="flex items-center justify-between gap-3 opacity-80">
-                      <span>
-                        {dashCopy.govFeeLabel || "Government Fee"}
-                        {travelerCount > 1 ? ` x${travelerCount}` : ""}
-                      </span>
-                      <span className="font-semibold">
-                        {"\u20B9"}{Number(booking.governmentFeeTotal || 0).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 opacity-80">
-                      <span>
-                        {dashCopy.serviceFeeLabel || "Our Service Fee"}
-                        {travelerCount > 1 ? ` x${travelerCount}` : ""}
-                      </span>
-                      <span className="font-semibold">
-                        {"\u20B9"}{Number(booking.serviceFeeTotal || 0).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 opacity-80">
-                      <span>{dashCopy.gstLabel || "GST"}</span>
-                      <span className="font-semibold">
-                        {"\u20B9"}{Number(booking.gstAmount || 0).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <div className="border-t border-black/15 pt-2 flex items-center justify-between gap-3 font-bold">
-                      <span>{dashCopy.totalAmountLabel || "Total Amount"}</span>
-                      <span>{"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}</span>
-                    </div>
-                  </div>
-                </div>
               </div>
 
-              {isPaymentDone && (
+              {isPaidOrRefunded && (
                 <button
                   type="button"
                   onClick={handleDownloadReceipt}
@@ -2605,7 +2765,16 @@ const ApplicationDetails = () => {
                 </button>
               )}
 
-              {!isPaymentDone && (
+              {!hasRefund && effectiveBookingStatus === "cancelled" && (
+                <div className="mb-3 rounded-[14px] border border-white/15 bg-white/12 p-3.5 text-xs leading-relaxed text-white">
+                  <strong>Application Cancelled</strong>
+                  {booking.refundReason || booking.adminRemark ? (
+                    <div className="mt-1 opacity-90">{booking.refundReason || booking.adminRemark}</div>
+                  ) : null}
+                </div>
+              )}
+
+              {!isTerminalOrSettled && (
                 <div ref={inlinePayCardRef} className="flex flex-col gap-2.5">
                   <label className="ad-terms">
                     <input
@@ -2632,7 +2801,13 @@ const ApplicationDetails = () => {
                     ) : (
                       <CreditCard size={16} />
                     )}
-                    {summarySyncing || paying ? "Processing..." : (dashCopy.detailsProceedToPaymentText || "Proceed to Payment")}
+                    {summarySyncing || paying
+                      ? "Processing..."
+                      : isPaymentFailed
+                        ? "Retry Payment"
+                        : isPaymentCancelled
+                          ? "Complete Payment"
+                          : (dashCopy.detailsProceedToPaymentText || "Proceed to Payment")}
                   </button>
                 </div>
               )}
@@ -2798,6 +2973,386 @@ const ApplicationDetails = () => {
               </ol>
             </section>
 
+            {/* Payment Unsuccessful / Cancelled Card (Right Column) */}
+            {hasUnsuccessfulPaymentAttempt && !isTerminalOrSettled && (() => {
+              const dueValue = Number(booking.totalAmount ?? booking.fee ?? 0);
+              const attemptInfo = booking.lastPaymentAttempt || {};
+              const attemptReason = String(attemptInfo.reason || "").trim();
+              const attemptPaymentId = String(attemptInfo.paymentId || "").trim();
+              const attemptDate = attemptInfo.attemptedAt ? formatOrdinalDate(attemptInfo.attemptedAt) : "";
+
+              return (
+                <section className="ad-card ad-sec" aria-label="Payment Incomplete">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div>
+                      <h2 className="ad-sh" style={{ margin: 0 }}>
+                        <AlertTriangle size={20} />
+                        {isPaymentFailed ? "Payment Unsuccessful" : "Payment Incomplete"}
+                      </h2>
+                      <p className="text-xs opacity-75 mt-0.5 pl-8">
+                        {isPaymentFailed
+                          ? "Your payment could not be completed. Your visa details are safely saved — retry anytime."
+                          : "Checkout was closed before payment was completed. Your draft is saved — complete payment anytime."}
+                      </p>
+                    </div>
+                    <span className={`ad-chip ${isPaymentFailed ? "c-err" : "c-pay"}`}>
+                      {isPaymentFailed ? "Payment Failed" : "Checkout Cancelled"}
+                    </span>
+                  </div>
+
+                  <div className="ad-ledger">
+                    <div className="ad-ledger-group">
+                      <div className="ad-ledger-row">
+                        <span className="ad-ledger-lbl">Amount due</span>
+                        <span className="ad-ledger-val" style={{ fontWeight: 700 }}>
+                          {"\u20B9"}{dueValue.toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      {attemptDate && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Attempted on</span>
+                          <span className="ad-ledger-val">{attemptDate}</span>
+                        </div>
+                      )}
+                      {attemptReason && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Reason</span>
+                          <span className="ad-ledger-val" style={{ whiteSpace: "normal", flexShrink: 1 }}>
+                            {attemptReason}
+                          </span>
+                        </div>
+                      )}
+                      {attemptPaymentId && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Attempted payment ID</span>
+                          <span className="ad-ledger-val mono">{attemptPaymentId}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="ad-ledger-group ad-ledger-section-rule" style={{ gap: "12px" }}>
+                      <p className="text-xs opacity-75">
+                        If any amount was debited, your bank automatically refunds it within 5–7 business days.
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <label
+                          className="flex items-start gap-2.5 text-xs cursor-pointer select-none min-w-0 flex-1"
+                          style={{ color: "var(--ad-ink)" }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={termsAccepted}
+                            onChange={(e) => setTermsAccepted(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#5f7a38]"
+                          />
+                          <span className="leading-relaxed">
+                            {dashCopy.detailsTermsPrefixText || "I agree to the"}{" "}
+                            <button
+                              type="button"
+                              onClick={handleOpenPaymentTerms}
+                              className="font-bold underline underline-offset-2 cursor-pointer"
+                              style={{ color: "var(--ad-ac-d)" }}
+                            >
+                              {dashCopy.detailsTermsLinkText || "Terms & Conditions"}
+                            </button>{" "}
+                            {dashCopy.detailsTermsSuffixText || "and understand that the amount above covers service charges only."}
+                          </span>
+                        </label>
+                        <button
+                          type="button"
+                          className="ad-btn pri sm shrink-0"
+                          disabled={summarySyncing || paying || docUploading}
+                          onClick={() => {
+                            if (!termsAccepted) {
+                              setTermsPromptAndPay(true);
+                              setTermsModalOpen(true);
+                              return;
+                            }
+                            handleProceedToPaymentSummary();
+                          }}
+                        >
+                          {summarySyncing || paying ? (
+                            <Loader2 size={15} className="animate-spin" />
+                          ) : (
+                            <CreditCard size={15} />
+                          )}
+                          {summarySyncing || paying
+                            ? "Processing..."
+                            : isPaymentFailed
+                              ? `Retry Payment (\u20B9${dueValue.toLocaleString("en-IN")})`
+                              : `Complete Payment (\u20B9${dueValue.toLocaleString("en-IN")})`}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
+
+            {/* Dedicated Refund Summary Card (Right Column) */}
+            {hasRefund && (() => {
+              const govtFeePaid = Number(booking.governmentFeeTotal || 0);
+              const serviceFeePaid = Number(booking.serviceFeeTotal || 0);
+              const gstPaid = Number(booking.gstAmount || 0);
+              const gstRateVal = Number(booking.gstRate ?? 18);
+              const hasFeeBreakdown = govtFeePaid + serviceFeePaid + gstPaid > 0;
+
+              const hasExplicitComp = Boolean(booking.refundComponents?.label);
+              const showFeeBreakdownLines = hasFeeBreakdown;
+              const compGovt = hasExplicitComp ? Boolean(booking.refundComponents.govtFee) : govtFeePaid > 0;
+              const compService = hasExplicitComp ? Boolean(booking.refundComponents.serviceFee) : serviceFeePaid > 0;
+              const compGst = hasExplicitComp ? Boolean(booking.refundComponents.gst) : gstPaid > 0;
+
+              const activeRefundKeys = [
+                compGovt && govtFeePaid > 0 ? "govt" : null,
+                compService && serviceFeePaid > 0 ? "service" : null,
+                compGst && gstPaid > 0 ? "gst" : null,
+              ].filter(Boolean);
+              const selectedPool =
+                (compGovt ? govtFeePaid : 0) + (compService ? serviceFeePaid : 0) + (compGst ? gstPaid : 0);
+
+              let refundedGovtAmt = 0;
+              let refundedServiceAmt = 0;
+              let refundedGstAmt = 0;
+              const storedGovtAmt = Number(booking.refundComponents?.govtFeeAmount || 0);
+              const storedServiceAmt = Number(booking.refundComponents?.serviceFeeAmount || 0);
+              const storedGstAmt = Number(booking.refundComponents?.gstAmount || 0);
+              const storedSum = storedGovtAmt + storedServiceAmt + storedGstAmt;
+              if (showFeeBreakdownLines && storedSum > 0 && Math.abs(storedSum - refundedAmountValue) <= 1) {
+                refundedGovtAmt = storedGovtAmt;
+                refundedServiceAmt = storedServiceAmt;
+                refundedGstAmt = storedGstAmt;
+              } else if (showFeeBreakdownLines && selectedPool > 0 && activeRefundKeys.length > 0) {
+                const scale = refundedAmountValue / selectedPool;
+                let assignedSum = 0;
+                activeRefundKeys.forEach((key, idx) => {
+                  const isLast = idx === activeRefundKeys.length - 1;
+                  const baseVal = key === "govt" ? govtFeePaid : key === "service" ? serviceFeePaid : gstPaid;
+                  const val = isLast
+                    ? Math.max(0, Math.round((refundedAmountValue - assignedSum) * 100) / 100)
+                    : Math.round(baseVal * scale * 100) / 100;
+                  assignedSum += val;
+                  if (key === "govt") refundedGovtAmt = val;
+                  else if (key === "service") refundedServiceAmt = val;
+                  else refundedGstAmt = val;
+                });
+              }
+
+              const refundedTravelers = travellerDocsArr.filter((t) => Number(t?.refundAmount || 0) > 0);
+              const allRefundIds = Array.from(
+                new Set([
+                  ...travellerDocsArr.map((t) => String(t?.refundId || "").trim()),
+                  String(booking.refundId || "").trim(),
+                ].filter(Boolean))
+              );
+              const rawRefundMethod = String(booking.refundMethod || "").trim().toLowerCase();
+              const hasRazorpayRefund =
+                rawRefundMethod === "razorpay" || allRefundIds.some((rid) => /^rfnd_/i.test(rid));
+              const hasManualRefund =
+                rawRefundMethod === "manual" || allRefundIds.some((rid) => /^manual-/i.test(rid));
+              const refundMethodLabel =
+                hasRazorpayRefund && hasManualRefund
+                  ? "Razorpay & Manual / Bank Transfer"
+                  : hasRazorpayRefund
+                    ? "Razorpay"
+                    : hasManualRefund
+                      ? "Manual / Bank Transfer"
+                      : booking.refundMethod
+                        ? String(booking.refundMethod).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+                        : (booking.paymentMethod || "Original Method");
+              const refundBadgeLabel = booking.paymentStatus === "refund_pending"
+                ? "Refund Pending"
+                : isPartialRefund
+                  ? "Partial Refund"
+                  : "Full Refund";
+              const refundBadgeClass = booking.paymentStatus === "refund_pending"
+                ? "c-pay"
+                : "c-ok";
+
+              const statusBreakdownParts = [];
+              const reviewOrPendingCount = Math.max(
+                0,
+                travelerCount - approvedTravelersCount - rejectedTravelersCount - cancelledTravelersCount
+              );
+              if (approvedTravelersCount > 0) statusBreakdownParts.push(`${approvedTravelersCount} Approved`);
+              if (rejectedTravelersCount > 0) statusBreakdownParts.push(`${rejectedTravelersCount} Rejected`);
+              if (cancelledTravelersCount > 0) statusBreakdownParts.push(`${cancelledTravelersCount} Cancelled`);
+              if (reviewOrPendingCount > 0 && (approvedTravelersCount > 0 || rejectedTravelersCount > 0 || cancelledTravelersCount > 0)) {
+                statusBreakdownParts.push(`${reviewOrPendingCount} Pending`);
+              }
+
+              const travelerRowsForSummary = travelers.map((tr) => {
+                const td = travellerDocsArr.find((d) => Number(d.travelerNo) === Number(tr.travelerNo));
+                const travRefundAmt = Number(td?.refundAmount || 0);
+                const travName =
+                  String(td?.travelerName || tr.travelerName || "").trim() ||
+                  `Traveler ${tr.travelerNo}`;
+                const travStatusRaw = String(td?.status || "").toLowerCase();
+                const travStatusLabel =
+                  travStatusRaw === "approved" || td?.visaFilePath
+                    ? "Approved"
+                    : travStatusRaw === "rejected"
+                      ? "Rejected"
+                      : travStatusRaw === "cancelled"
+                        ? "Cancelled"
+                        : "";
+                return {
+                  travelerNo: tr.travelerNo,
+                  name: travName,
+                  refundAmount: travRefundAmt,
+                  refundId: String(td?.refundId || "").trim(),
+                  statusLabel: travStatusLabel,
+                };
+              });
+
+              const showTravelerBreakdown =
+                refundedTravelers.length > 0 &&
+                (travelerRowsForSummary.length > 1 || refundedTravelers.length >= 1);
+
+              return (
+                <section className="ad-card ad-sec" aria-label="Refund Summary">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div>
+                      <h2 className="ad-sh" style={{ margin: 0 }}>
+                        <Banknote size={20} />
+                        Refund Summary
+                      </h2>
+                      <p className="text-xs opacity-70 mt-0.5 pl-8">
+                        {booking.paymentStatus === "refund_pending"
+                          ? `Refund initiated via ${refundMethodLabel}`
+                          : `Refund processed via ${refundMethodLabel}`}
+                        {booking.refundedAt ? ` on ${formatOrdinalDate(booking.refundedAt)}` : ""}
+                      </p>
+                    </div>
+                    <span className={`ad-chip ${refundBadgeClass}`}>{refundBadgeLabel}</span>
+                  </div>
+
+                  <div className="ad-ledger">
+                    {/* Refund Breakdown */}
+                    <div className="ad-ledger-group">
+                      <div className="ad-ledger-title">
+                        Refund breakdown
+                        {refundedTravelers.length > 0
+                          ? ` (${refundedTravelers.length} of ${travelerCount} refunded)`
+                          : ""}
+                      </div>
+
+                      {showTravelerBreakdown ? (
+                        travelerRowsForSummary.map((row) => (
+                          <div key={row.travelerNo} className="ad-ledger-row">
+                            <span className="ad-ledger-lbl">
+                              {row.name}
+                              {row.statusLabel && (
+                                <span className="ad-ledger-sub">· {row.statusLabel}</span>
+                              )}
+                            </span>
+                            <span className="ad-ledger-val">
+                              {row.refundAmount > 0
+                                ? `\u20B9${row.refundAmount.toLocaleString("en-IN")}`
+                                : "\u20B90"}
+                            </span>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Refund amount</span>
+                          <span className="ad-ledger-val">
+                            {"\u20B9"}{refundedAmountValue.toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="ad-ledger-subtotal-rule">
+                        {showFeeBreakdownLines && activeRefundKeys.length > 0 && (
+                          <>
+                            {compGovt && govtFeePaid > 0 && (
+                              <div className="ad-ledger-row">
+                                <span className="ad-ledger-lbl">Government Fee</span>
+                                <span className="ad-ledger-val">
+                                  {"\u20B9"}{refundedGovtAmt.toLocaleString("en-IN")}
+                                </span>
+                              </div>
+                            )}
+                            {compService && serviceFeePaid > 0 && (
+                              <div className="ad-ledger-row">
+                                <span className="ad-ledger-lbl">Service Fee</span>
+                                <span className="ad-ledger-val">
+                                  {"\u20B9"}{refundedServiceAmt.toLocaleString("en-IN")}
+                                </span>
+                              </div>
+                            )}
+                            {compGst && (gstPaid > 0 || booking.gstEnabled) && (
+                              <div className="ad-ledger-row">
+                                <span className="ad-ledger-lbl">GST ({gstRateVal}%)</span>
+                                <span className="ad-ledger-val">
+                                  {"\u20B9"}{refundedGstAmt.toLocaleString("en-IN")}
+                                </span>
+                              </div>
+                            )}
+                          </>
+                        )}
+                        <div className="ad-ledger-row accent">
+                          <span className="ad-ledger-lbl">Total Refund</span>
+                          <span className="ad-ledger-val">
+                            {"\u20B9"}{refundedAmountValue.toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Reference & Status Details */}
+                    <div className="ad-ledger-group ad-ledger-section-rule">
+                      <div className="ad-ledger-title">Refund details</div>
+                      <div className="ad-ledger-row">
+                        <span className="ad-ledger-lbl">Method</span>
+                        <span className="ad-ledger-val">{refundMethodLabel}</span>
+                      </div>
+                      {booking.refundedAt && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Refunded on</span>
+                          <span className="ad-ledger-val">{formatOrdinalDate(booking.refundedAt)}</span>
+                        </div>
+                      )}
+                      {allRefundIds.length > 0 && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">
+                            {allRefundIds.length > 1 ? "Refund IDs" : "Refund ID"}
+                          </span>
+                          <span className="ad-ledger-val mono">{allRefundIds.join(", ")}</span>
+                        </div>
+                      )}
+                      {hasRazorpayRefund && booking.transactionId && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Payment Transaction ID</span>
+                          <span className="ad-ledger-val mono">{booking.transactionId}</span>
+                        </div>
+                      )}
+                      {booking.refundComponents?.label && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Fee components</span>
+                          <span className="ad-ledger-val">{booking.refundComponents.label}</span>
+                        </div>
+                      )}
+                      {statusBreakdownParts.length > 0 && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Traveler status</span>
+                          <span className="ad-ledger-val">{statusBreakdownParts.join(" · ")}</span>
+                        </div>
+                      )}
+                      {booking.refundReason && (
+                        <div className="ad-ledger-row">
+                          <span className="ad-ledger-lbl">Note</span>
+                          <span className="ad-ledger-val" style={{ whiteSpace: "normal", flexShrink: 1 }}>
+                            {booking.refundReason}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
+
             {/* 2. Traveler Details */}
             <section className="ad-card ad-sec" id="trav">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
@@ -2814,7 +3369,7 @@ const ApplicationDetails = () => {
                   <span className={`ad-chip ${uploadedPassportCount === travelerCount ? "c-ok" : "c-doc"}`}>
                     {uploadedPassportCount} of {travelerCount} {dashCopy.detailsPassportsUploadedSuffix || "passports uploaded"}
                   </span>
-                  {!isPaymentDone && canUploadDocuments && travelerCount < 20 && !addingTraveler && (
+                  {!isTerminalOrSettled && canUploadDocuments && travelerCount < 20 && !addingTraveler && (
                     <button
                       type="button"
                       className="ad-btn sec sm ad-add-btn"
@@ -2923,13 +3478,18 @@ const ApplicationDetails = () => {
                   const isTravelerApproved =
                     travelerStatus === "approved" ||
                     Boolean(travelerDocRecord?.visaFilePath) ||
-                    (booking?.status === "approved" && travelerStatus !== "rejected");
+                    (booking?.status === "approved" &&
+                      travelerStatus !== "rejected" &&
+                      travelerStatus !== "cancelled");
                   const isTravelerRejected = !isTravelerApproved && travelerStatus === "rejected";
-                  const isTravelerUnderReview = !isTravelerApproved && !isTravelerRejected && travelerStatus === "review";
-                  const isTravelerSubmitted = !isTravelerApproved && !isTravelerRejected && travelerStatus === "submitted";
+                  const isTravelerCancelled = !isTravelerApproved && travelerStatus === "cancelled";
+                  const isTravelerUnderReview =
+                    !isTravelerApproved && !isTravelerRejected && !isTravelerCancelled && travelerStatus === "review";
+                  const isTravelerSubmitted =
+                    !isTravelerApproved && !isTravelerRejected && !isTravelerCancelled && travelerStatus === "submitted";
                   const hasTravelerVisaFile = Boolean(travelerVisaPath);
 
-                  const showRemoveTraveler = !isTravelerApproved && !isTravelerRejected && !isPaymentDone && canUploadDocuments && travelerCount > 1;
+                  const showRemoveTraveler = !isTravelerApproved && !isTravelerRejected && !isTravelerCancelled && !isTerminalOrSettled && canUploadDocuments && travelerCount > 1;
                   const isFileMode = Boolean(uploadSettings.enableFileUpload);
                   const isAccordionOpen = isFileMode && Number(activeExpandedTravelerNo) === Number(travelerNo);
                   const submittedDocCount = isFileMode
@@ -2997,6 +3557,8 @@ const ApplicationDetails = () => {
                           </span>
                         ) : isTravelerRejected ? (
                           <span className="ad-chip c-err">{dashCopy.rejectedFilterLabel || "Rejected"}</span>
+                        ) : isTravelerCancelled ? (
+                          <span className="ad-chip c-err">Cancelled</span>
                         ) : isTravelerUnderReview ? (
                           <span
                             className={`ad-chip c-rev ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
@@ -3069,11 +3631,17 @@ const ApplicationDetails = () => {
                                 <Download size={14} />
                                 {dashCopy.downloadVisaButtonText || "Download visa"}
                               </button>
-                            ) : !hasTravelerVisaFile ? (
-                              <span className="ad-chip c-ok">{dashCopy.approvedLabel || "Approved"}</span>
+                            ) : Number(traveler?.refundAmount || 0) > 0 ? (
+                              <span className="ad-chip c-ok">
+                                Refunded {"\u20B9"}{Number(traveler.refundAmount).toLocaleString("en-IN")}
+                              </span>
                             ) : null
-                          ) : isTravelerRejected ? (
-                            <span className="ad-chip c-err">Not Approved</span>
+                          ) : isTravelerRejected || isTravelerCancelled ? (
+                            Number(traveler?.refundAmount || 0) > 0 ? (
+                              <span className="ad-chip c-ok">
+                                Refunded {"\u20B9"}{Number(traveler.refundAmount).toLocaleString("en-IN")}
+                              </span>
+                            ) : null
                           ) : isFileMode ? (
                             <button
                               type="button"
@@ -3139,9 +3707,6 @@ const ApplicationDetails = () => {
                                   >
                                     {dashCopy.detailsReuploadButtonText || "Re-upload"}
                                   </label>
-                                  <span className="ad-pass-hint">
-                                    {getFileValidationRules(uploadSettings?.allowedFileFormats).displayLabel} · max 300 KB
-                                  </span>
                                 </>
                               ) : !hasSuccessfulUpload && canUploadDocuments ? (
                                 <>
@@ -3152,9 +3717,6 @@ const ApplicationDetails = () => {
                                     <Upload size={14} />
                                     {dashCopy.detailsUploadPassportText || "Upload passport"}
                                   </label>
-                                  <span className="ad-pass-hint">
-                                    {getFileValidationRules(uploadSettings?.allowedFileFormats).displayLabel} · max 300 KB
-                                  </span>
                                 </>
                               ) : null}
                             </>
@@ -3373,7 +3935,7 @@ const ApplicationDetails = () => {
                   );
                 })}
 
-                {!isPaymentDone && canUploadDocuments && addingTraveler && (
+                {!isTerminalOrSettled && canUploadDocuments && addingTraveler && (
                   <form className="ad-add-trav" onSubmit={handleAddTraveler}>
                     <input
                       type="text"
@@ -3833,6 +4395,7 @@ const ApplicationDetails = () => {
         isOpen={termsModalOpen}
         onClose={() => {
           if (paying || summarySyncing) return;
+          setTermsPromptAndPay(false);
           setTermsModalOpen(false);
         }}
         title="Terms and Conditions"
@@ -3843,6 +4406,7 @@ const ApplicationDetails = () => {
               variant="secondary"
               onClick={() => {
                 setTermsAccepted(false);
+                setTermsPromptAndPay(false);
                 setTermsModalOpen(false);
               }}
               disabled={paying || summarySyncing}
@@ -3852,12 +4416,17 @@ const ApplicationDetails = () => {
             <Button
               variant="primary"
               onClick={() => {
+                const shouldPay = termsPromptAndPay;
                 setTermsAccepted(true);
+                setTermsPromptAndPay(false);
                 setTermsModalOpen(false);
+                if (shouldPay) {
+                  handleProceedToPaymentSummary({ bypassTermsCheck: true });
+                }
               }}
               disabled={paying || summarySyncing}
             >
-              Accept
+              {termsPromptAndPay ? "Accept & Proceed to Pay" : "Accept"}
             </Button>
           </div>
         )}
@@ -3955,7 +4524,7 @@ const ApplicationDetails = () => {
         } : null}
       />
 
-      {!isPaymentDone && showMobileStickyPay && (
+      {!isTerminalOrSettled && showMobileStickyPay && (
         <div
           className="ad-mobile-pay-bar lg:hidden"
           data-mobile-sticky-bar="true"
@@ -3974,8 +4543,8 @@ const ApplicationDetails = () => {
             disabled={summarySyncing || paying || docUploading}
             onClick={() => {
               if (!termsAccepted) {
-                showToast("Please accept Terms & Conditions to proceed.", "info");
-                inlinePayCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                setTermsPromptAndPay(true);
+                setTermsModalOpen(true);
                 return;
               }
               handleProceedToPaymentSummary();

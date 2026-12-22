@@ -1,4 +1,4 @@
-import { Bell, BadgeCheck, CalendarDays, MessageSquareText, Shield } from "lucide-react";
+import { Bell, BadgeCheck, CalendarDays, Heart, MessageSquareText, Shield } from "lucide-react";
 import { formatOrdinalDate } from "./dateUtils";
 
 export const NOTIFICATION_READS_KEY = "visa_voyage_profile_notification_reads";
@@ -49,18 +49,57 @@ const clipText = (value, max = 120) => {
 };
 
 export const mapBlogNotifications = (rows = []) =>
-  rows.map((row) => ({
-    id: row._id,
-    source: "blog",
-    type: row.type,
-    title: row.type === "comment_reply" ? "New reply on your comment" : "Blog notification",
-    subtitle: row.blog?.title || "Someone replied to your discussion.",
-    body: clipText(row.comment?.content || ""),
-    createdAt: row.createdAt,
-    read: Boolean(row.read),
-    blogSlug: row.blog?.slug || "",
-    icon: MessageSquareText,
-  }));
+  rows.map((row) => {
+    const actorName = row.actor?.name || row.actor?.username || "Someone";
+    const commentId = row.comment?._id || row.comment || "";
+    const parentId =
+      row.parentComment?._id ||
+      row.parentComment ||
+      row.comment?.parentComment ||
+      "";
+    const slug = row.blog?.slug || "";
+    let route = "";
+    if (slug) {
+      const params = new URLSearchParams();
+      if (commentId) params.set("comment", String(commentId));
+      if (parentId) params.set("parent", String(parentId));
+      const qs = params.toString();
+      route = `/blog/${slug}${qs ? `?${qs}` : ""}`;
+    }
+
+    let title = "Blog notification";
+    let icon = MessageSquareText;
+    if (row.type === "comment_reply") {
+      title = `${actorName} replied to your comment`;
+    } else if (row.type === "comment_like") {
+      title = `${actorName} liked your comment`;
+      icon = Heart;
+    } else if (row.type === "comment_mention") {
+      title = `${actorName} mentioned you in a comment`;
+    }
+
+    return {
+      id: row._id,
+      source: "blog",
+      type: row.type,
+      title,
+      subtitle: row.blog?.title || "Blog discussion",
+      body: clipText(row.comment?.content || ""),
+      createdAt: row.createdAt,
+      read: Boolean(row.read),
+      blogSlug: slug,
+      commentId: commentId ? String(commentId) : "",
+      parentCommentId: parentId ? String(parentId) : "",
+      route,
+      icon,
+    };
+  });
+
+export const triggerNotificationsRefresh = () => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("vv-notif-refresh"));
+  }
+};
 
 export const mapApplicationNotifications = (applications = []) =>
   applications

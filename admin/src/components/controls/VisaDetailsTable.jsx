@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { api } from "../../store/authStore";
+import { api, useAuthStore } from "../../store/authStore";
+import { hasAdminPermission } from "../../utils/adminPermissions";
 import { useDataStore } from "../../store/dataStore";
+import SectionAuditStrip from "../admin/SectionAuditStrip";
 import { useUIStore } from "../../store/uiStore";
 import Button from "../ui/Button";
 import Card from "../ui/Card";
@@ -1054,6 +1056,10 @@ const renderCompactTags = (items = [], getLabel, tone = "cyan") => {
 
 const VisaDetailsTable = () => {
   const { showToast } = useUIStore();
+  const currentAdminUser = useAuthStore((state) => state.user);
+  const canManageCountries = hasAdminPermission(currentAdminUser, "countries.manage");
+  const canEditVisaInfo = hasAdminPermission(currentAdminUser, "visa_info.edit");
+  const canEditCountryTable = canManageCountries || canEditVisaInfo;
   const { countries, fetchCountries, patchCountryLocal, patchAllCountriesLocal } = useDataStore();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -1436,6 +1442,7 @@ const VisaDetailsTable = () => {
 
   const handleToggleActive = useCallback(
     async (country) => {
+      if (!canManageCountries) return;
       const id = String(country._id || country.slug || country.id);
       if (pendingToggleIds.has(id)) return;
       const prevActive = country.isActive !== false;
@@ -1597,13 +1604,19 @@ const VisaDetailsTable = () => {
             title="Unsaved change"
           />
         )}
-        <InlineSelect
-          value={effective}
-          suggestions={suggestions}
-          onChange={(val) => setCellValue(country, field, val)}
-          allowCustom
-          onAddToCatalog={(val) => addToCatalog(field, val)}
-        />
+        {canEditCountryTable ? (
+          <InlineSelect
+            value={effective}
+            suggestions={suggestions}
+            onChange={(val) => setCellValue(country, field, val)}
+            allowCustom
+            onAddToCatalog={(val) => addToCatalog(field, val)}
+          />
+        ) : (
+          <div className="w-full rounded-xl border border-border bg-surface-2/50 px-3 py-2 text-xs font-medium text-text-primary truncate">
+            {effective || <span className="text-text-muted">—</span>}
+          </div>
+        )}
         {usingGlobal && (
           <div className="flex items-center gap-1 mt-1 px-1">
             <Globe size={9} className="text-text-muted" />
@@ -1631,7 +1644,12 @@ const VisaDetailsTable = () => {
                 <span className="inline-flex items-center rounded-full bg-emerald-500/12 border border-emerald-500/25 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500">
                   {activeCountries.length} Active
                 </span>
-                {hasDirty && (
+                {!canEditCountryTable && (
+                  <span className="inline-flex items-center rounded-full border border-border bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">
+                    Read-Only View
+                  </span>
+                )}
+                {hasDirty && canEditCountryTable && (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan/15 border border-cyan/30 px-2.5 py-0.5 text-[11px] font-semibold text-cyan">
                     <span className="w-1.5 h-1.5 rounded-full bg-cyan animate-pulse" />
                     {dirtyCount} unsaved {dirtyCount === 1 ? "country" : "countries"}
@@ -1639,32 +1657,40 @@ const VisaDetailsTable = () => {
                 )}
               </div>
               <p className="text-xs text-text-muted leading-relaxed">
-                Click any cell directly to update it, click <span className="text-text-primary font-medium">Edit</span> for a clean full-country form, or tick checkboxes to update multiple countries at once.
+                {canEditCountryTable ? (
+                  <>
+                    Click any cell directly to update it, click <span className="text-text-primary font-medium">Edit</span> for a clean full-country form, or tick checkboxes to update multiple countries at once.
+                  </>
+                ) : (
+                  "Browse active countries, default visa types, validity, processing days, and document requirements."
+                )}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {hasDirty && (
+            {canEditCountryTable && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {hasDirty && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={<RotateCcw size={14} />}
+                    onClick={() => setDirtyRows({})}
+                  >
+                    Discard ({dirtyCount})
+                  </Button>
+                )}
                 <Button
-                  type="button"
-                  variant="ghost"
                   size="sm"
-                  leftIcon={<RotateCcw size={14} />}
-                  onClick={() => setDirtyRows({})}
+                  onClick={handleSave}
+                  disabled={!hasDirty || saving}
+                  loading={saving}
+                  leftIcon={<Save size={14} />}
                 >
-                  Discard ({dirtyCount})
+                  Save Changes{hasDirty ? ` (${dirtyCount})` : ""}
                 </Button>
-              )}
-              <Button
-                size="sm"
-                onClick={handleSave}
-                disabled={!hasDirty || saving}
-                loading={saving}
-                leftIcon={<Save size={14} />}
-              >
-                Save Changes{hasDirty ? ` (${dirtyCount})` : ""}
-              </Button>
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Search & Quick Filter Bar */}
@@ -1761,35 +1787,47 @@ const VisaDetailsTable = () => {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Button variant="secondary" size="sm" onClick={handleSelectAll}>
-                {allSelected ? "Deselect All" : "Select All Visible"}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setConfirmBatchAction("activate")}
-                loading={batchActivating}
-                disabled={batchActivating}
-              >
-                Activate All
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => setConfirmBatchAction("deactivate")}
-                loading={batchActivating}
-                disabled={batchActivating}
-              >
-                Deactivate All
-              </Button>
-            </div>
+            {canEditCountryTable && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button variant="secondary" size="sm" onClick={handleSelectAll}>
+                  {allSelected ? "Deselect All" : "Select All Visible"}
+                </Button>
+                {canManageCountries && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setConfirmBatchAction("activate")}
+                      loading={batchActivating}
+                      disabled={batchActivating}
+                    >
+                      Activate All
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setConfirmBatchAction("deactivate")}
+                      loading={batchActivating}
+                      disabled={batchActivating}
+                    >
+                      Deactivate All
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </Card>
 
+      <SectionAuditStrip
+        module="countries"
+        title="Recent Country & Visa Rule Changes"
+        limit={6}
+      />
+
       {/* Bulk Edit Panel — shown only when checkboxes are ticked */}
-      {selectedIds.length > 0 && (
+      {canEditCountryTable && selectedIds.length > 0 && (
         <Card className="border-cyan/40 bg-surface">
           <div className="flex flex-col gap-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border/70">
@@ -1907,21 +1945,25 @@ const VisaDetailsTable = () => {
         <table className="w-full text-left border-collapse min-w-[1160px]">
           <thead className="sticky top-0 z-10">
             <tr className="bg-surface-2 border-b border-border">
-              <th className="py-3 px-3 w-10 sticky left-0 z-20 bg-surface-2">
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  onChange={handleSelectAll}
-                  aria-label="Select all visible countries"
-                  className="h-4 w-4 rounded border-border accent-cyan cursor-pointer"
-                />
-              </th>
-              <th className="py-3 px-3 min-w-[190px] sticky left-10 z-20 bg-surface-2 border-r border-border text-[11px] font-bold text-text-secondary uppercase tracking-wider">
+              {canEditCountryTable && (
+                <th className="py-3 px-3 w-10 sticky left-0 z-20 bg-surface-2">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={handleSelectAll}
+                    aria-label="Select all visible countries"
+                    className="h-4 w-4 rounded border-border accent-cyan cursor-pointer"
+                  />
+                </th>
+              )}
+              <th className={`py-3 px-3 min-w-[190px] sticky ${canEditCountryTable ? "left-10" : "left-0"} z-20 bg-surface-2 border-r border-border text-[11px] font-bold text-text-secondary uppercase tracking-wider`}>
                 Country
               </th>
-              <th className="py-3 px-2.5 w-20 text-[11px] font-bold text-text-secondary uppercase tracking-wider text-center">
-                Edit
-              </th>
+              {canEditCountryTable && (
+                <th className="py-3 px-2.5 w-20 text-[11px] font-bold text-text-secondary uppercase tracking-wider text-center">
+                  Edit
+                </th>
+              )}
               <th className="py-3 px-2.5 w-24 text-[11px] font-bold text-text-secondary uppercase tracking-wider text-center">
                 Status
               </th>
@@ -1953,11 +1995,11 @@ const VisaDetailsTable = () => {
 
             {showFiltersRow && (
               <tr className="bg-surface-3 border-b border-border">
-                <th className="py-2 px-3 sticky left-0 z-20 bg-surface-3"></th>
-                <th className="py-2 px-3 sticky left-10 z-20 bg-surface-3 border-r border-border text-[11px] text-text-muted font-normal">
+                {canEditCountryTable && <th className="py-2 px-3 sticky left-0 z-20 bg-surface-3"></th>}
+                <th className={`py-2 px-3 sticky ${canEditCountryTable ? "left-10" : "left-0"} z-20 bg-surface-3 border-r border-border text-[11px] text-text-muted font-normal`}>
                   Filter columns →
                 </th>
-                <th className="py-2 px-2"></th>
+                {canEditCountryTable && <th className="py-2 px-2"></th>}
                 <th className="py-2 px-2"></th>
                 {[
                   ["visaType", "Filter visa type..."],
@@ -2017,18 +2059,20 @@ const VisaDetailsTable = () => {
                         : ""
                     }`}
                   >
-                    <td className={`py-3 px-3 align-top sticky left-0 z-10 ${rowStickyBg}`}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => handleRowSelect(id)}
-                        aria-label={`Select ${country.name || id}`}
-                        className="mt-1.5 h-4 w-4 rounded border-border accent-cyan cursor-pointer"
-                      />
-                    </td>
+                    {canEditCountryTable && (
+                      <td className={`py-3 px-3 align-top sticky left-0 z-10 ${rowStickyBg}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleRowSelect(id)}
+                          aria-label={`Select ${country.name || id}`}
+                          className="mt-1.5 h-4 w-4 rounded border-border accent-cyan cursor-pointer"
+                        />
+                      </td>
+                    )}
 
                     <td
-                      className={`py-3 px-3 align-top sticky left-10 z-10 border-r border-border ${rowStickyBg}`}
+                      className={`py-3 px-3 align-top sticky ${canEditCountryTable ? "left-10" : "left-0"} z-10 border-r border-border ${rowStickyBg}`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -2051,39 +2095,58 @@ const VisaDetailsTable = () => {
                       </div>
                     </td>
 
-                    <td className="py-3 px-2.5 align-top text-center">
-                      <button
-                        type="button"
-                        onClick={() => setEditingCountry(country)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface-2/70 px-2.5 py-1.5 text-xs font-semibold text-text-secondary hover:border-cyan/60 hover:text-cyan transition-colors cursor-pointer"
-                        title={`Edit all fields for ${country.name || id}`}
-                      >
-                        <Edit3 size={12} />
-                        <span>Edit</span>
-                      </button>
-                    </td>
+                    {canEditCountryTable && (
+                      <td className="py-3 px-2.5 align-top text-center">
+                        <button
+                          type="button"
+                          onClick={() => setEditingCountry(country)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface-2/70 px-2.5 py-1.5 text-xs font-semibold text-text-secondary hover:border-cyan/60 hover:text-cyan transition-colors cursor-pointer"
+                          title={`Edit all fields for ${country.name || id}`}
+                        >
+                          <Edit3 size={12} />
+                          <span>Edit</span>
+                        </button>
+                      </td>
+                    )}
 
                     <td className="py-3 px-2.5 align-top text-center">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isActive}
-                        disabled={pendingToggleIds.has(id)}
-                        onClick={() => handleToggleActive(country)}
-                        className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-all duration-200 ease-out active:scale-95 cursor-pointer select-none ${
-                          isActive
-                            ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/35 hover:bg-emerald-500/25"
-                            : "bg-surface-2 text-text-muted border-border hover:text-text-primary hover:border-border"
-                        } ${pendingToggleIds.has(id) ? "opacity-80" : ""}`}
-                        title={isActive ? "Visible on website (click to hide)" : "Hidden on website (click to activate)"}
-                      >
+                      {canManageCountries ? (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isActive}
+                          disabled={pendingToggleIds.has(id)}
+                          onClick={() => handleToggleActive(country)}
+                          className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-all duration-200 ease-out active:scale-95 cursor-pointer select-none ${
+                            isActive
+                              ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/35 hover:bg-emerald-500/25"
+                              : "bg-surface-2 text-text-muted border-border hover:text-text-primary hover:border-border"
+                          } ${pendingToggleIds.has(id) ? "opacity-80" : ""}`}
+                          title={isActive ? "Visible on website (click to hide)" : "Hidden on website (click to activate)"}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full transition-transform duration-200 ${
+                              isActive ? "bg-emerald-500 scale-110" : "bg-text-muted scale-90"
+                            }`}
+                          />
+                          {isActive ? "Active" : "Hidden"}
+                        </button>
+                      ) : (
                         <span
-                          className={`w-2 h-2 rounded-full transition-transform duration-200 ${
-                            isActive ? "bg-emerald-500 scale-110" : "bg-text-muted scale-90"
+                          className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border select-none ${
+                            isActive
+                              ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/35"
+                              : "bg-surface-2 text-text-muted border-border"
                           }`}
-                        />
-                        {isActive ? "Active" : "Hidden"}
-                      </button>
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              isActive ? "bg-emerald-500" : "bg-text-muted"
+                            }`}
+                          />
+                          {isActive ? "Active" : "Hidden"}
+                        </span>
+                      )}
                     </td>
 
                     <td className="py-3 px-3 align-top">{renderCell(country, "visaType")}</td>
@@ -2108,12 +2171,18 @@ const VisaDetailsTable = () => {
                           }
                           return (
                             <>
-                              <VisaTypeMultiSelect
-                                selectedNames={selectedVisaNames}
-                                visaTypes={visaTypes}
-                                onSelect={(names) => setCellValue(country, "customVisaTypes", names)}
-                                onAddVisaType={handleAddVisaType}
-                              />
+                              {canEditCountryTable ? (
+                                <VisaTypeMultiSelect
+                                  selectedNames={selectedVisaNames}
+                                  visaTypes={visaTypes}
+                                  onSelect={(names) => setCellValue(country, "customVisaTypes", names)}
+                                  onAddVisaType={handleAddVisaType}
+                                />
+                              ) : (
+                                <span className="text-[11px] font-semibold text-text-secondary">
+                                  {selectedVisaNames.length} selected
+                                </span>
+                              )}
                               {renderCompactTags(selectedVisaNames, (n) => n, "purple")}
                             </>
                           );
@@ -2144,14 +2213,20 @@ const VisaDetailsTable = () => {
                           }
                           return (
                             <>
-                              <DocMultiSelect
-                                selectedKeys={reqDocs}
-                                catalog={catalogOptions}
-                                onChange={(keys) => setCellValue(country, "requiredDocuments", keys)}
-                                placeholder="Select docs"
-                                onAddDocument={() => setShowAddDocumentModal(true)}
-                                onEditDocument={(doc) => setEditingDoc(doc)}
-                              />
+                              {canEditCountryTable ? (
+                                <DocMultiSelect
+                                  selectedKeys={reqDocs}
+                                  catalog={catalogOptions}
+                                  onChange={(keys) => setCellValue(country, "requiredDocuments", keys)}
+                                  placeholder="Select docs"
+                                  onAddDocument={() => setShowAddDocumentModal(true)}
+                                  onEditDocument={(doc) => setEditingDoc(doc)}
+                                />
+                              ) : (
+                                <span className="text-[11px] font-semibold text-text-secondary">
+                                  {reqDocs.length} required
+                                </span>
+                              )}
                               {renderCompactTags(
                                 reqDocs,
                                 (key) => catalogLabelMap[key] || key,
@@ -2188,14 +2263,20 @@ const VisaDetailsTable = () => {
                           }
                           return (
                             <>
-                              <DocMultiSelect
-                                selectedKeys={optDocs}
-                                catalog={catalogOptions}
-                                onChange={(keys) => setCellValue(country, "optionalDocuments", keys)}
-                                placeholder="Select docs"
-                                onAddDocument={() => setShowAddDocumentModal(true)}
-                                onEditDocument={(doc) => setEditingDoc(doc)}
-                              />
+                              {canEditCountryTable ? (
+                                <DocMultiSelect
+                                  selectedKeys={optDocs}
+                                  catalog={catalogOptions}
+                                  onChange={(keys) => setCellValue(country, "optionalDocuments", keys)}
+                                  placeholder="Select docs"
+                                  onAddDocument={() => setShowAddDocumentModal(true)}
+                                  onEditDocument={(doc) => setEditingDoc(doc)}
+                                />
+                              ) : (
+                                <span className="text-[11px] font-semibold text-text-secondary">
+                                  {optDocs.length} optional
+                                </span>
+                              )}
                               {renderCompactTags(
                                 optDocs,
                                 (key) => catalogLabelMap[key] || key,
@@ -2221,7 +2302,7 @@ const VisaDetailsTable = () => {
       </p>
 
       {/* Single Country Edit Modal */}
-      {editingCountry && (
+      {canEditCountryTable && editingCountry && (
         <CountryEditModal
           country={editingCountry}
           catalog={catalogOptions}

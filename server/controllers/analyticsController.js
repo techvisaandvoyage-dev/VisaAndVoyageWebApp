@@ -753,7 +753,7 @@ exports.getUnifiedApplications = async (req, res) => {
 exports.getRegisteredUsers = async (req, res) => {
   try {
     const users = await User.find({})
-      .select('accountId name firstName lastName email phone profileImage isVerified googleId firebaseUid createdAt updatedAt')
+      .select('accountId name firstName lastName email phone profileImage isVerified googleId firebaseUid authProvider isDeleted deletedAt deletedEmail deletedPhone deletedAuthProvider createdAt updatedAt')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -808,20 +808,25 @@ exports.getRegisteredUsers = async (req, res) => {
     const enrichedUsers = users.map((u) => {
       const uid = String(u._id);
       const apps = appMap.get(uid) || {};
+      const email = u.email || u.deletedEmail || '';
+      const phone = u.phone || u.deletedPhone || '';
+      const isDeleted = Boolean(u.isDeleted);
       const fullName =
         String(u.name || '').trim() ||
         [u.firstName, u.lastName].filter(Boolean).join(' ').trim() ||
-        'Unnamed User';
+        (isDeleted ? (email || phone || 'Deleted User') : 'Unnamed User');
 
       return {
         _id: u._id,
         accountId: u.accountId || null,
         name: fullName,
-        email: u.email || '',
-        phone: u.phone || '',
+        email,
+        phone,
         profileImage: u.profileImage || '',
         isVerified: Boolean(u.isVerified),
-        authProvider: u.googleId || u.firebaseUid ? 'Google / OAuth' : 'Email / OTP',
+        isDeleted,
+        deletedAt: u.deletedAt || null,
+        authProvider: u.deletedAuthProvider || (u.googleId || u.firebaseUid ? 'Google / OAuth' : 'Email / OTP'),
         applicationsCount: apps.applicationsCount || 0,
         paidCount: apps.paidCount || 0,
         totalSpent: apps.totalSpent || 0,
@@ -830,9 +835,13 @@ exports.getRegisteredUsers = async (req, res) => {
       };
     });
 
+    const deletedUsersCount = enrichedUsers.filter((u) => u.isDeleted).length;
+
     res.status(200).json({
       success: true,
       totalUsers: enrichedUsers.length,
+      activeUsersCount: enrichedUsers.length - deletedUsersCount,
+      deletedUsersCount,
       users: enrichedUsers,
     });
   } catch (error) {
@@ -873,9 +882,10 @@ exports.getRegisteredUserDetails = async (req, res) => {
       ? { _id: rawId }
       : Number.isFinite(Number(rawId))
       ? { accountId: Number(rawId) }
-      : { email: rawId.toLowerCase() };
+      : { $or: [{ email: rawId.toLowerCase() }, { deletedEmail: rawId.toLowerCase() }] };
 
     const user = await User.findOne(userQuery)
+      .sort({ isDeleted: 1, createdAt: -1 })
       .select('-password -__v')
       .lean();
 
@@ -884,8 +894,12 @@ exports.getRegisteredUserDetails = async (req, res) => {
     }
 
     const appOrClauses = [{ user: user._id }];
-    if (user.email) {
-      appOrClauses.push({ email: String(user.email).trim().toLowerCase() });
+    const activeEmail = String(user.email || '').trim().toLowerCase();
+    if (activeEmail && !user.isDeleted) {
+      appOrClauses.push({
+        email: activeEmail,
+        $or: [{ user: null }, { user: { $exists: false } }],
+      });
     }
 
     const [applications, travelerProfiles, visitors] = await Promise.all([
@@ -914,8 +928,19 @@ exports.getRegisteredUserDetails = async (req, res) => {
         kind: 'milestone',
         category: 'account',
         title: 'Account Created',
-        subtitle: `Registered via ${user.googleId || user.firebaseUid ? 'Google / OAuth' : 'Email / OTP'}`,
+        subtitle: `Registered via ${user.deletedAuthProvider || (user.googleId || user.firebaseUid ? 'Google / OAuth' : 'Email / OTP')}`,
         timestamp: user.createdAt,
+      });
+    }
+
+    if (user.isDeleted && user.deletedAt) {
+      journey.push({
+        id: `user-deleted-${user._id}`,
+        kind: 'milestone',
+        category: 'account',
+        title: 'Account Deleted by User',
+        subtitle: 'User deleted their account. Profile & application history retained for audit.',
+        timestamp: user.deletedAt,
       });
     }
 
@@ -1020,17 +1045,23 @@ exports.getRegisteredUserDetails = async (req, res) => {
       0
     );
 
+    const resolvedEmail = user.email || user.deletedEmail || '';
+    const resolvedPhone = user.phone || user.deletedPhone || '';
     const fullName =
       String(user.name || '').trim() ||
       [user.firstName, user.lastName].filter(Boolean).join(' ').trim() ||
-      'Unnamed User';
+      (user.isDeleted ? (resolvedEmail || resolvedPhone || 'Deleted User') : 'Unnamed User');
 
     res.status(200).json({
       success: true,
       user: {
         ...user,
         name: fullName,
-        authProvider: user.googleId || user.firebaseUid ? 'Google / OAuth' : 'Email / OTP',
+        email: resolvedEmail,
+        phone: resolvedPhone,
+        isDeleted: Boolean(user.isDeleted),
+        deletedAt: user.deletedAt || null,
+        authProvider: user.deletedAuthProvider || (user.googleId || user.firebaseUid ? 'Google / OAuth' : 'Email / OTP'),
       },
       stats: {
         applicationsCount: applications.length,

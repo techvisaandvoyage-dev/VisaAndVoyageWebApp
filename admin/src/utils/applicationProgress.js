@@ -58,15 +58,32 @@ const resolveVisibleRequiredDocuments = (rawRequiredDocuments = [], settings = {
   return ["passport", ...optionalKeys];
 };
 
+export const getEffectiveTravellerCount = (application) => {
+  const explicitCount = Number(application?.travellerCount || 0);
+  if (Number.isFinite(explicitCount) && explicitCount >= 1) {
+    return explicitCount;
+  }
+
+  const travellers = Array.isArray(application?.travellerDocuments) ? application.travellerDocuments : [];
+  const travelerNamesList = Array.isArray(application?.travelerNames) ? application.travelerNames : [];
+  const travelerSelectionsList = Array.isArray(application?.travelerSelections) ? application.travelerSelections : [];
+  const travelersArr = Array.isArray(application?.travelers) ? application.travelers : [];
+  const maxTravelerNo = travellers.reduce((max, entry) => Math.max(max, Number(entry?.travelerNo || 0)), 0);
+
+  return Math.max(
+    1,
+    travellers.length,
+    maxTravelerNo,
+    travelerNamesList.length,
+    travelerSelectionsList.length,
+    travelersArr.length
+  );
+};
+
 export const getApplicationProgress = (application, settings = { enableFileUpload: true, enableGDriveUpload: true }) => {
   const travellers = Array.isArray(application?.travellerDocuments) ? application.travellerDocuments : [];
   const travelerNamesList = Array.isArray(application?.travelerNames) ? application.travelerNames : [];
-  const travellerCount = Math.max(
-    1,
-    Number(application?.travellerCount || 0),
-    travellers.length,
-    travelerNamesList.length
-  );
+  const travellerCount = getEffectiveTravellerCount(application);
   const requiredDocuments = resolveVisibleRequiredDocuments(
     Array.isArray(application?.requiredDocuments) && application.requiredDocuments.length
       ? application.requiredDocuments
@@ -143,12 +160,7 @@ export const areAllTravelersApproved = (application) => {
     ? application.travellerDocuments
     : [];
   if (travellers.length === 0) return false;
-  const totalTravellers = Math.max(
-    1,
-    Number(application.travellerCount || 0),
-    travellers.length,
-    Array.isArray(application.travelerNames) ? application.travelerNames.length : 0
-  );
+  const totalTravellers = getEffectiveTravellerCount(application);
   return Array.from({ length: totalTravellers }, (_, idx) => idx + 1).every((tNo) => {
     const td = travellers.find((t) => Number(t?.travelerNo) === tNo);
     return String(td?.status || "").toLowerCase() === "approved" || Boolean(td?.visaFilePath);

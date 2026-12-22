@@ -1,25 +1,15 @@
-const path = require('path');
-const fs = require('fs');
-const sharp = require('sharp');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const sendEmail = require('./sendEmail');
 const { loadSettingsDocument } = require('./settingsDocument');
+const { resolveSiteLogoPng } = require('./siteLogoResolver');
 
-let cachedLogoPngBase64 = null;
 const getSiteLogoPngBase64 = async () => {
-  if (cachedLogoPngBase64 !== null) return cachedLogoPngBase64;
   try {
-    const logoPath = path.resolve(__dirname, '../../client/src/assets/visa-voyage-logo.webp');
-    if (fs.existsSync(logoPath)) {
-      const buf = await sharp(logoPath).png().toBuffer();
-      cachedLogoPngBase64 = buf.toString('base64');
-      return cachedLogoPngBase64;
-    }
+    const buf = await resolveSiteLogoPng();
+    return buf ? buf.toString('base64') : '';
   } catch {
-    /* ignore logo conversion error */
+    return '';
   }
-  cachedLogoPngBase64 = '';
-  return '';
 };
 
 const DEFAULT_THEME = {

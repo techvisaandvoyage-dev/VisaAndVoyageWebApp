@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, FileText, Download, CheckCircle, Clock, MapPin, User, Mail, Calendar, Plane, CreditCard, Link, Upload, UploadCloud, Phone, MessageSquare, Info, ChevronUp, ChevronDown } from "lucide-react";
+import { ArrowLeft, FileText, Download, CheckCircle, Clock, MapPin, User, Mail, Calendar, Plane, CreditCard, Link, Upload, UploadCloud, Phone, MessageSquare, Info, ChevronUp, ChevronDown, AlertTriangle, Lock } from "lucide-react";
 import { useUIStore } from "../../store/uiStore";
 import { useDataStore } from "../../store/dataStore";
 
@@ -11,12 +11,16 @@ import Card from "../ui/Card";
 import Button from "../ui/Button";
 import { Select } from "../ui/Input";
 import { StatusBadge, StatusDropdown } from "../ui/Badge";
-import { api, SERVER_URL } from "../../store/authStore";
-import { getApplicationProgress, resolveApplicationStatus, getFurtherInfoEntries } from "../../utils/applicationProgress";
+import { api, SERVER_URL, useAuthStore } from "../../store/authStore";
+import { hasAdminPermission } from "../../utils/adminPermissions";
+import { ADMIN_COLLAB_EVENT } from "../../utils/adminCollabClient";
+import SectionAuditStrip from "../admin/SectionAuditStrip";
+import { getApplicationProgress, getEffectiveTravellerCount, resolveApplicationStatus, getFurtherInfoEntries } from "../../utils/applicationProgress";
 import { fmtDate, fmtDateTime } from "../../utils/formatDate";
 import { getFileUrl } from "../../utils/fileUrl";
 import FilePreviewModal from "../ui/FilePreviewModal";
 import ProfileAvatar from "../ui/ProfileAvatar";
+import { getApplicationStatusOverview } from "./ApplicationStatusCell";
 const getTravelerNoFromDocumentPath = (path) => {
   const fileName = String(path || "").split("/").pop() || "";
   const match = fileName.match(/^traveler-(\d+)_/i);
@@ -243,6 +247,9 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
   
   const navigate = useNavigate();
   const { showToast } = useUIStore();
+  const adminUser = useAuthStore((state) => state.user);
+  const canManageApplications = hasAdminPermission(adminUser, "applications.manage");
+  const canRefundApplications = hasAdminPermission(adminUser, "applications.refund");
   const bookings = useDataStore((state) => state.bookings);
   const [documentPreview, setDocumentPreview] = useState(null);
   const [fetchedApplication, setFetchedApplication] = useState(null);
@@ -251,6 +258,88 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
   const [travelerVisaUploading, setTravelerVisaUploading] = useState({});
   const [sendingVisaMail, setSendingVisaMail] = useState(false);
   const [customEmailNote, setCustomEmailNote] = useState("");
+  const [refundPanelOpen, setRefundPanelOpen] = useState(false);
+  const [refundSubmitting, setRefundSubmitting] = useState(false);
+  const [refundMailSending, setRefundMailSending] = useState(false);
+  const [refundScope, setRefundScope] = useState("all"); // "all" | "specific"
+  const [refundTravelerNos, setRefundTravelerNos] = useState([]);
+  const [refundStatusAction, setRefundStatusAction] = useState("none"); // "none" | "cancelled" | "rejected"
+  const [refundIssueMoney, setRefundIssueMoney] = useState(true);
+  const [refundComponents, setRefundComponents] = useState({
+    govtFee: true,
+    serviceFee: true,
+    gst: true,
+  });
+  const [refundAmount, setRefundAmount] = useState("");
+  const [refundMode, setRefundMode] = useState("auto");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundSendMail, setRefundSendMail] = useState(true);
+  const [refundFailureInfo, setRefundFailureInfo] = useState(null);
+  const [dismissedAuditFailureTs, setDismissedAuditFailureTs] = useState("");
+  const [updatingAppStatus, setUpdatingAppStatus] = useState(false);
+  const [appViewers, setAppViewers] = useState([]);
+  const refundSectionRef = useRef(null);
+
+  useEffect(() => {
+    setRefundFailureInfo(null);
+    setDismissedAuditFailureTs("");
+    setRefundPanelOpen(false);
+    setRefundAmount("");
+    setRefundScope("all");
+    setRefundTravelerNos([]);
+    setRefundStatusAction("none");
+    setRefundComponents({ govtFee: true, serviceFee: true, gst: true });
+    setAppViewers([]);
+  }, [id]);
+
+  // Multi-Admin Presence & Live Drawer Sync when another admin opens/updates this application
+  useEffect(() => {
+    if (!id || String(id).startsWith("bk-")) return;
+    let cancelled = false;
+    const currentEmail = String(adminUser?.email || "").trim().toLowerCase();
+
+    const pingPresence = async () => {
+      try {
+        const { data } = await api.post("/admin/collab/presence", {
+          section: "application-drawer",
+          appId: id,
+        });
+        if (!cancelled && data?.success && Array.isArray(data.appViewers)) {
+          setAppViewers(data.appViewers);
+        }
+      } catch {
+        // non-blocking
+      }
+    };
+
+    const onCollabEvent = async (e) => {
+      const ev = e?.detail;
+      if (!ev) return;
+      const actorEmail = String(ev.actorEmail || "").trim().toLowerCase();
+      if (actorEmail && actorEmail === currentEmail) return;
+      if (String(ev.targetId || "") === String(id) || ev.module === "applications" || ev.module === "refunds") {
+        try {
+          const { data } = await api.get(`/admin/applications/${id}`);
+          if (!cancelled && data?.success && data.application) {
+            setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
+          }
+        } catch {
+          // non-blocking
+        }
+      }
+    };
+
+    pingPresence();
+    const timer = setInterval(pingPresence, 12000);
+    window.addEventListener(ADMIN_COLLAB_EVENT, onCollabEvent);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener(ADMIN_COLLAB_EVENT, onCollabEvent);
+      api.delete(`/admin/collab/presence/app/${id}`).catch(() => {});
+    };
+  }, [id, adminUser?.email]);
   const [updatingOtherDocs, setUpdatingOtherDocs] = useState({});
   const [fallbackUserProfileImage, setFallbackUserProfileImage] = useState("");
   const visaFileInputRef = useRef(null);
@@ -283,6 +372,20 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
     }));
   };
 
+  const mergeApplicationPreservingPricing = (prev, nextApp) => {
+    if (!nextApp) return nextApp;
+    return {
+      ...nextApp,
+      governmentFeeTotal: nextApp.governmentFeeTotal ?? prev?.governmentFeeTotal,
+      governmentFeePerTraveler: nextApp.governmentFeePerTraveler ?? prev?.governmentFeePerTraveler,
+      serviceFeeTotal: nextApp.serviceFeeTotal ?? prev?.serviceFeeTotal,
+      gstAmount: nextApp.gstAmount ?? prev?.gstAmount,
+      gstRate: nextApp.gstRate ?? prev?.gstRate,
+      gstEnabled: nextApp.gstEnabled ?? prev?.gstEnabled,
+      totalAmount: nextApp.totalAmount ?? prev?.totalAmount,
+    };
+  };
+
   const handleDeleteTravelerOtherDoc = async (travelerNo, docIndex) => {
     if (!fetchedApplication) return;
     const travelerNoNum = Number(travelerNo);
@@ -309,7 +412,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
       });
 
       if (data?.success && data.application) {
-        setFetchedApplication(data.application);
+        setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
         showToast('Other document deleted successfully.', 'success');
       } else {
         showToast(data?.message || 'Failed to delete other document.', 'error');
@@ -525,14 +628,29 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
   const travelerDocumentCards = useMemo(() => {
     if (!application) return [];
     const existing = Array.isArray(application.travellerDocuments) ? application.travellerDocuments : [];
-    const count = Math.max(1, Number(application.travellerCount || existing.length || 1));
+    const count = getEffectiveTravellerCount(application);
     const byTravelerNo = new Map(existing.map((entry, index) => [Number(entry?.travelerNo || index + 1), entry]));
 
     return Array.from({ length: count }, (_, index) => {
       const travelerNo = index + 1;
-      return byTravelerNo.get(travelerNo) || {
+      const existingEntry = byTravelerNo.get(travelerNo);
+      const snap = application.travelerSelections?.[index]?.travelerSnapshot;
+      const snapName = snap ? `${snap.firstName || ""} ${snap.lastName || ""}`.trim() : "";
+      const travObj = application.travelers?.[index];
+      const travObjName = travObj ? `${travObj.firstName || ""} ${travObj.lastName || ""}`.trim() : "";
+      const fallbackName =
+        (Array.isArray(application.travelerNames) ? String(application.travelerNames[index] || "").trim() : "") ||
+        snapName ||
+        travObjName ||
+        "";
+
+      if (existingEntry) {
+        return existingEntry.travelerName ? existingEntry : { ...existingEntry, travelerName: fallbackName };
+      }
+
+      return {
         travelerNo,
-        travelerName: Array.isArray(application.travelerNames) ? application.travelerNames[index] : "",
+        travelerName: fallbackName,
         documents: {},
         otherDocuments: [],
       };
@@ -612,6 +730,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
   };
 
   const handleUpdateStatus = async (newStatus) => {
+    setUpdatingAppStatus(true);
     try {
       if (id.startsWith("bk-")) {
         // Fallback for mock data
@@ -621,21 +740,33 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
         return;
       }
 
-      const { data } = await api.put(`/admin/applications/${id}/status`, 
-        { status: newStatus }
+      const { data } = await api.put(`/admin/applications/${id}/status`,
+        {
+          status: newStatus,
+          syncTravelers: true,
+          expectedUpdatedAt: application?.updatedAt || undefined,
+        }
       );
-      
+
       if (data.success) {
-        setFetchedApplication(data.application);
+        setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
         if (data.application) {
           useDataStore.getState().updateBookingDetails(data.application._id || id, data.application);
         }
         useDataStore.getState().fetchAllApplications?.();
-        showToast(`Application updated to ${newStatus}`, "success");
+        showToast(`Application updated to ${newStatus === "review" ? "Under Review" : newStatus}`, "success");
       }
     } catch (error) {
+      if (error?.response?.status === 409 && error?.response?.data?.application) {
+        setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, error.response.data.application));
+        useDataStore.getState().updateBookingDetails(error.response.data.application._id || id, error.response.data.application);
+        showToast(error.response.data.message || "Another admin modified this application. Loaded latest state.", "error");
+        return;
+      }
       console.error("Error updating status:", error);
-      showToast("Failed to update status", "error");
+      showToast(error?.response?.data?.message || "Failed to update status", "error");
+    } finally {
+      setUpdatingAppStatus(false);
     }
   };
 
@@ -647,11 +778,14 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
       }
 
       const { data } = await api.put(`/admin/applications/${id}/travelers/${travelerNo}/status`, 
-        { status: newStatus }
+        {
+          status: newStatus,
+          expectedUpdatedAt: application?.updatedAt || undefined,
+        }
       );
       
       if (data.success) {
-        setFetchedApplication(data.application);
+        setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
         if (data.application) {
           useDataStore.getState().updateBookingDetails(data.application._id || id, data.application);
         }
@@ -659,6 +793,12 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
         showToast(`Traveler ${travelerNo} status updated to ${newStatus}`, "success");
       }
     } catch (error) {
+      if (error?.response?.status === 409 && error?.response?.data?.application) {
+        setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, error.response.data.application));
+        useDataStore.getState().updateBookingDetails(error.response.data.application._id || id, error.response.data.application);
+        showToast(error.response.data.message || "Another admin modified this application. Loaded latest state.", "error");
+        return;
+      }
       console.error("Error updating traveler status:", error);
       showToast(error.response?.data?.message || "Failed to update traveler status", "error");
     }
@@ -750,7 +890,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
         headers: { "Content-Type": "multipart/form-data" },
       });
       if (data.success && data.application) {
-        setFetchedApplication(data.application);
+        setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
         showToast("Visa file uploaded successfully.", "success");
       }
     } catch (error) {
@@ -792,7 +932,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
         headers: { "Content-Type": "multipart/form-data" },
       });
       if (data.success && data.application) {
-        setFetchedApplication(data.application);
+        setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
         showToast(`Traveler ${travelerNo} visa file uploaded & approved.`, "success");
       }
     } catch (error) {
@@ -811,7 +951,9 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
         customNote: customEmailNote,
       });
       if (data?.success) {
-        if (data.application) setFetchedApplication(data.application);
+        if (data.application) {
+          setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
+        }
         showToast(data.message || "Visa update email sent successfully.", "success");
       } else {
         showToast(data?.message || "Failed to send visa email.", "error");
@@ -824,14 +966,294 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
     }
   };
 
+  const computeSuggestedRefundAmount = ({
+    app = application,
+    scope = refundScope,
+    travelerNos = refundTravelerNos,
+    components = refundComponents,
+    totalCount,
+    remainingRefundable,
+  }) => {
+    const tCount = Math.max(1, Number(totalCount || getEffectiveTravellerCount(app) || 1));
+    const paidFee = Number(app?.fee || app?.totalAmount || 0);
+    const alreadyRef = Number(app?.refundAmount || 0);
+    const remaining =
+      remainingRefundable !== undefined ? Math.max(0, Number(remainingRefundable)) : Math.max(0, paidFee - alreadyRef);
+
+    const govtTotal = Number(app?.governmentFeeTotal || 0);
+    const serviceTotal = Number(app?.serviceFeeTotal || 0);
+    const gstTotal = Number(app?.gstAmount || 0);
+    const hasBreakdown = govtTotal + serviceTotal + gstTotal > 0;
+
+    const selectedCount = scope === "specific" ? (Array.isArray(travelerNos) ? travelerNos.length : 0) : tCount;
+    if (selectedCount <= 0 || remaining <= 0) return 0;
+
+    const fraction = Math.min(1, selectedCount / tCount);
+    if (hasBreakdown) {
+      const govtPart = components?.govtFee ? govtTotal * fraction : 0;
+      const servicePart = components?.serviceFee ? serviceTotal * fraction : 0;
+      const gstPart = components?.gst ? gstTotal * fraction : 0;
+      const sum = Math.round((govtPart + servicePart + gstPart) * 100) / 100;
+      return Math.min(remaining, sum);
+    }
+
+    const fallbackSum = Math.round((paidFee * fraction) * 100) / 100;
+    return Math.min(remaining, fallbackSum);
+  };
+
+  const openCancelRefundPanel = (defaultAction = "none", defaultRefund = true) => {
+    const feeVal = Number(application?.fee || 0);
+    const alreadyRefunded = Number(application?.refundAmount || 0);
+    const remaining = Math.max(0, feeVal - alreadyRefunded);
+    const canRefundNow =
+      ["completed", "partial_refund"].includes(application?.paymentStatus) && remaining > 0;
+    const defaultComponents = {
+      govtFee: true,
+      serviceFee: true,
+      gst: Number(application?.gstAmount || 0) > 0 || application?.gstEnabled !== false,
+    };
+    setRefundScope("all");
+    setRefundTravelerNos([]);
+    setRefundStatusAction(defaultAction);
+    setRefundIssueMoney(Boolean(defaultRefund && canRefundNow));
+    setRefundComponents(defaultComponents);
+    const suggested = computeSuggestedRefundAmount({
+      app: application,
+      scope: "all",
+      travelerNos: [],
+      components: defaultComponents,
+      remainingRefundable: remaining,
+    });
+    setRefundAmount(suggested > 0 ? String(suggested) : remaining > 0 ? String(remaining) : "");
+    const txId = String(application?.transactionId || application?.paymentIntentId || "");
+    setRefundMode(txId.startsWith("pay_") ? "auto" : "manual");
+    setRefundReason(application?.refundReason || "");
+    setRefundSendMail(true);
+    setRefundPanelOpen((prev) => !prev);
+  };
+
+  const openActionPanelFromStatus = (actionKey) => {
+    const feeVal = Number(application?.fee || 0);
+    const alreadyRefunded = Number(application?.refundAmount || 0);
+    const remaining = Math.max(0, feeVal - alreadyRefunded);
+    const canRefundNow =
+      ["completed", "partial_refund"].includes(application?.paymentStatus) && remaining > 0;
+    const defaultComponents = {
+      govtFee: true,
+      serviceFee: true,
+      gst: Number(application?.gstAmount || 0) > 0 || application?.gstEnabled !== false,
+    };
+    setRefundScope("all");
+    setRefundTravelerNos([]);
+    setRefundStatusAction(actionKey === "refunded" ? "none" : actionKey);
+    setRefundIssueMoney(Boolean(canRefundNow && actionKey === "refunded"));
+    setRefundComponents(defaultComponents);
+    const suggested = computeSuggestedRefundAmount({
+      app: application,
+      scope: "all",
+      travelerNos: [],
+      components: defaultComponents,
+      remainingRefundable: remaining,
+    });
+    setRefundAmount(suggested > 0 ? String(suggested) : remaining > 0 ? String(remaining) : "");
+    const txId = String(application?.transactionId || application?.paymentIntentId || "");
+    setRefundMode(txId.startsWith("pay_") ? "auto" : "manual");
+    setRefundReason(application?.refundReason || "");
+    setRefundSendMail(true);
+    setRefundPanelOpen(true);
+    window.setTimeout(() => {
+      refundSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  };
+
+  const toggleRefundTraveler = (tNo, totalCount) => {
+    setRefundTravelerNos((prev) => {
+      const next = prev.includes(tNo) ? prev.filter((n) => n !== tNo) : [...prev, tNo];
+      const suggested = computeSuggestedRefundAmount({
+        app: application,
+        scope: "specific",
+        travelerNos: next,
+        components: refundComponents,
+        totalCount,
+      });
+      setRefundAmount(next.length > 0 ? String(suggested) : "");
+      return next;
+    });
+  };
+
+  const toggleRefundComponent = (key, totalCount) => {
+    setRefundComponents((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      const suggested = computeSuggestedRefundAmount({
+        app: application,
+        scope: refundScope,
+        travelerNos: refundTravelerNos,
+        components: next,
+        totalCount,
+      });
+      setRefundAmount(String(suggested));
+      return next;
+    });
+  };
+
+  const selectRefundComponentPreset = (nextComponents, totalCount) => {
+    setRefundComponents(nextComponents);
+    const suggested = computeSuggestedRefundAmount({
+      app: application,
+      scope: refundScope,
+      travelerNos: refundTravelerNos,
+      components: nextComponents,
+      totalCount,
+    });
+    setRefundAmount(String(suggested));
+  };
+
+  const handleCancelOrRefund = async () => {
+    if (!id || refundSubmitting) return;
+    if (refundScope === "specific" && refundTravelerNos.length === 0) {
+      showToast("Please select at least one traveler.", "error");
+      return;
+    }
+    if (refundStatusAction === "none" && !refundIssueMoney) {
+      showToast("No refund balance or status change selected.", "error");
+      return;
+    }
+    if (refundIssueMoney) {
+      const amt = Number(refundAmount);
+      if (!Number.isFinite(amt) || amt <= 0) {
+        showToast("Please enter a valid refund amount greater than ₹0.", "error");
+        return;
+      }
+    }
+    setRefundSubmitting(true);
+    setRefundFailureInfo(null);
+    try {
+      const govtTotal = Number(application?.governmentFeeTotal || 0);
+      const serviceTotal = Number(application?.serviceFeeTotal || 0);
+      const gstTotal = Number(application?.gstAmount || 0);
+      const hasFeeBreakdown = govtTotal + serviceTotal + gstTotal > 0;
+
+      let refundComponentsPayload;
+      if (refundIssueMoney && hasFeeBreakdown) {
+        const reqAmt = Number(refundAmount || 0);
+        const activeKeys = [
+          refundComponents.govtFee && govtTotal > 0 ? "govt" : null,
+          refundComponents.serviceFee && serviceTotal > 0 ? "service" : null,
+          refundComponents.gst && gstTotal > 0 ? "gst" : null,
+        ].filter(Boolean);
+        const pool =
+          (refundComponents.govtFee ? govtTotal : 0) +
+          (refundComponents.serviceFee ? serviceTotal : 0) +
+          (refundComponents.gst ? gstTotal : 0);
+        let govtFeeAmount = 0;
+        let serviceFeeAmount = 0;
+        let gstAmount = 0;
+        if (pool > 0 && activeKeys.length > 0 && reqAmt > 0) {
+          const scale = reqAmt / pool;
+          let sum = 0;
+          activeKeys.forEach((key, idx) => {
+            const isLast = idx === activeKeys.length - 1;
+            const baseVal = key === "govt" ? govtTotal : key === "service" ? serviceTotal : gstTotal;
+            const val = isLast
+              ? Math.max(0, Math.round((reqAmt - sum) * 100) / 100)
+              : Math.round(baseVal * scale * 100) / 100;
+            sum += val;
+            if (key === "govt") govtFeeAmount = val;
+            else if (key === "service") serviceFeeAmount = val;
+            else gstAmount = val;
+          });
+        }
+        refundComponentsPayload = {
+          ...refundComponents,
+          govtFeeAmount,
+          serviceFeeAmount,
+          gstAmount,
+        };
+      }
+
+      const { data } = await api.post(`/admin/applications/${id}/cancel-refund`, {
+        scope: refundScope,
+        travelerNos: refundScope === "specific" ? refundTravelerNos : [],
+        statusAction: refundStatusAction,
+        issueRefund: refundIssueMoney,
+        amount: refundIssueMoney ? Number(refundAmount) : undefined,
+        refundComponents: refundComponentsPayload,
+        reason: refundReason,
+        refundMode,
+        sendEmailNotification: refundSendMail,
+      });
+      if (data?.success) {
+        if (data.application) {
+          setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, data.application));
+          if (data.application.status) {
+            useDataStore.getState().updateBookingStatus(id, data.application.status);
+          }
+        }
+        setRefundFailureInfo(null);
+        setRefundPanelOpen(false);
+        showToast(data.message || "Updated successfully.", "success");
+      } else {
+        const msg = data?.message || "Failed to process request.";
+        setRefundFailureInfo(
+          data?.refundError || {
+            title: "Refund Could Not Be Processed",
+            reason: msg,
+            hint: "Verify payment details or switch Refund Mode to Manual / Bank Transfer.",
+          }
+        );
+        showToast(msg, "error");
+      }
+    } catch (error) {
+      console.error("Error processing cancel/refund:", error);
+      const resData = error?.response?.data;
+      if (resData?.application) {
+        setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev || application, resData.application));
+      }
+      const msg = resData?.message || error?.message || "Failed to process cancel/refund";
+      setRefundFailureInfo(
+        resData?.refundError || {
+          title: "Refund Failed",
+          reason: msg,
+          hint: "You can switch Refund Mode to Manual / Bank Transfer if refunding offline.",
+        }
+      );
+      showToast(msg, "error");
+    } finally {
+      setRefundSubmitting(false);
+    }
+  };
+
+  const handleSendRefundStatusMail = async () => {
+    if (!id || refundMailSending) return;
+    setRefundMailSending(true);
+    try {
+      const { data } = await api.post(`/admin/applications/${id}/cancel-refund`, {
+        emailOnly: true,
+        scope: refundScope,
+        travelerNos: refundScope === "specific" ? refundTravelerNos : [],
+        reason: refundReason || application?.refundReason || application?.adminRemark || "",
+      });
+      if (data?.success) {
+        showToast(data.message || "Refund / status mail sent.", "success");
+      } else {
+        showToast(data?.message || "Failed to send mail.", "error");
+      }
+    } catch (error) {
+      showToast(error?.response?.data?.message || "Failed to send mail", "error");
+    } finally {
+      setRefundMailSending(false);
+    }
+  };
+
   const effectiveApp = application;
   const progress = effectiveApp ? getApplicationProgress(effectiveApp, uploadSettings) : null;
   const resolvedAppStatus = effectiveApp ? resolveApplicationStatus(effectiveApp, progress) : "pending";
   const applicantName = effectiveApp
     ? effectiveApp.user?.name || [effectiveApp.firstName, effectiveApp.lastName].filter(Boolean).join(" ") || effectiveApp.userName || "N/A"
     : "N/A";
-  const applicantEmail = effectiveApp?.user?.email || effectiveApp?.email || effectiveApp?.userEmail || "N/A";
-  const applicantPhone = effectiveApp?.user?.phone || "";
+  const isDeletedUser = Boolean(effectiveApp?.user?.isDeleted);
+  const applicantEmail = effectiveApp?.user?.email || effectiveApp?.user?.deletedEmail || effectiveApp?.email || effectiveApp?.userEmail || "N/A";
+  const applicantPhone = effectiveApp?.user?.phone || effectiveApp?.user?.deletedPhone || "";
   const formattedPhone = applicantPhone
     ? String(applicantPhone).replace(/\D/g, "").length === 10
       ? `+91 ${String(applicantPhone).replace(/\D/g, "").slice(0, 5)} ${String(applicantPhone).replace(/\D/g, "").slice(5)}`
@@ -874,7 +1296,8 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
   const statusPillStyle = (st) => {
     const s = String(st || "").toLowerCase();
     if (s === "approved" || s === "completed" || s === "paid") return "bg-[#dbeafe] text-[#1d4ed8]";
-    if (s === "rejected" || s === "failed") return "bg-[#fee2e2] text-[#b91c1c]";
+    if (s === "refunded") return "bg-[#f3e8ff] text-[#7e22ce]";
+    if (s === "rejected" || s === "failed" || s === "cancelled") return "bg-[#fee2e2] text-[#b91c1c]";
     if (s === "review" || s === "under_review" || s === "submitted") return "bg-[#e0e7ff] text-[#4338ca]";
     return "bg-[#fef3c7] text-[#b45309]";
   };
@@ -883,6 +1306,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
     const s = String(st || "").toLowerCase();
     if (s === "review" || s === "under_review") return "Under Review";
     if (s === "doc_pending") return "Doc Pending";
+    if (s === "refund_pending") return "Refund Pending";
     if (s === "dash" || !s) return "Pending";
     return s.charAt(0).toUpperCase() + s.slice(1);
   };
@@ -974,6 +1398,20 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
               )
             ) : (
             <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-5 py-5 custom-scrollbar">
+              {/* Live Multi-Admin Presence Banner */}
+              {appViewers.length > 0 && (
+                <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 flex items-center gap-2.5 text-[12px] text-amber-800">
+                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                  <span className="font-semibold">
+                    Live Notice:{" "}
+                    {appViewers
+                      .map((v) => v.name || v.email)
+                      .join(", ")}{" "}
+                    {appViewers.length === 1 ? "is" : "are"} currently viewing this application too.
+                  </span>
+                </div>
+              )}
+
               {/* Header Title + Subtitle + Status/Mail Pills */}
               <div className="mb-4">
                 <div className="flex items-start gap-3.5 mb-3">
@@ -995,23 +1433,69 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`inline-block px-3 py-1 rounded-full text-[11.5px] font-bold ${statusPillStyle(resolvedAppStatus)}`}>
-                    {statusLabel(resolvedAppStatus)}
-                  </span>
-                  <span
-                    className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                      progress.allDocumentsUploaded
-                        ? "bg-[#dbeafe] text-[#1d4ed8]"
-                        : "bg-[#fef3c7] text-[#b45309]"
-                    }`}
-                  >
-                    {progress.allDocumentsUploaded
-                      ? "All docs uploaded"
-                      : `${progress.totalMissingDocuments} missing`}
-                  </span>
-                </div>
+                {(() => {
+                  const statusOverview = getApplicationStatusOverview(application, resolvedAppStatus, progress);
+                  const mainStatusKey = statusOverview.primaryKey;
+                  const mainStatusLabel = statusOverview.primaryLabel;
+                  const canCancelOrReject = !["cancelled", "rejected"].includes(mainStatusKey);
+                  return (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-bold ${statusPillStyle(
+                          mainStatusKey === "partial_approved" ? "approved" : mainStatusKey
+                        )}`}
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-current opacity-80" />
+                        {mainStatusLabel}
+                      </span>
+                      <span
+                        className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                          progress.allDocumentsUploaded
+                            ? "bg-[#dbeafe] text-[#1d4ed8]"
+                            : "bg-[#fef3c7] text-[#b45309]"
+                        }`}
+                      >
+                        {progress.allDocumentsUploaded
+                          ? "All docs uploaded"
+                          : `${progress.totalMissingDocuments} missing`}
+                      </span>
+                      {isDeletedUser && (
+                        <span
+                          className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#fee2e2] text-[#b91c1c] border border-[#fecaca]"
+                          title={effectiveApp?.user?.deletedAt ? `Account deleted on ${fmtDate(effectiveApp.user.deletedAt)}` : "User deleted their account"}
+                        >
+                          Deleted User Account
+                        </span>
+                      )}
+                      {canCancelOrReject && canManageApplications && (
+                        <div className="flex items-center gap-1.5 ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => openActionPanelFromStatus("rejected")}
+                            className="px-2.5 py-1 rounded-full border border-[#fecaca] bg-[#fef2f2] hover:bg-[#fee2e2] text-[#b91c1c] text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openActionPanelFromStatus("cancelled")}
+                            className="px-2.5 py-1 rounded-full border border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[#475569] text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
+
+              <SectionAuditStrip
+                targetId={String(application?.applicationId || id)}
+                title="Change History on This Application"
+                limit={10}
+                className="mb-4"
+              />
 
               {/* ── Section: APPLICATION DETAILS (.sh + .rw) ── */}
               <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mt-5 mb-2">
@@ -1029,6 +1513,11 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                       textClass="text-[11px]"
                     />
                     <b className="font-semibold text-[#0b1220] break-all min-w-0">{applicantName}</b>
+                    {isDeletedUser && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#fee2e2] text-[#b91c1c] border border-[#fecaca] flex-shrink-0">
+                        Deleted Account
+                      </span>
+                    )}
                   </div>
                 </div>
                 {[
@@ -1118,10 +1607,21 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                             {hasTravelerDocs ? "Uploaded documents available" : "Documents aren't uploaded"}
                           </small>
                         </div>
-                        <StatusDropdown
-                          currentStatus={traveler.status}
-                          onChange={(status) => handleUpdateTravelerStatus(travelerNo, status)}
-                        />
+                        {canManageApplications ? (
+                          <StatusDropdown
+                            currentStatus={traveler.status}
+                            onChange={(status) => handleUpdateTravelerStatus(travelerNo, status)}
+                          />
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold flex-shrink-0 ${statusPillStyle(
+                              traveler.status || "pending"
+                            )}`}
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-current opacity-85" />
+                            {statusLabel(traveler.status || "pending")}
+                          </span>
+                        )}
                       </div>
 
                       {/* View documents button (.tb) */}
@@ -1240,19 +1740,21 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                                             >
                                               <Download size={13} />
                                             </button>
-                                            <button
-                                              type="button"
-                                              disabled={Boolean(updatingOtherDocs[travelerNo])}
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                handleDeleteTravelerOtherDoc(travelerNo, docIdx);
-                                              }}
-                                              className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-[#fee2e2] text-[#b91c1c] hover:bg-red-200 disabled:opacity-50"
-                                              title={`Delete other document ${docIdx + 1}`}
-                                              aria-label={`Delete other document ${docIdx + 1}`}
-                                            >
-                                              <span className="text-[11px] font-bold">×</span>
-                                            </button>
+                                            {canManageApplications && (
+                                              <button
+                                                type="button"
+                                                disabled={Boolean(updatingOtherDocs[travelerNo])}
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleDeleteTravelerOtherDoc(travelerNo, docIdx);
+                                                }}
+                                                className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-[#fee2e2] text-[#b91c1c] hover:bg-red-200 disabled:opacity-50"
+                                                title={`Delete other document ${docIdx + 1}`}
+                                                aria-label={`Delete other document ${docIdx + 1}`}
+                                              >
+                                                <span className="text-[11px] font-bold">×</span>
+                                              </button>
+                                            )}
                                           </div>
                                         </div>
                                       );
@@ -1312,6 +1814,34 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                               )}
                             </div>
                           )}
+
+                          {refundScope === "specific" && travelerTotal > 1 && (
+                            <div className="mt-2.5 pt-2.5 border-t border-[#e2e8f0]">
+                              <label className="block text-[11px] font-bold uppercase tracking-wide text-[#64748b] mb-1.5">
+                                Selected Travelers Status
+                              </label>
+                              <div className="flex flex-wrap gap-2">
+                                {[
+                                  { key: "none", label: "Keep Current Status", active: "border-[#0f172a] bg-[#0f172a] text-white" },
+                                  { key: "cancelled", label: "Cancel Selected", active: "border-[#dc2626] bg-[#dc2626] text-white" },
+                                  { key: "rejected", label: "Reject Selected", active: "border-[#b91c1c] bg-[#b91c1c] text-white" },
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.key}
+                                    type="button"
+                                    onClick={() => setRefundStatusAction(opt.key)}
+                                    className={`px-3 py-1.5 rounded-[9px] text-[12px] font-bold border transition-colors cursor-pointer ${
+                                      refundStatusAction === opt.key
+                                        ? opt.active
+                                        : "border-[#e2e8f0] bg-white text-[#475569]"
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -1324,19 +1854,21 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                           </div>
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <input
-                            ref={(el) => {
-                              travelerVisaInputRefs.current[travelerNo] = el;
-                            }}
-                            type="file"
-                            className="sr-only"
-                            accept=".pdf,image/png,image/jpeg,image/jpg,image/webp"
-                            disabled={Boolean(travelerVisaUploading[travelerNo])}
-                            onChange={(e) => {
-                              handleTravelerVisaFileUpload(travelerNo, e.target.files?.[0] ?? null);
-                              e.target.value = "";
-                            }}
-                          />
+                          {canManageApplications && (
+                            <input
+                              ref={(el) => {
+                                travelerVisaInputRefs.current[travelerNo] = el;
+                              }}
+                              type="file"
+                              className="sr-only"
+                              accept=".pdf,image/png,image/jpeg,image/jpg,image/webp"
+                              disabled={Boolean(travelerVisaUploading[travelerNo])}
+                              onChange={(e) => {
+                                handleTravelerVisaFileUpload(travelerNo, e.target.files?.[0] ?? null);
+                                e.target.value = "";
+                              }}
+                            />
+                          )}
                           {traveler.visaFilePath && (
                             <button
                               type="button"
@@ -1353,21 +1885,23 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                               Open Visa
                             </button>
                           )}
-                          <button
-                            type="button"
-                            disabled={Boolean(travelerVisaUploading[travelerNo])}
-                            onClick={() => travelerVisaInputRefs.current[travelerNo]?.click()}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-60"
-                          >
-                            <Upload size={12} />
-                            <span>
-                              {travelerVisaUploading[travelerNo]
-                                ? "Uploading…"
-                                : traveler.visaFilePath
-                                ? "Replace visa"
-                                : "Upload visa"}
-                            </span>
-                          </button>
+                          {canManageApplications && (
+                            <button
+                              type="button"
+                              disabled={Boolean(travelerVisaUploading[travelerNo])}
+                              onClick={() => travelerVisaInputRefs.current[travelerNo]?.click()}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              <Upload size={12} />
+                              <span>
+                                {travelerVisaUploading[travelerNo]
+                                  ? "Uploading…"
+                                  : traveler.visaFilePath
+                                  ? "Replace visa"
+                                  : "Upload visa"}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1486,7 +2020,8 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                 );
               })()}
 
-              {/* ── Send Mail Action + Custom Per-Application Note + Info Tooltip ── */}
+              {/* ── Send Mail Action + Custom Per-Application Note + Info Tooltip (manage permission only) ── */}
+              {canManageApplications && (
               <div className="mt-4 rounded-[12px] border border-[#e9edf3] bg-[#f8fafc] p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="flex items-center gap-2 min-w-0">
@@ -1546,6 +2081,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                   </button>
                 </div>
               </div>
+              )}
 
               {/* ── Section: PAYMENT (.sh + .rw) ── */}
               <div className="flex justify-between items-center text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0b1220] border-t border-[#e9edf3] pt-4 mt-5 mb-2">
@@ -1554,9 +2090,25 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
               <div className="divide-y divide-[#e9edf3] text-[13px]">
                 <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
                   <span className="text-[#64748b]">Fee</span>
-                  <b className="font-semibold text-[#0b1220]">
-                    ₹{Number(application.fee || 0).toLocaleString("en-IN")}.00
-                  </b>
+                  <div>
+                    <b className="font-semibold text-[#0b1220]">
+                      ₹{Number(application.fee || 0).toLocaleString("en-IN")}.00
+                    </b>
+                    {Number(application.governmentFeeTotal || 0) +
+                      Number(application.serviceFeeTotal || 0) +
+                      Number(application.gstAmount || 0) >
+                      0 && (
+                      <div className="text-[11px] text-[#64748b] mt-0.5">
+                        Govt ₹{Number(application.governmentFeeTotal || 0).toLocaleString("en-IN")} · Service ₹
+                        {Number(application.serviceFeeTotal || 0).toLocaleString("en-IN")}
+                        {Number(application.gstAmount || 0) > 0
+                          ? ` · GST (${Number(application.gstRate ?? 18)}%) ₹${Number(
+                              application.gstAmount || 0
+                            ).toLocaleString("en-IN")}`
+                          : ""}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
                   <span className="text-[#64748b]">Status</span>
@@ -1564,6 +2116,12 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                     <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11.5px] font-bold ${statusPillStyle(application.paymentStatus === "completed" ? "paid" : application.paymentStatus)}`}>
                       {application.paymentStatus === "completed"
                         ? "Paid"
+                        : application.paymentStatus === "refunded"
+                        ? "Refunded"
+                        : application.paymentStatus === "partial_refund"
+                        ? "Partial refund"
+                        : application.paymentStatus === "refund_pending"
+                        ? "Refund pending"
                         : application.paymentStatus === "pending_payment"
                         ? "Pending payment"
                         : application.paymentStatus === "cancelled"
@@ -1592,7 +2150,606 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                     {application.transactionId || application.paymentIntentId || "N/A"}
                   </b>
                 </div>
+                {application.paymentStatus !== "completed" &&
+                  application.paymentStatus !== "refunded" &&
+                  application.paymentStatus !== "partial_refund" &&
+                  application.lastPaymentAttempt?.status && (
+                    <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                      <span className="text-[#64748b]">Last Attempt</span>
+                      <div className="text-[12px] space-y-0.5">
+                        <b className={application.lastPaymentAttempt.status === "failed" ? "text-[#b91c1c]" : "text-[#b45309]"}>
+                          {application.lastPaymentAttempt.status === "failed"
+                            ? "Payment Failed"
+                            : "Checkout Cancelled"}
+                        </b>
+                        {application.lastPaymentAttempt.reason && (
+                          <div className="text-[#475569]">{application.lastPaymentAttempt.reason}</div>
+                        )}
+                        {application.lastPaymentAttempt.orderId && (
+                          <div className="font-mono text-[11px] text-[#64748b]">
+                            Order: {application.lastPaymentAttempt.orderId}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                {(application.paymentStatus === "refunded" || Number(application.refundAmount || 0) > 0) && (
+                  <>
+                    <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                      <span className="text-[#64748b]">Refund Amount</span>
+                      <b className="font-semibold text-[#7e22ce]">
+                        ₹{Number(application.refundAmount || 0).toLocaleString("en-IN")}.00
+                      </b>
+                    </div>
+                    {(() => {
+                      const adminRefundIds = Array.from(
+                        new Set([
+                          ...(Array.isArray(application.travellerDocuments)
+                            ? application.travellerDocuments.map((t) => String(t?.refundId || "").trim())
+                            : []),
+                          String(application.refundId || "").trim(),
+                        ].filter(Boolean))
+                      );
+                      const rawMeth = String(application.refundMethod || "").trim().toLowerCase();
+                      const hasRzp = rawMeth === "razorpay" || adminRefundIds.some((rid) => /^rfnd_/i.test(rid));
+                      const hasMan = rawMeth === "manual" || adminRefundIds.some((rid) => /^manual-/i.test(rid));
+                      const refundMethText =
+                        hasRzp && hasMan
+                          ? "Razorpay & Manual / Bank Transfer"
+                          : hasRzp
+                            ? "Razorpay"
+                            : hasMan
+                              ? "Manual / Bank Transfer"
+                              : application.refundMethod || "";
+                      return (
+                        <>
+                          {refundMethText && (
+                            <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                              <span className="text-[#64748b]">Refund Method</span>
+                              <b className="font-semibold text-[#0b1220]">{refundMethText}</b>
+                            </div>
+                          )}
+                          {adminRefundIds.length > 0 && (
+                            <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                              <span className="text-[#64748b]">
+                                {adminRefundIds.length > 1 ? "Refund IDs" : "Refund ID"}
+                              </span>
+                              <b className="font-mono text-[12px] text-[#0b1220] break-all">
+                                {adminRefundIds.join(", ")}
+                              </b>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                    {application.refundReason && (
+                      <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
+                        <span className="text-[#64748b]">Refund Reason</span>
+                        <span className="text-[#0b1220]">{application.refundReason}</span>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
+
+              {/* ── Section: REFUND MONEY & CANCEL / REJECT VISA ── */}
+              {(() => {
+                const paidFee = Number(application.fee || 0);
+                const alreadyRefunded = Number(application.refundAmount || 0);
+                const remainingRefundable = Math.max(0, paidFee - alreadyRefunded);
+                const canIssueRefund =
+                  ["completed", "partial_refund"].includes(application.paymentStatus) &&
+                  remainingRefundable > 0;
+                const travelerTotal = Math.max(
+                  1,
+                  getEffectiveTravellerCount(application),
+                  travelerDocumentCards.length
+                );
+
+                const auditEntries = Array.isArray(application?.auditLog) ? application.auditLog : [];
+                const latestRefundAudit = [...auditEntries]
+                  .reverse()
+                  .find((entry) => entry?.action === "REFUND_FAILED" || entry?.action === "REFUND_PROCESSED");
+                const auditFailureTs = latestRefundAudit?.timestamp ? String(latestRefundAudit.timestamp) : "";
+                const activeRefundFailure =
+                  refundFailureInfo ||
+                  (latestRefundAudit?.action === "REFUND_FAILED" && auditFailureTs !== dismissedAuditFailureTs
+                    ? {
+                        title: "Last Refund Attempt Failed",
+                        reason: latestRefundAudit.remark || "Refund could not be completed by payment gateway.",
+                        code: latestRefundAudit.newValue || "",
+                        hint: "Add balance to Razorpay or switch Refund Mode to Manual / Bank Transfer.",
+                        timestamp: latestRefundAudit.timestamp,
+                      }
+                    : null);
+
+                const showRefundCard =
+                  ((canRefundApplications || canManageApplications) && canIssueRefund) ||
+                  alreadyRefunded > 0 ||
+                  refundPanelOpen ||
+                  Boolean(activeRefundFailure) ||
+                  ((canRefundApplications || canManageApplications) &&
+                    (application.status === "cancelled" || application.status === "rejected"));
+
+                if (!showRefundCard) return null;
+
+                return (
+                  <div ref={refundSectionRef} className="mt-4 rounded-[14px] border border-[#e2e8f0] bg-[#f8fafc] p-3.5 space-y-3">
+                    {activeRefundFailure && (
+                      <div
+                        role="alert"
+                        className="rounded-[11px] border border-[#fecaca] bg-[#fef2f2] px-3.5 py-2.5 text-[12px] text-[#991b1b] space-y-1"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-1.5 font-bold text-[#b91c1c]">
+                            <AlertTriangle size={14} className="shrink-0" />
+                            <span>{activeRefundFailure.title || "Refund Failed"}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#fca5a5] bg-white px-2 py-0.5 text-[10px] font-bold text-[#b91c1c]">
+                              <Lock size={9} />
+                              Admin Only
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRefundFailureInfo(null);
+                                if (auditFailureTs) setDismissedAuditFailureTs(auditFailureTs);
+                              }}
+                              className="p-0.5 rounded hover:bg-[#fee2e2] text-[#b91c1c] cursor-pointer"
+                              title="Dismiss notice"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-[12px] font-semibold text-[#7f1d1d] leading-snug">
+                          Reason: {activeRefundFailure.reason}
+                        </p>
+                        {activeRefundFailure.hint && (
+                          <p className="text-[11px] text-[#991b1b]/85 leading-snug">
+                            {activeRefundFailure.hint}
+                          </p>
+                        )}
+                        <p className="text-[10.5px] text-[#991b1b]/75">
+                          This notice is visible to Admins only — not shown to the applicant.
+                        </p>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[12.5px] font-bold text-[#0b1220]">
+                          Refund Money
+                        </p>
+                        <p className="text-[11.5px] text-[#64748b]">
+                          Issue full, partial, or per-traveler refund while keeping current visa status.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canIssueRefund && canRefundApplications ? (
+                          <button
+                            type="button"
+                            onClick={() => openCancelRefundPanel("none", true)}
+                            className="px-3.5 py-1.5 rounded-[9px] bg-[#dc2626] hover:bg-[#b91c1c] text-white text-[12px] font-bold transition-colors cursor-pointer"
+                          >
+                            Refund
+                          </button>
+                        ) : canIssueRefund && !canRefundApplications ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] bg-[#f1f5f9] text-[#64748b] text-[11px] font-semibold">
+                            <Lock size={11} /> Refund restricted
+                          </span>
+                        ) : alreadyRefunded > 0 ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-[9px] bg-[#f3e8ff] text-[#7e22ce] text-[11.5px] font-bold">
+                            Fully Refunded
+                          </span>
+                        ) : null}
+                        {canManageApplications && (application.status === "cancelled" ||
+                          application.status === "rejected" ||
+                          alreadyRefunded > 0) && (
+                          <button
+                            type="button"
+                            disabled={refundMailSending}
+                            onClick={handleSendRefundStatusMail}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[9px] border border-[#cbd5e1] bg-white hover:bg-[#f1f5f9] text-[#0b1220] text-[12px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            <Mail size={12} />
+                            <span>{refundMailSending ? "Sending…" : "Send Mail"}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {refundPanelOpen && (
+                      <div className="pt-3 border-t border-[#e2e8f0] space-y-3.5">
+                        {!canIssueRefund && refundStatusAction === "none" ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#e2e8f0] bg-white px-3 py-2.5 text-[12px] text-[#475569]">
+                            <span>No remaining refundable balance. Use Reject / Cancel above to change visa status, or Send Mail.</span>
+                            <button
+                              type="button"
+                              onClick={() => setRefundPanelOpen(false)}
+                              className="px-3 py-1 rounded-[8px] border border-[#e2e8f0] bg-[#f8fafc] text-[12px] font-semibold text-[#475569] cursor-pointer"
+                            >
+                              Close
+                            </button>
+                          </div>
+                        ) : (
+                        <>
+                        {/* Scope: All vs Specific Travelers */}
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wide text-[#64748b] mb-1.5">
+                            1. Apply To
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRefundScope("all");
+                                setRefundTravelerNos([]);
+                                if (refundIssueMoney) {
+                                  setRefundStatusAction("none");
+                                }
+                                const suggested = computeSuggestedRefundAmount({
+                                  app: application,
+                                  scope: "all",
+                                  travelerNos: [],
+                                  components: refundComponents,
+                                  totalCount: travelerTotal,
+                                  remainingRefundable,
+                                });
+                                if (suggested > 0) setRefundAmount(String(suggested));
+                              }}
+                              className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold border transition-colors cursor-pointer ${
+                                refundScope === "all"
+                                  ? "border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]"
+                                  : "border-[#e2e8f0] bg-white text-[#475569]"
+                              }`}
+                            >
+                              All Travelers (Entire Application)
+                            </button>
+                            {travelerTotal > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRefundScope("specific");
+                                  if (refundTravelerNos.length === 0) {
+                                    setRefundAmount("");
+                                  } else {
+                                    const suggested = computeSuggestedRefundAmount({
+                                      app: application,
+                                      scope: "specific",
+                                      travelerNos: refundTravelerNos,
+                                      components: refundComponents,
+                                      totalCount: travelerTotal,
+                                      remainingRefundable,
+                                    });
+                                    setRefundAmount(String(suggested));
+                                  }
+                                }}
+                                className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold border transition-colors cursor-pointer ${
+                                  refundScope === "specific"
+                                    ? "border-[#2563eb] bg-[#eff6ff] text-[#1d4ed8]"
+                                    : "border-[#e2e8f0] bg-white text-[#475569]"
+                                }`}
+                              >
+                                Specific Travelers ({travelerTotal} total)
+                              </button>
+                            )}
+                          </div>
+
+                          {refundScope === "specific" && travelerTotal > 1 && (
+                            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {travelerDocumentCards.map((tCard) => {
+                                const tNo = Number(tCard.travelerNo);
+                                const checked = refundTravelerNos.includes(tNo);
+                                const tName =
+                                  String(tCard.travelerName || "").trim() ||
+                                  (tNo === 1 ? applicantName : `Traveler ${tNo}`);
+                                return (
+                                  <label
+                                    key={`refund-t-${tNo}`}
+                                    className={`flex items-center justify-between gap-2 rounded-[10px] border px-3 py-2 text-[12px] cursor-pointer transition-colors ${
+                                      checked
+                                        ? "border-[#7e22ce] bg-[#faf5ff]"
+                                        : "border-[#e2e8f0] bg-white"
+                                    }`}
+                                  >
+                                    <span className="flex items-center gap-2 min-w-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => toggleRefundTraveler(tNo, travelerTotal)}
+                                        className="h-3.5 w-3.5 accent-[#7e22ce]"
+                                      />
+                                      <span className="font-semibold text-[#0b1220] truncate">
+                                        {tNo}. {tName}
+                                      </span>
+                                    </span>
+                                    <span className="text-[10.5px] font-semibold uppercase text-[#64748b] shrink-0">
+                                      {tCard.status || "pending"}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {refundScope === "specific" && travelerTotal > 1 && (
+                            <div className="mt-2.5 pt-2.5 border-t border-[#e2e8f0]">
+                              <label className="block text-[11px] font-bold uppercase tracking-wide text-[#64748b] mb-1.5">
+                                Selected Travelers Status
+                              </label>
+                              <div className="flex flex-wrap gap-2">
+                                {[
+                                  { key: "none", label: "Keep Current Status", active: "border-[#0f172a] bg-[#0f172a] text-white" },
+                                  { key: "cancelled", label: "Cancel Selected", active: "border-[#dc2626] bg-[#dc2626] text-white" },
+                                  { key: "rejected", label: "Reject Selected", active: "border-[#b91c1c] bg-[#b91c1c] text-white" },
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.key}
+                                    type="button"
+                                    onClick={() => setRefundStatusAction(opt.key)}
+                                    className={`px-3 py-1.5 rounded-[9px] text-[12px] font-bold border transition-colors cursor-pointer ${
+                                      refundStatusAction === opt.key
+                                        ? opt.active
+                                        : "border-[#e2e8f0] bg-white text-[#475569]"
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Step 2: Refund Money */}
+                        {canIssueRefund && (() => {
+                          const govtTotal = Number(application?.governmentFeeTotal || 0);
+                          const serviceTotal = Number(application?.serviceFeeTotal || 0);
+                          const gstTotal = Number(application?.gstAmount || 0);
+                          const gstRateVal = Number(application?.gstRate ?? 18);
+                          const hasBreakdown = govtTotal + serviceTotal + gstTotal > 0;
+                          const selectedCount =
+                            refundScope === "specific" ? refundTravelerNos.length : travelerTotal;
+                          const scopeRatio = Math.min(1, selectedCount / Math.max(1, travelerTotal));
+                          const scopeGovt = Math.round(govtTotal * scopeRatio * 100) / 100;
+                          const scopeService = Math.round(serviceTotal * scopeRatio * 100) / 100;
+                          const scopeGst = Math.round(gstTotal * scopeRatio * 100) / 100;
+
+                          return (
+                          <div className="rounded-[10px] border border-[#e9d5ff] bg-white p-3 space-y-3">
+                            <label className="inline-flex items-center gap-2 text-[12.5px] font-bold text-[#6b21a8] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={refundIssueMoney}
+                                onChange={(e) => setRefundIssueMoney(e.target.checked)}
+                                className="h-4 w-4 accent-[#7e22ce]"
+                              />
+                              <span>2. Issue Money Refund (Remaining: ₹{remainingRefundable.toLocaleString("en-IN")})</span>
+                            </label>
+
+                            {refundIssueMoney && hasBreakdown && (
+                              <div className="space-y-2 pt-0.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#64748b]">
+                                    Fee Components to Refund
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        selectRefundComponentPreset(
+                                          { govtFee: true, serviceFee: true, gst: gstTotal > 0 },
+                                          travelerTotal
+                                        )
+                                      }
+                                      className="px-2 py-0.5 rounded-[6px] border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[10.5px] font-semibold text-[#475569] cursor-pointer"
+                                    >
+                                      All Fees
+                                    </button>
+                                    {govtTotal > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          selectRefundComponentPreset(
+                                            { govtFee: true, serviceFee: false, gst: false },
+                                            travelerTotal
+                                          )
+                                        }
+                                        className="px-2 py-0.5 rounded-[6px] border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[10.5px] font-semibold text-[#475569] cursor-pointer"
+                                      >
+                                        Govt Only
+                                      </button>
+                                    )}
+                                    {serviceTotal > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          selectRefundComponentPreset(
+                                            { govtFee: false, serviceFee: true, gst: false },
+                                            travelerTotal
+                                          )
+                                        }
+                                        className="px-2 py-0.5 rounded-[6px] border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[10.5px] font-semibold text-[#475569] cursor-pointer"
+                                      >
+                                        Service Only
+                                      </button>
+                                    )}
+                                    {serviceTotal > 0 && gstTotal > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          selectRefundComponentPreset(
+                                            { govtFee: false, serviceFee: true, gst: true },
+                                            travelerTotal
+                                          )
+                                        }
+                                        className="px-2 py-0.5 rounded-[6px] border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[10.5px] font-semibold text-[#475569] cursor-pointer"
+                                      >
+                                        Service + GST
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  <label
+                                    className={`flex items-center justify-between gap-2 rounded-[9px] border px-2.5 py-2 text-[12px] cursor-pointer transition-colors ${
+                                      refundComponents.govtFee
+                                        ? "border-[#7e22ce] bg-[#faf5ff] text-[#581c87]"
+                                        : "border-[#e2e8f0] bg-[#f8fafc] text-[#475569]"
+                                    }`}
+                                  >
+                                    <span className="flex items-center gap-1.5 font-semibold">
+                                      <input
+                                        type="checkbox"
+                                        checked={refundComponents.govtFee}
+                                        onChange={() => toggleRefundComponent("govtFee", travelerTotal)}
+                                        className="h-3.5 w-3.5 accent-[#7e22ce]"
+                                      />
+                                      <span>Govt Fee</span>
+                                    </span>
+                                    <span className="font-bold tabular-nums">
+                                      ₹{scopeGovt.toLocaleString("en-IN")}
+                                    </span>
+                                  </label>
+
+                                  <label
+                                    className={`flex items-center justify-between gap-2 rounded-[9px] border px-2.5 py-2 text-[12px] cursor-pointer transition-colors ${
+                                      refundComponents.serviceFee
+                                        ? "border-[#7e22ce] bg-[#faf5ff] text-[#581c87]"
+                                        : "border-[#e2e8f0] bg-[#f8fafc] text-[#475569]"
+                                    }`}
+                                  >
+                                    <span className="flex items-center gap-1.5 font-semibold">
+                                      <input
+                                        type="checkbox"
+                                        checked={refundComponents.serviceFee}
+                                        onChange={() => toggleRefundComponent("serviceFee", travelerTotal)}
+                                        className="h-3.5 w-3.5 accent-[#7e22ce]"
+                                      />
+                                      <span>Service Fee</span>
+                                    </span>
+                                    <span className="font-bold tabular-nums">
+                                      ₹{scopeService.toLocaleString("en-IN")}
+                                    </span>
+                                  </label>
+
+                                  <label
+                                    className={`flex items-center justify-between gap-2 rounded-[9px] border px-2.5 py-2 text-[12px] cursor-pointer transition-colors ${
+                                      refundComponents.gst
+                                        ? "border-[#7e22ce] bg-[#faf5ff] text-[#581c87]"
+                                        : "border-[#e2e8f0] bg-[#f8fafc] text-[#475569]"
+                                    }`}
+                                  >
+                                    <span className="flex items-center gap-1.5 font-semibold">
+                                      <input
+                                        type="checkbox"
+                                        checked={refundComponents.gst}
+                                        onChange={() => toggleRefundComponent("gst", travelerTotal)}
+                                        className="h-3.5 w-3.5 accent-[#7e22ce]"
+                                      />
+                                      <span>GST ({gstRateVal}%)</span>
+                                    </span>
+                                    <span className="font-bold tabular-nums">
+                                      ₹{scopeGst.toLocaleString("en-IN")}
+                                    </span>
+                                  </label>
+                                </div>
+                              </div>
+                            )}
+
+                            {refundIssueMoney && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-[#64748b] mb-1">
+                                    Refund Amount (₹)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    step="any"
+                                    max={remainingRefundable || undefined}
+                                    value={refundAmount}
+                                    onChange={(e) => setRefundAmount(e.target.value)}
+                                    className="w-full rounded-[9px] border border-[#e2e8f0] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#0b1220] focus:border-[#7e22ce] focus:outline-none"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-[#64748b] mb-1">
+                                    Refund Mode
+                                  </label>
+                                  <select
+                                    value={refundMode}
+                                    onChange={(e) => setRefundMode(e.target.value)}
+                                    className="w-full rounded-[9px] border border-[#e2e8f0] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#0b1220] focus:border-[#7e22ce] focus:outline-none"
+                                  >
+                                    <option value="auto">Razorpay Auto Refund</option>
+                                    <option value="manual">Manual / Bank Transfer</option>
+                                  </select>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                          );
+                        })()}
+
+                        {/* Reason + Email Checkbox */}
+                        <div className="space-y-2">
+                          <label className="block text-[11px] font-semibold text-[#64748b]">
+                            Reason / Note for Applicant
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={refundReason}
+                            onChange={(e) => setRefundReason(e.target.value)}
+                            placeholder="e.g. Refund processed for Traveler 2 / Visa application rejected due to..."
+                            className="w-full rounded-[9px] border border-[#e2e8f0] bg-white px-3 py-2 text-[12.5px] text-[#0b1220] placeholder:text-[#94a3b8] focus:border-[#2563eb] focus:outline-none"
+                          />
+                          <label className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#0b1220] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={refundSendMail}
+                              onChange={(e) => setRefundSendMail(e.target.checked)}
+                              className="h-4 w-4 accent-[#2563eb]"
+                            />
+                            <span>Send Email Notification to Applicant</span>
+                          </label>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setRefundPanelOpen(false)}
+                            disabled={refundSubmitting}
+                            className="px-3 py-1.5 rounded-[9px] border border-[#e2e8f0] bg-white text-[12px] font-semibold text-[#475569] cursor-pointer"
+                          >
+                            Close
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelOrRefund}
+                            disabled={refundSubmitting}
+                            className="px-4 py-1.5 rounded-[9px] bg-[#0b1220] hover:bg-[#1e293b] text-white text-[12px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            {refundSubmitting
+                              ? "Processing…"
+                              : refundIssueMoney && refundStatusAction !== "none"
+                              ? `Confirm Refund & ${refundStatusAction === "rejected" ? "Reject" : "Cancel"}`
+                              : refundIssueMoney
+                              ? `Confirm Refund (₹${Number(refundAmount || 0).toLocaleString("en-IN")})`
+                              : refundStatusAction === "rejected"
+                              ? "Confirm Reject Visa"
+                              : "Confirm Cancel Visa"}
+                          </button>
+                        </div>
+                        </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
             )}
 

@@ -9,6 +9,44 @@ const AdminSchema = new mongoose.Schema({
     trim: true,
     lowercase: true
   },
+  name: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  adminRole: {
+    type: String,
+    trim: true,
+    default: 'super_admin'
+  },
+  permissions: {
+    type: [String],
+    default: ['*']
+  },
+  status: {
+    type: String,
+    enum: ['active', 'suspended'],
+    default: 'active'
+  },
+  addedBy: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    default: ''
+  },
+  lastLoginAt: {
+    type: Date,
+    default: null
+  },
+  seenActivity: {
+    type: mongoose.Schema.Types.Mixed,
+    default: () => ({
+      appsSince: null,
+      usersSince: null,
+      appUpdates: {},
+      sectionUpdates: {},
+    }),
+  },
   password: {
     type: String,
     required: false,

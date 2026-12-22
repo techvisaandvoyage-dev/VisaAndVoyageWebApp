@@ -111,6 +111,50 @@ const UserSchema = new mongoose.Schema({
   profileCompleted: {
     type: Boolean,
     default: false
+  },
+  isDeleted: {
+    type: Boolean,
+    default: false,
+    index: true
+  },
+  deletedAt: {
+    type: Date,
+    default: null
+  },
+  deletedEmail: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    default: '',
+    index: true
+  },
+  deletedPhone: {
+    type: String,
+    trim: true,
+    default: '',
+    index: true
+  },
+  deletedGoogleId: {
+    type: String,
+    trim: true,
+    default: '',
+    index: true
+  },
+  deletedFacebookId: {
+    type: String,
+    trim: true,
+    default: '',
+    index: true
+  },
+  deletedFirebaseUid: {
+    type: String,
+    trim: true,
+    default: '',
+    index: true
+  },
+  deletedAuthProvider: {
+    type: String,
+    default: ''
   }
 }, { timestamps: true });
 

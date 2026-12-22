@@ -27,7 +27,7 @@ const transactionSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'success', 'failed', 'cancelled', 'refunded', 'refund_pending'],
+    enum: ['pending', 'success', 'failed', 'cancelled', 'refunded', 'partial_refund', 'refund_pending'],
     default: 'pending'
   },
   refundId: {

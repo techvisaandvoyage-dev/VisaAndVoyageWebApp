@@ -220,11 +220,7 @@ const AuthModal = ({ isOpen, onClose, onComplete }) => {
       setOtpLength(nextLength);
       setOtpChannel(res.channel || "whatsapp");
       setStep("otp");
-      if (res.devOtp) {
-        setOtp(res.devOtp.split("").slice(0, nextLength));
-      } else {
-        setOtp(createEmptyOtp(nextLength));
-      }
+      setOtp(createEmptyOtp(nextLength));
     } else {
       setError(res.message || "Failed to send OTP");
     }

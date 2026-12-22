@@ -16,7 +16,7 @@ import {
 } from "../../utils/notifications";
 
 const NOTIF_CACHE_PREFIX = "vv_notif_cache_";
-const NOTIF_DEDUPE_MS = 20000;
+const NOTIF_DEDUPE_MS = 4000;
 const notifInFlight = new Map();
 const notifLastFetched = new Map();
 
@@ -55,10 +55,10 @@ const writeCachedNotifications = (userId, items) => {
   }
 };
 
-const fetchUserNotificationsShared = async (userId, userEmail) => {
+const fetchUserNotificationsShared = async (userId, userEmail, force = false) => {
   const key = `${userId}:${userEmail || ""}`;
   const lastAt = notifLastFetched.get(key) || 0;
-  if (Date.now() - lastAt < NOTIF_DEDUPE_MS) {
+  if (!force && Date.now() - lastAt < NOTIF_DEDUPE_MS) {
     const cached = readCachedNotifications(userId);
     if (cached.length > 0) return cached;
   }
@@ -68,7 +68,9 @@ const fetchUserNotificationsShared = async (userId, userEmail) => {
   }
 
   const promise = (async () => {
-    const { data } = await api.get("/users/notifications-feed");
+    const { data } = await api.get("/users/notifications-feed", {
+      params: force ? { _ts: Date.now() } : undefined,
+    });
 
     const merged = [
       ...mapBlogNotifications(data?.blogNotifications || []),
@@ -174,12 +176,12 @@ const NotificationBell = ({ className = "", onOpen }) => {
     };
     window.addEventListener("vv-notif-updated", handleSharedUpdate);
 
-    const loadNotifications = async () => {
+    const loadNotifications = async (force = false) => {
       if (!user?.id) return;
       // Only show spinner if we don't already have cached notifications
       setNotificationsLoading((prev) => (notifications.length === 0 ? true : prev));
       try {
-        const merged = await fetchUserNotificationsShared(user.id, user.email);
+        const merged = await fetchUserNotificationsShared(user.id, user.email, force);
         if (!alive) return;
         setNotifications(merged);
       } catch (error) {
@@ -191,10 +193,24 @@ const NotificationBell = ({ className = "", onOpen }) => {
       }
     };
 
-    loadNotifications();
+    const handleForceRefresh = () => loadNotifications(true);
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === "visible") {
+        loadNotifications(false);
+      }
+    };
+
+    window.addEventListener("vv-notif-refresh", handleForceRefresh);
+    window.addEventListener("focus", handleForceRefresh);
+    document.addEventListener("visibilitychange", handleVisibilityRefresh);
+
+    loadNotifications(false);
     return () => {
       alive = false;
       window.removeEventListener("vv-notif-updated", handleSharedUpdate);
+      window.removeEventListener("vv-notif-refresh", handleForceRefresh);
+      window.removeEventListener("focus", handleForceRefresh);
+      document.removeEventListener("visibilitychange", handleVisibilityRefresh);
     };
   }, [user?.id, user?.email]);
 
@@ -226,12 +242,12 @@ const NotificationBell = ({ className = "", onOpen }) => {
         )
       );
       setNotificationsOpen(false);
-      if (notification?.blogSlug) {
-        navigate(`/blog/${notification.blogSlug}`);
-      } else if (notification?.openSupportChat) {
+      if (notification?.openSupportChat) {
         window.dispatchEvent(new CustomEvent("open-support-chat"));
       } else if (notification?.route) {
         navigate(notification.route);
+      } else if (notification?.blogSlug) {
+        navigate(`/blog/${notification.blogSlug}`);
       }
     }
   };
@@ -350,7 +366,14 @@ const NotificationBell = ({ className = "", onOpen }) => {
         onClick={() => {
           setNotificationsOpen((prev) => {
             const next = !prev;
-            if (next) onOpen?.();
+            if (next) {
+              if (user?.id) {
+                fetchUserNotificationsShared(user.id, user.email, true)
+                  .then((merged) => setNotifications(merged))
+                  .catch(() => {});
+              }
+              onOpen?.();
+            }
             return next;
           });
         }}

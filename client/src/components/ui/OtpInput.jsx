@@ -85,11 +85,12 @@ const OtpInput = ({ value = "", onChange, disabled = false, length = 6 }) => {
             animate={{ scale: 1, opacity: 1 }}
             transition={{ delay: i * 0.05, duration: 0.2 }}
             className={`
-              w-11 h-14 text-center text-xl font-bold font-mono rounded-xl border-2 outline-none
-              bg-background transition-all duration-200 cursor-text
+              w-12 h-14 text-center text-xl font-bold font-mono rounded-xl outline-none
+              bg-[var(--dp-bg,var(--bg,#EEDFC7))] text-[var(--ink,#2D2B22)]
+              ![box-shadow:var(--master-inner-drop-shadow)] transition-all duration-200 cursor-text
               ${isFilled
-                ? "border-cyan text-text-primary shadow-[0_0_12px_rgba(6,182,212,0.3)]"
-                : "border-border text-text-primary focus:border-cyan focus:shadow-[0_0_12px_rgba(6,182,212,0.2)]"
+                ? "border-2 border-[var(--bb,#607938)]"
+                : "border border-[color-mix(in_srgb,var(--ink,#2D2B22)_24%,transparent)] focus:border-2 focus:border-[var(--bb,#607938)]"
               }
               disabled:opacity-50 disabled:cursor-not-allowed
             `}

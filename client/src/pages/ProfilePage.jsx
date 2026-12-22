@@ -291,11 +291,16 @@ const ProfilePage = () => {
   const [phoneOtpDigits, setPhoneOtpDigits] = useState(createEmptyOtp(6));
   const [phoneOtpLength, setPhoneOtpLength] = useState(6);
   const [phoneOtpChannel, setPhoneOtpChannel] = useState("");
-  const [phoneDevOtp, setPhoneDevOtp] = useState("");
   const [phoneChangeError, setPhoneChangeError] = useState("");
 
-  const [deletePhone, setDeletePhone] = useState("");
-  const [deletePhoneError, setDeletePhoneError] = useState("");
+  const isDeletePhoneEnabled = authControls.phoneOtpEnabled !== false;
+  const isDeleteEmailEnabled = authControls.emailOtpEnabled !== false;
+  const showDeleteMethodToggle = isDeletePhoneEnabled && isDeleteEmailEnabled;
+  const requiresDeleteOtp = isDeletePhoneEnabled || isDeleteEmailEnabled;
+
+  const [deleteMethod, setDeleteMethod] = useState("phone");
+  const [deleteIdentifier, setDeleteIdentifier] = useState("");
+  const [deleteIdentifierError, setDeleteIdentifierError] = useState("");
   const [deleteOtpDigits, setDeleteOtpDigits] = useState(createEmptyOtp(4));
   const [deleteOtpSent, setDeleteOtpSent] = useState(false);
   const [deleteToken, setDeleteToken] = useState("");
@@ -329,52 +334,112 @@ const ProfilePage = () => {
   };
 
   useEffect(() => {
-    if (showDeleteModal) {
-      setDeletePhone("");
-      setDeletePhoneError("");
-      setDeleteOtpDigits(createEmptyOtp(4));
+    if (!showDeleteModal) return;
+    if (!isDeletePhoneEnabled && isDeleteEmailEnabled) {
+      setDeleteMethod("email");
+    } else if (isDeletePhoneEnabled && !isDeleteEmailEnabled) {
+      setDeleteMethod("phone");
+    } else {
+      setDeleteMethod(user?.phone ? "phone" : "email");
+    }
+    setDeleteIdentifier("");
+    setDeleteIdentifierError("");
+    setDeleteOtpDigits(createEmptyOtp(4));
+    setDeleteOtpSent(false);
+    setDeleteToken("");
+    setDeleteOtpError("");
+    setDeleteOtpCountdown(0);
+    setShowFinalDeleteConfirm(false);
+    loadCaptcha();
+  }, [showDeleteModal, isDeletePhoneEnabled, isDeleteEmailEnabled]);
+
+  useEffect(() => {
+    if (!showDeleteModal) return;
+    if (deleteMethod === "phone" && !isDeletePhoneEnabled && isDeleteEmailEnabled) {
+      setDeleteMethod("email");
+      setDeleteIdentifier("");
+      setDeleteIdentifierError("");
       setDeleteOtpSent(false);
       setDeleteToken("");
-      setDeleteOtpError("");
-      setDeleteOtpCountdown(0);
-      setShowFinalDeleteConfirm(false);
-      loadCaptcha();
+    } else if (deleteMethod === "email" && !isDeleteEmailEnabled && isDeletePhoneEnabled) {
+      setDeleteMethod("phone");
+      setDeleteIdentifier("");
+      setDeleteIdentifierError("");
+      setDeleteOtpSent(false);
+      setDeleteToken("");
     }
-  }, [showDeleteModal]);
+  }, [showDeleteModal, deleteMethod, isDeletePhoneEnabled, isDeleteEmailEnabled]);
+
+  const handleSelectDeleteMethod = (nextMethod) => {
+    if (nextMethod === deleteMethod || Boolean(deleteToken)) return;
+    setDeleteMethod(nextMethod);
+    setDeleteIdentifier("");
+    setDeleteIdentifierError("");
+    setDeleteOtpDigits(createEmptyOtp(4));
+    setDeleteOtpSent(false);
+    setDeleteOtpError("");
+    setDeleteOtpCountdown(0);
+    loadCaptcha();
+  };
 
   const handleSendDeleteOtp = async () => {
-    if (!deletePhone) {
-      setDeletePhoneError("Please enter your registered phone number");
-      return;
-    }
-    
-    const justDigits = String(deletePhone).replace(/\D/g, "");
-    if (justDigits.length < 10) {
-      setDeletePhoneError("Please enter a valid 10-digit mobile number");
-      return;
-    }
-    
-    const userDigits = String(user.phone || "").replace(/\D/g, "");
-    if (justDigits !== userDigits && userDigits.length === 10) {
-      setDeletePhoneError("This phone number is not linked to your account.");
-      return;
+    const cleanInput = String(deleteIdentifier || "").trim();
+    if (deleteMethod === "email") {
+      if (!cleanInput) {
+        setDeleteIdentifierError("Please enter your registered email address");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanInput)) {
+        setDeleteIdentifierError("Please enter a valid email address");
+        return;
+      }
+      const userEmail = String(user?.email || "").trim().toLowerCase();
+      if (!userEmail || cleanInput.toLowerCase() !== userEmail) {
+        setDeleteIdentifierError("This email address is not linked to your account.");
+        return;
+      }
+    } else {
+      if (!cleanInput) {
+        setDeleteIdentifierError("Please enter your registered phone number");
+        return;
+      }
+      const justDigits = cleanInput.replace(/\D/g, "");
+      if (justDigits.length < 10) {
+        setDeleteIdentifierError("Please enter a valid 10-digit mobile number");
+        return;
+      }
+      const userDigits = String(user?.phone || "").replace(/\D/g, "");
+      const matchesPhone = Boolean(
+        userDigits &&
+          (justDigits === userDigits ||
+            (userDigits.length >= 10 && justDigits.slice(-10) === userDigits.slice(-10)))
+      );
+      if (!matchesPhone) {
+        setDeleteIdentifierError("This phone number is not linked to your account.");
+        return;
+      }
     }
 
-    setDeletePhoneError("");
-    const res = await sendDeleteOtp(deletePhone);
+    setDeleteIdentifierError("");
+    const res = await sendDeleteOtp(cleanInput);
     if (res.success) {
+      setDeleteOtpDigits(createEmptyOtp(4));
+      setDeleteToken("");
+      setDeleteOtpError("");
       setDeleteOtpSent(true);
       setDeleteOtpCountdown(60);
+      loadCaptcha();
       showToast(res.message, "success");
     } else {
-      setDeletePhoneError(res.message);
+      setDeleteIdentifierError(res.message);
     }
   };
 
-  const handleVerifyDeleteOtp = async (otpString) => {
+  const handleVerifyDeleteOtp = async (otpString, overrideIdentifier = null) => {
     if (otpString.length !== 4) return;
     setDeleteOtpError("");
-    const res = await verifyDeleteOtp(deletePhone, otpString);
+    const target = String(overrideIdentifier ?? deleteIdentifier).trim();
+    const res = await verifyDeleteOtp(target, otpString);
     if (res.success) {
       setDeleteToken(res.deleteToken);
       showToast("OTP Verified successfully", "success");
@@ -528,7 +593,6 @@ const ProfilePage = () => {
     setPhoneOtpDigits(createEmptyOtp(6));
     setPhoneOtpLength(6);
     setPhoneOtpChannel("");
-    setPhoneDevOtp("");
     setPhoneChangeError("");
   };
 
@@ -544,7 +608,6 @@ const ProfilePage = () => {
     setPhoneOtpDigits(createEmptyOtp(6));
     setPhoneOtpLength(6);
     setPhoneOtpChannel("");
-    setPhoneDevOtp("");
     setPhoneChangeError("");
   };
 
@@ -560,7 +623,6 @@ const ProfilePage = () => {
     setPhoneOtpDigits(createEmptyOtp(6));
     setPhoneOtpLength(6);
     setPhoneOtpChannel("");
-    setPhoneDevOtp("");
     setPhoneChangeError("");
   };
 
@@ -585,7 +647,7 @@ const ProfilePage = () => {
     }
 
     const fullPhone = getEnteredFullPhone();
-    const { success, message, devOtp, channel, otpLength } = await requestProfilePhoneOtp(fullPhone);
+    const { success, message, channel, otpLength } = await requestProfilePhoneOtp(fullPhone);
     if (!success) {
       setPhoneChangeError(message || "Could not send OTP.");
       showToast(message || "Could not send OTP.", "error");
@@ -593,14 +655,12 @@ const ProfilePage = () => {
     }
 
     const nextLength = otpLength === 4 ? 4 : 6;
-    const nextDevOtp = devOtp != null ? String(devOtp).slice(0, nextLength) : "";
     setPhoneOtpSent(true);
     setPhoneOtpLength(nextLength);
-    setPhoneOtpDigits(nextDevOtp ? nextDevOtp.padEnd(nextLength, "").split("").slice(0, nextLength) : createEmptyOtp(nextLength));
+    setPhoneOtpDigits(createEmptyOtp(nextLength));
     setPhoneOtpChannel(channel || "");
-    setPhoneDevOtp(nextDevOtp);
     setPhoneChangeError("");
-    showToast(nextDevOtp ? "Testing OTP filled automatically." : "OTP sent to your mobile number.", "success");
+    showToast("OTP sent to your mobile number.", "success");
   };
 
   const handleVerifyPhoneOtp = async () => {
@@ -626,7 +686,6 @@ const ProfilePage = () => {
     setPhoneOtpActive(false);
     setPhoneOtpSent(false);
     setPhoneOtpDigits(createEmptyOtp(phoneOtpLength));
-    setPhoneDevOtp("");
     setPhoneChangeError("");
     showToast("Mobile number updated successfully.", "success");
   };
@@ -691,7 +750,7 @@ const ProfilePage = () => {
   };
 
   const handleVerifyAndNext = async () => {
-    if (!deleteToken || !captchaInput) return;
+    if ((requiresDeleteOtp && !deleteToken) || !captchaInput) return;
     
     setIsDeletingAccount(true);
     const res = await verifyCaptcha(captchaData.id, captchaInput);
@@ -1057,18 +1116,6 @@ const ProfilePage = () => {
                               {profileCopy.phoneResendOtpText || "Resend OTP"}
                             </button>
                           </div>
-                          {phoneDevOtp && (
-                            <div className="rounded-xl border border-[#b45309]/30 bg-[#b45309]/10 px-4 py-3 text-sm text-[#92400e]">
-                              Test OTP:{" "}
-                              <button
-                                type="button"
-                                className="font-bold underline"
-                                onClick={() => setPhoneOtpDigits(phoneDevOtp.split("").slice(0, phoneOtpLength))}
-                              >
-                                {phoneDevOtp}
-                              </button>
-                            </div>
-                          )}
                           <OtpInput value={phoneOtpDigits} onChange={setPhoneOtpDigits} disabled={isLoading} length={phoneOtpLength} />
                           <div className="flex items-center gap-3">
                             <button
@@ -1359,39 +1406,79 @@ const ProfilePage = () => {
                   </p>
 
                   <div className="space-y-5 text-left">
-                    {/* 1. Registered Phone Number */}
-                    <div className="space-y-3">
-                      <label className="text-sm font-bold text-[#2D2B22]">1. Registered Phone Number</label>
-                      <div className="flex gap-2">
-                        <Input
-                          type="text"
-                          value={deletePhone}
-                          onChange={(e) => {
-                            setDeletePhone(e.target.value);
-                            setDeletePhoneError("");
-                          }}
-                          placeholder="Enter your registered phone number"
-                          disabled={deleteOtpSent || Boolean(deleteToken)}
-                          className="flex-1 rounded-xl border-[#2D2B22]/15 bg-[var(--dp-bg,#EEDFC7)] text-[#2D2B22] ![box-shadow:var(--master-inner-drop-shadow)]"
-                        />
-                        <Button 
-                          onClick={handleSendDeleteOtp}
-                          disabled={(deleteOtpSent && deleteOtpCountdown > 0) || Boolean(deleteToken) || isLoading}
-                          loading={isLoading && !isDeletingAccount && !deleteOtpSent}
-                          className="rounded-xl bg-[#607938] text-white hover:bg-[#536930] px-4 shrink-0"
-                        >
-                          {deleteOtpCountdown > 0 ? `Resend (${deleteOtpCountdown}s)` : (deleteOtpSent ? "Resend OTP" : "Send OTP")}
-                        </Button>
-                      </div>
-                      {deletePhoneError && <p className="text-sm text-[#9a3b2a]">{deletePhoneError}</p>}
-                      {deleteOtpSent && !deletePhoneError && <p className="text-sm text-[#4e632d] font-medium">OTP sent successfully.</p>}
-                    </div>
+                    {requiresDeleteOtp && (
+                      <div className="space-y-3">
+                        {showDeleteMethodToggle && (
+                          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#dfd2bc] p-1 border border-[#2D2B22]/10">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectDeleteMethod("phone")}
+                              disabled={Boolean(deleteToken)}
+                              className={`rounded-lg py-2 text-xs font-bold transition-all cursor-pointer disabled:cursor-not-allowed ${
+                                deleteMethod === "phone"
+                                  ? "bg-[#607938] text-white shadow-sm"
+                                  : "text-[#6E6A59] hover:text-[#2D2B22]"
+                              }`}
+                            >
+                              Mobile Number
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectDeleteMethod("email")}
+                              disabled={Boolean(deleteToken)}
+                              className={`rounded-lg py-2 text-xs font-bold transition-all cursor-pointer disabled:cursor-not-allowed ${
+                                deleteMethod === "email"
+                                  ? "bg-[#607938] text-white shadow-sm"
+                                  : "text-[#6E6A59] hover:text-[#2D2B22]"
+                              }`}
+                            >
+                              Email Address
+                            </button>
+                          </div>
+                        )}
 
-                    {/* 2. OTP Verification */}
-                    {deleteOtpSent && (
+                        <label className="block text-sm font-bold text-[#2D2B22]">
+                          {deleteMethod === "email" ? "Registered Email Address" : "Registered Phone Number"}
+                        </label>
+                        <div className="flex gap-2">
+                          <Input
+                            type={deleteMethod === "email" ? "email" : "text"}
+                            value={deleteIdentifier}
+                            onChange={(e) => {
+                              setDeleteIdentifier(e.target.value);
+                              setDeleteIdentifierError("");
+                            }}
+                            placeholder={
+                              deleteMethod === "email"
+                                ? "Enter your registered email address"
+                                : "Enter your registered phone number"
+                            }
+                            disabled={deleteOtpSent || Boolean(deleteToken)}
+                            className="flex-1 rounded-xl border-[#2D2B22]/15 bg-[var(--dp-bg,#EEDFC7)] text-[#2D2B22] ![box-shadow:var(--master-inner-drop-shadow)]"
+                          />
+                          <Button
+                            onClick={handleSendDeleteOtp}
+                            disabled={(deleteOtpSent && deleteOtpCountdown > 0) || Boolean(deleteToken) || isLoading}
+                            loading={isLoading && !isDeletingAccount && !deleteOtpSent}
+                            className="rounded-xl bg-[#607938] text-white hover:bg-[#536930] px-4 shrink-0"
+                          >
+                            {deleteOtpCountdown > 0 ? `Resend (${deleteOtpCountdown}s)` : (deleteOtpSent ? "Resend OTP" : "Send OTP")}
+                          </Button>
+                        </div>
+                        {deleteIdentifierError && <p className="text-sm text-[#9a3b2a]">{deleteIdentifierError}</p>}
+                        {deleteOtpSent && !deleteIdentifierError && (
+                          <p className="text-sm text-[#4e632d] font-medium">
+                            {deleteMethod === "email" ? "OTP sent to your email." : "OTP sent via WhatsApp."}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* OTP Verification */}
+                    {requiresDeleteOtp && deleteOtpSent && (
                       <div className="space-y-3 mt-4 pt-4 border-t border-[#2D2B22]/10">
                         <label className="text-sm font-bold text-[#2D2B22] flex justify-between items-center">
-                          2. OTP Verification
+                          OTP Verification
                           {deleteToken && <BadgeCheck size={18} className="text-[#607938]" />}
                         </label>
                         <OtpInput
@@ -1410,33 +1497,44 @@ const ProfilePage = () => {
                       </div>
                     )}
 
-                    {/* 3. CAPTCHA Verification */}
-                    <div className="space-y-3 mt-4 pt-4 border-t border-[#2D2B22]/10">
-                      <label className="text-sm font-bold text-[#2D2B22]">3. CAPTCHA Verification</label>
-                      <div className="flex gap-3 items-center">
-                        <div className="flex-1 h-14 bg-[var(--dp-bg,#EEDFC7)] rounded-xl overflow-hidden border border-[#2D2B22]/15 ![box-shadow:var(--master-inner-drop-shadow)] flex items-center justify-center relative">
+                    {/* CAPTCHA Verification */}
+                    <div className={`space-y-3 ${requiresDeleteOtp ? "mt-4 pt-4 border-t border-[#2D2B22]/10" : ""}`}>
+                      <div className="flex items-center justify-between">
+                        <label className="text-sm font-bold text-[#2D2B22]">CAPTCHA Verification</label>
+                        <span className="text-[11px] font-medium text-[#6E6A59]">Case-insensitive</span>
+                      </div>
+                      <div className="flex gap-2.5 items-center">
+                        <div className="flex-1 h-14 px-2 bg-[var(--dp-bg,#EEDFC7)] rounded-xl overflow-hidden border border-[#2D2B22]/15 ![box-shadow:var(--master-inner-drop-shadow)] flex items-center justify-center relative select-none">
                           {isGeneratingCaptcha ? (
                             <Loader2 className="animate-spin text-[#607938]" size={20} />
                           ) : captchaData.image ? (
-                            <div dangerouslySetInnerHTML={{ __html: captchaData.image }} className="w-full h-full flex justify-center items-center [&>svg]:w-full [&>svg]:h-full" />
+                            <div
+                              aria-label="Security verification CAPTCHA"
+                              dangerouslySetInnerHTML={{ __html: captchaData.image }}
+                              className="w-full h-full flex justify-center items-center pointer-events-none select-none [&>svg]:w-full [&>svg]:h-full"
+                            />
                           ) : null}
                         </div>
-                        <button 
+                        <button
+                          type="button"
                           onClick={loadCaptcha}
-                          className="p-3 text-[#6E6A59] hover:text-[#2D2B22] hover:bg-[#dfd2bc] rounded-xl transition-colors shrink-0"
-                          title="Refresh CAPTCHA"
+                          className="h-14 w-12 flex items-center justify-center text-[#6E6A59] hover:text-[#2D2B22] bg-[var(--dp-bg,#EEDFC7)] border border-[#2D2B22]/15 ![box-shadow:var(--master-btn-outer-drop-shadow)] rounded-xl transition-all active:translate-y-[1px] shrink-0"
+                          title="Generate new CAPTCHA"
+                          aria-label="Generate new CAPTCHA"
                           disabled={isGeneratingCaptcha}
                         >
-                          <RefreshCw size={20} className={isGeneratingCaptcha ? "animate-spin" : ""} />
+                          <RefreshCw size={18} className={isGeneratingCaptcha ? "animate-spin" : ""} />
                         </button>
                       </div>
                       <Input
                         value={captchaInput}
+                        autoComplete="off"
+                        spellCheck={false}
                         onChange={(e) => {
                           setCaptchaInput(e.target.value);
                           setCaptchaError("");
                         }}
-                        placeholder="Enter CAPTCHA text"
+                        placeholder="Enter the 6 characters shown above"
                         error={captchaError}
                         className={`rounded-xl border-[#2D2B22]/15 bg-[var(--dp-bg,#EEDFC7)] text-[#2D2B22] ![box-shadow:var(--master-inner-drop-shadow)] transition-all ${captchaError ? 'border-2 border-[#9a3b2a]' : ''}`}
                       />
@@ -1458,7 +1556,7 @@ const ProfilePage = () => {
                       fullWidth
                       loading={isDeletingAccount}
                       onClick={handleVerifyAndNext}
-                      disabled={!deleteToken || !captchaInput}
+                      disabled={(requiresDeleteOtp && !deleteToken) || !captchaInput}
                       className="rounded-xl bg-[#607938] text-white hover:bg-[#536930] disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       Next

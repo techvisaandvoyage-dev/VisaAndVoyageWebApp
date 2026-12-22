@@ -168,7 +168,7 @@ app.get('/uploads/documents/:file', (req, res, next) => {
 
 // Admin universal controls — mounted on `app` (not only inside the admin router) so
 // POST /api/admin/control/* always resolves the same way as other first-class routes.
-const { protect, requireAdmin } = require('./middleware/authMiddleware');
+const { protect, requireAdmin, requirePermission } = require('./middleware/authMiddleware');
 const {
   getGlobalCountryDefaults,
   updateGlobalBasePrice,
@@ -186,26 +186,28 @@ const {
 } = require('./controllers/countryController');
 app.use('/api/admin/control', (req, res, next) => {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-    return invalidateOnSuccess('countries', 'config', 'visaTypes')(req, res, next);
+    return invalidateOnSuccess('countries', 'config', 'visaTypes', 'adminCountries', 'adminFees', 'adminSettings')(req, res, next);
   }
   return next();
 });
-app.get('/api/admin/control/country-defaults', protect, requireAdmin, getGlobalCountryDefaults);
-app.post('/api/admin/control/base-price', protect, requireAdmin, updateGlobalBasePrice);
-app.post('/api/admin/control/government-fee', protect, requireAdmin, updateGlobalGovernmentFee);
-app.post('/api/admin/control/visa-type', protect, requireAdmin, updateGlobalVisaType);
-app.post('/api/admin/control/validity', protect, requireAdmin, updateGlobalValidity);
-app.post('/api/admin/control/length-of-stay', protect, requireAdmin, updateGlobalLengthOfStay);
-app.post('/api/admin/control/entry-type', protect, requireAdmin, updateGlobalEntryType);
-app.post('/api/admin/control/processing-days', protect, requireAdmin, updateGlobalProcessingDays);
-app.post('/api/admin/control/required-documents', protect, requireAdmin, updateGlobalRequiredDocuments);
-app.post('/api/admin/control/optional-documents', protect, requireAdmin, updateGlobalOptionalDocuments);
-app.post('/api/admin/control/document-section-copy', protect, requireAdmin, updateDocumentSectionCopy);
-app.post('/api/admin/control/custom-documents', protect, requireAdmin, manageCustomDocuments);
-app.post('/api/admin/control/display-toggles', protect, requireAdmin, updateCountryDisplayToggles);
+app.use('/api/admin/control', require('./utils/adminAuditMiddleware').auditAdminMutations('/control'));
+app.get('/api/admin/control/country-defaults', protect, requireAdmin, cacheResponse({ namespace: 'adminCountries', ttl: 300, l1Ttl: 30 }), getGlobalCountryDefaults);
+app.post('/api/admin/control/base-price', protect, requireAdmin, requirePermission('fees.manage', 'countries.manage'), updateGlobalBasePrice);
+app.post('/api/admin/control/government-fee', protect, requireAdmin, requirePermission('fees.manage', 'countries.manage'), updateGlobalGovernmentFee);
+app.post('/api/admin/control/visa-type', protect, requireAdmin, requirePermission('countries.manage', 'visa_info.edit'), updateGlobalVisaType);
+app.post('/api/admin/control/validity', protect, requireAdmin, requirePermission('countries.manage', 'visa_info.edit'), updateGlobalValidity);
+app.post('/api/admin/control/length-of-stay', protect, requireAdmin, requirePermission('countries.manage', 'visa_info.edit'), updateGlobalLengthOfStay);
+app.post('/api/admin/control/entry-type', protect, requireAdmin, requirePermission('countries.manage', 'visa_info.edit'), updateGlobalEntryType);
+app.post('/api/admin/control/processing-days', protect, requireAdmin, requirePermission('countries.manage', 'visa_info.edit'), updateGlobalProcessingDays);
+app.post('/api/admin/control/required-documents', protect, requireAdmin, requirePermission('visa_info.edit', 'countries.manage'), updateGlobalRequiredDocuments);
+app.post('/api/admin/control/optional-documents', protect, requireAdmin, requirePermission('visa_info.edit', 'countries.manage'), updateGlobalOptionalDocuments);
+app.post('/api/admin/control/document-section-copy', protect, requireAdmin, requirePermission('visa_info.edit', 'frontend.branding'), updateDocumentSectionCopy);
+app.post('/api/admin/control/custom-documents', protect, requireAdmin, requirePermission('visa_info.edit', 'countries.manage'), manageCustomDocuments);
+app.post('/api/admin/control/display-toggles', protect, requireAdmin, requirePermission('visa_info.edit', 'frontend.branding', 'system.maintenance', 'countries.manage'), updateCountryDisplayToggles);
 
 // Routes
 app.use('/api/admin/auth', require('./routes/adminAuthRoutes'));
+app.use('/api/admin/collab', require('./routes/adminCollabRoutes'));
 app.use('/api/admin/backup', require('./routes/backupRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/auth', require('./routes/authRoutes'));
@@ -609,7 +611,7 @@ app.post('/api/chat/message', optionalAuth, async (req, res) => {
 // ── ADMIN-SIDE NEW CHAT API ENDPOINTS ───────────────────────────────────────
 
 // 1. GET /api/admin/chat/conversations (Fetches all persistent user threads)
-app.get('/api/admin/chat/conversations', protect, requireAdmin, cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
+app.get('/api/admin/chat/conversations', protect, requireAdmin, requirePermission('chat.view', 'chat.manage'), cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
   try {
     const mapped = await fetchMappedConversations();
     res.json({ success: true, conversations: mapped });
@@ -620,7 +622,7 @@ app.get('/api/admin/chat/conversations', protect, requireAdmin, cacheResponse({ 
 });
 
 // 2. GET /api/admin/chat/conversations/:conversationId/messages
-app.get('/api/admin/chat/conversations/:conversationId/messages', protect, requireAdmin, async (req, res) => {
+app.get('/api/admin/chat/conversations/:conversationId/messages', protect, requireAdmin, requirePermission('chat.view', 'chat.manage'), async (req, res) => {
   try {
     const messages = await Message.find({ conversationId: req.params.conversationId }).sort({ createdAt: 1 });
     const mappedMessages = messages.map(m => ({
@@ -639,7 +641,7 @@ app.get('/api/admin/chat/conversations/:conversationId/messages', protect, requi
 });
 
 // 3. POST /api/admin/chat/conversations/:conversationId/reply
-app.post('/api/admin/chat/conversations/:conversationId/reply', protect, requireAdmin, async (req, res) => {
+app.post('/api/admin/chat/conversations/:conversationId/reply', protect, requireAdmin, requirePermission('chat.manage'), async (req, res) => {
   const { text } = req.body;
   if (!text) {
     return res.status(400).json({ success: false, message: "Text is required" });
@@ -680,7 +682,7 @@ app.post('/api/admin/chat/conversations/:conversationId/reply', protect, require
   }
 });
 
-app.post('/api/admin/chat/conversations/:conversationId/typing', protect, requireAdmin, async (req, res) => {
+app.post('/api/admin/chat/conversations/:conversationId/typing', protect, requireAdmin, requirePermission('chat.manage'), async (req, res) => {
   const { isTyping } = req.body;
 
   try {
@@ -700,7 +702,7 @@ app.post('/api/admin/chat/conversations/:conversationId/typing', protect, requir
   }
 });
 
-app.post('/api/admin/chat/conversations/:conversationId/status', protect, requireAdmin, async (req, res) => {
+app.post('/api/admin/chat/conversations/:conversationId/status', protect, requireAdmin, requirePermission('chat.manage'), async (req, res) => {
   const { status } = req.body;
   try {
     const convo = await Conversation.findById(req.params.conversationId);
@@ -747,7 +749,7 @@ app.post('/api/admin/chat/conversations/:conversationId/status', protect, requir
 
 // ── BACKWARDS COMPATIBILITY MAPPINGS FOR LEGACY CHAT ENDPOINTS ───────────────────
 
-app.get('/api/support/conversations/unread-count', protect, requireAdmin, cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
+app.get('/api/support/conversations/unread-count', protect, requireAdmin, requirePermission('chat.view', 'chat.manage'), cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
   try {
     const agg = await Conversation.aggregate([
       { $match: { unreadCount: { $gt: 0 } } },
@@ -760,7 +762,7 @@ app.get('/api/support/conversations/unread-count', protect, requireAdmin, cacheR
   }
 });
 
-app.get('/api/support/conversations', protect, requireAdmin, cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
+app.get('/api/support/conversations', protect, requireAdmin, requirePermission('chat.view', 'chat.manage'), cacheResponse({ namespace: 'supportChat', ttl: 60, l1Ttl: 15 }), async (req, res) => {
   try {
     const mapped = await fetchMappedConversations();
     res.json({ success: true, conversations: mapped });
@@ -769,7 +771,7 @@ app.get('/api/support/conversations', protect, requireAdmin, cacheResponse({ nam
   }
 });
 
-app.post('/api/support/conversations/:id', protect, requireAdmin, async (req, res) => {
+app.post('/api/support/conversations/:id', protect, requireAdmin, requirePermission('chat.manage'), async (req, res) => {
   const { id } = req.params;
   const { active, unread } = req.body;
   try {

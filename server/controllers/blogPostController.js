@@ -4,6 +4,7 @@ const BlogView = require('../models/BlogView');
 const BlogCategory = require('../models/BlogCategory');
 const { makeViewerKey } = require('../utils/viewerKey');
 const { ensureUniquePostSlug } = require('../services/blog/slugService');
+const { diffFlatObjects } = require('../utils/auditDiffBuilder');
 
 const PUBLIC_POPULATE = [
   { path: 'category', select: 'name slug order' },
@@ -209,6 +210,22 @@ const createBlog = async (req, res) => {
     });
 
     const populated = await BlogPost.findById(doc._id).populate(PUBLIC_POPULATE).lean();
+    res.locals.auditMeta = {
+      module: 'blogs',
+      sectionKey: 'blog-manager',
+      sectionLabel: 'Header → Navbar → Blogs',
+      action: 'blog.created',
+      summary: `Created blog post "${doc.title}"`,
+      targetType: 'Blog',
+      targetId: String(doc._id),
+      severity: 'info',
+      requiredPermissions: ['blogs.manage'],
+      invalidateNamespaces: ['blog', 'adminBlogs'],
+      changes: [
+        { field: 'Title', from: 'New', to: doc.title },
+        { field: 'Status', from: '', to: doc.status },
+      ],
+    };
     res.status(201).json({ success: true, data: populated });
   } catch (e) {
     console.error(e);
@@ -224,6 +241,14 @@ const updateBlog = async (req, res) => {
     }
     const post = await BlogPost.findOne({ _id: id, softDeleted: { $ne: true } });
     if (!post) return res.status(404).json({ success: false, message: 'Not found' });
+    const beforePost = {
+      title: post.title,
+      slug: post.slug,
+      status: post.status,
+      featured: post.featured,
+      seoTitle: post.seoTitle,
+      shortDescription: post.shortDescription,
+    };
 
     const body = req.body;
     if (body.title !== undefined) post.title = String(body.title).trim();
@@ -259,6 +284,26 @@ const updateBlog = async (req, res) => {
 
     await post.save();
     const populated = await BlogPost.findById(post._id).populate(PUBLIC_POPULATE).lean();
+    res.locals.auditMeta = {
+      module: 'blogs',
+      sectionKey: 'blog-manager',
+      sectionLabel: 'Header → Navbar → Blogs',
+      action: 'blog.updated',
+      summary: `Updated blog post "${post.title}"`,
+      targetType: 'Blog',
+      targetId: String(post._id),
+      severity: 'info',
+      requiredPermissions: ['blogs.manage'],
+      invalidateNamespaces: ['blog', 'adminBlogs'],
+      changes: diffFlatObjects(beforePost, {
+        title: post.title,
+        slug: post.slug,
+        status: post.status,
+        featured: post.featured,
+        seoTitle: post.seoTitle,
+        shortDescription: post.shortDescription,
+      }),
+    };
     res.json({ success: true, data: populated });
   } catch (e) {
     console.error(e);
@@ -278,6 +323,19 @@ const deleteBlog = async (req, res) => {
       { returnDocument: 'after' }
     );
     if (!post) return res.status(404).json({ success: false, message: 'Not found' });
+    res.locals.auditMeta = {
+      module: 'blogs',
+      sectionKey: 'blog-manager',
+      sectionLabel: 'Header → Navbar → Blogs',
+      action: 'blog.deleted',
+      summary: `Deleted blog post "${post.title}"`,
+      targetType: 'Blog',
+      targetId: String(post._id),
+      severity: 'important',
+      requiredPermissions: ['blogs.manage'],
+      invalidateNamespaces: ['blog', 'adminBlogs'],
+      changes: [{ field: 'Post', from: post.title, to: 'Deleted' }],
+    };
     res.json({ success: true, data: post });
   } catch (e) {
     console.error(e);

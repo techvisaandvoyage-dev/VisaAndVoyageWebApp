@@ -85,8 +85,10 @@ const listNotifications = async (req, res) => {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
+        .populate({ path: 'actor', select: 'name username profileImage' })
         .populate({ path: 'blog', select: 'title slug' })
-        .populate({ path: 'comment', select: 'content createdAt' })
+        .populate({ path: 'comment', select: 'content parentComment createdAt' })
+        .populate({ path: 'parentComment', select: '_id content' })
         .lean(),
       BlogNotification.countDocuments({ user: req.visaUser._id }),
     ]);

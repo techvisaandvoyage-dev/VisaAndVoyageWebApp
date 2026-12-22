@@ -11,6 +11,7 @@ const {
   areAllTravelersApproved,
   resolveEffectiveApplicationStatus,
 } = require('../utils/applicationStatus');
+const { emitCollabActivitySignal } = require('../utils/adminCollabHub');
 
 const APPLICATION_ID_COUNTER = 'applicationId';
 const APPLICATION_ID_START = 1045601;
@@ -258,16 +259,26 @@ const resolveCheckoutPricing = async (countryId, travelerCount = 1) => {
   };
 };
 
-const serializeApplicationWithPricing = async (application) => {
+const serializeApplicationWithPricing = async (application, options = {}) => {
   if (!application) return application;
 
   const source = typeof application.toObject === 'function'
     ? application.toObject({ flattenMaps: true })
     : { ...application };
   source.status = resolveEffectiveApplicationStatus(source);
+  if (options.stripAdminInternal) {
+    delete source.auditLog;
+    delete source.adminRemark;
+    delete source.adminEmailNote;
+  }
 
   try {
     const pricing = await resolveCheckoutPricing(source.countryId, source.travellerCount || 1);
+    const discountAmount = Math.max(0, Number(source.discountAmount || 0));
+    const effectiveTotal =
+      discountAmount > 0 && Number(source.fee) > 0
+        ? Number(source.fee)
+        : Math.max(0, pricing.totalAmount - discountAmount);
     return {
       ...source,
       serviceFeeTotal: pricing.serviceAmount,
@@ -276,7 +287,7 @@ const serializeApplicationWithPricing = async (application) => {
       gstAmount: pricing.gstAmount,
       governmentFeePerTraveler: pricing.governmentFeePerTraveler,
       governmentFeeTotal: pricing.governmentFeeTotal,
-      totalAmount: pricing.totalAmount,
+      totalAmount: effectiveTotal,
     };
   } catch {
     return {
@@ -466,6 +477,11 @@ const createCheckoutDraft = async (req, res) => {
       existingDraft.travellerCount = count;
       existingDraft.travelerNames = travelerNames;
       existingDraft.travelerSelections = travelerSelections;
+      if (Array.isArray(existingDraft.travellerDocuments)) {
+        existingDraft.travellerDocuments = existingDraft.travellerDocuments
+          .filter((t) => Number(t?.travelerNo) >= 1 && Number(t?.travelerNo) <= count)
+          .sort((a, b) => Number(a.travelerNo) - Number(b.travelerNo));
+      }
       existingDraft.requiredDocuments = requiredDocuments;
       existingDraft.detailsPending = true;
       existingDraft.appliedAt = now;
@@ -507,6 +523,13 @@ const createCheckoutDraft = async (req, res) => {
       detailsPending: true,
       appliedAt: createdNow,
       notes: 'Service fee checkout — complete passport and documents in your dashboard.',
+    });
+    emitCollabActivitySignal({
+      kind: 'new_application',
+      targetId: String(application.applicationId || application._id),
+      summary: `New application #${application.applicationId} (${countryName})`,
+      requiredPermissions: ['applications.view', 'applications.manage'],
+      invalidateNamespaces: ['adminApps', 'adminAnalytics'],
     });
 
     res.status(201).json({ success: true, application });
@@ -689,9 +712,15 @@ const updateUserApplication = async (req, res) => {
     }
 
     const { addTraveler } = req.body;
+    const isPaymentLocked = ['completed', 'paid', 'refunded', 'partial_refund', 'refund_pending'].includes(
+      String(application.paymentStatus || '').toLowerCase()
+    );
+    const isAppLocked = ['approved', 'rejected', 'cancelled'].includes(
+      String(application.status || '').toLowerCase()
+    );
     if (addTraveler) {
-      if (application.paymentStatus === 'completed') {
-        return res.status(403).json({ success: false, message: 'Cannot add travelers after payment is completed.' });
+      if (isPaymentLocked || isAppLocked) {
+        return res.status(403).json({ success: false, message: 'Cannot add travelers after payment or decision.' });
       }
       if (!canUpdateUploadLinks) {
         return res.status(403).json({ success: false, message: 'Travelers cannot be added to this application.' });
@@ -717,19 +746,29 @@ const updateUserApplication = async (req, res) => {
         });
       }
       const pricing = await resolveCheckoutPricing(application.countryId, nextCount);
+      const nextNames = Array.isArray(application.travelerNames) ? [...application.travelerNames] : [];
+      while (nextNames.length < currentCount) {
+        const existingDoc = existingTravellers.find((t) => Number(t.travelerNo) === nextNames.length + 1);
+        nextNames.push(existingDoc?.travelerName || `Traveler ${nextNames.length + 1}`);
+      }
+      nextNames[nextCount - 1] = newName;
       updates.travellerCount = nextCount;
+      updates.travelerNames = nextNames.slice(0, nextCount);
       updates.travellerDocuments = existingTravellers.sort((a, b) => a.travelerNo - b.travelerNo);
       updates.governmentFeeTotal = pricing.governmentFeeTotal;
       updates.serviceFeeTotal = pricing.serviceAmount;
       updates.gstAmount = pricing.gstAmount;
-      updates.fee = pricing.fee;
+      updates.fee = pricing.totalAmount;
+      updates.originalFee = 0;
+      updates.couponCode = '';
+      updates.discountAmount = 0;
       updates.totalAmount = pricing.totalAmount;
     }
 
     const { removeTravelerNo } = req.body;
     if (removeTravelerNo !== undefined && removeTravelerNo !== null) {
-      if (application.paymentStatus === 'completed') {
-        return res.status(403).json({ success: false, message: 'Cannot remove travelers after payment is completed.' });
+      if (isPaymentLocked || isAppLocked) {
+        return res.status(403).json({ success: false, message: 'Cannot remove travelers after payment or decision.' });
       }
       if (!canUpdateUploadLinks) {
         return res.status(403).json({ success: false, message: 'Travelers cannot be removed from this application.' });
@@ -765,12 +804,25 @@ const updateUserApplication = async (req, res) => {
         }
       }
       const pricing = await resolveCheckoutPricing(application.countryId, nextCount);
+      const nextNames = Array.isArray(application.travelerNames)
+        ? application.travelerNames.filter((_, idx) => idx !== targetNo - 1)
+        : renumbered.map((t) => t.travelerName || `Traveler ${t.travelerNo}`);
+      const nextSelections = Array.isArray(application.travelerSelections)
+        ? application.travelerSelections.filter((_, idx) => idx !== targetNo - 1)
+        : undefined;
       updates.travellerCount = nextCount;
+      updates.travelerNames = nextNames.slice(0, nextCount);
+      if (nextSelections) {
+        updates.travelerSelections = nextSelections.slice(0, nextCount);
+      }
       updates.travellerDocuments = renumbered;
       updates.governmentFeeTotal = pricing.governmentFeeTotal;
       updates.serviceFeeTotal = pricing.serviceAmount;
       updates.gstAmount = pricing.gstAmount;
-      updates.fee = pricing.fee;
+      updates.fee = pricing.totalAmount;
+      updates.originalFee = 0;
+      updates.couponCode = '';
+      updates.discountAmount = 0;
       updates.totalAmount = pricing.totalAmount;
     }
 
@@ -781,7 +833,10 @@ const updateUserApplication = async (req, res) => {
     const updated = await Application.findByIdAndUpdate(application._id, updates, {
       returnDocument: 'after',
     });
-    res.json({ success: true, application: updated });
+    res.json({
+      success: true,
+      application: await serializeApplicationWithPricing(updated, { stripAdminInternal: true }),
+    });
   } catch (error) {
     console.error('updateUserApplication:', error);
     res.status(500).json({ success: false, message: 'Server error updating application' });
@@ -1000,7 +1055,7 @@ const appendApplicationDocuments = async (req, res) => {
       console.log('allUploaded:', allUploaded);
       console.log('currentStatus:', application.status);
 
-      if (allUploaded && application.status !== 'approved' && application.status !== 'rejected' && application.status !== 'cancelled') {
+      if (isPaymentCompleted && allUploaded && application.status !== 'approved' && application.status !== 'rejected' && application.status !== 'cancelled') {
         application.status = 'review';
         console.log('Transitioned status to: review');
       }
@@ -1030,7 +1085,7 @@ const getUserApplicationById = async (req, res) => {
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
-    res.json({ success: true, application: await serializeApplicationWithPricing(application) });
+    res.json({ success: true, application: await serializeApplicationWithPricing(application, { stripAdminInternal: true }) });
   } catch (error) {
     console.error('getUserApplicationById:', error);
     res.status(500).json({ success: false, message: 'Server error fetching application' });
@@ -1089,6 +1144,13 @@ const submitApplication = async (req, res) => {
       travelerSelections,
       appliedAt: new Date(),
     });
+    emitCollabActivitySignal({
+      kind: 'new_application',
+      targetId: String(application.applicationId || application._id),
+      summary: `New application #${application.applicationId} (${countryName})`,
+      requiredPermissions: ['applications.view', 'applications.manage'],
+      invalidateNamespaces: ['adminApps', 'adminAnalytics'],
+    });
 
     res.status(201).json({ success: true, application });
   } catch (error) {
@@ -1112,7 +1174,9 @@ const getUserApplications = async (req, res) => {
     const applications = await Application.find({ user: req.user.id }).sort({ appliedAt: -1, createdAt: -1 }).lean();
     res.json({
       success: true,
-      applications: await Promise.all(applications.map((application) => serializeApplicationWithPricing(application))),
+      applications: await Promise.all(
+        applications.map((application) => serializeApplicationWithPricing(application, { stripAdminInternal: true }))
+      ),
     });
   } catch (error) {
     console.error(error);
@@ -1128,11 +1192,13 @@ const getUserApplications = async (req, res) => {
 const getAllApplications = async (req, res) => {
   try {
     const applications = await Application.find()
-      .populate('user', 'name email phone age gender accountId profileImage')
+      .populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone')
       .sort({ createdAt: -1 });
     res.json({
       success: true,
-      applications: await Promise.all(applications.map((application) => serializeApplicationWithPricing(application))),
+      applications: await Promise.all(
+        applications.map((application) => serializeApplicationWithPricing(application, { stripAdminInternal: true }))
+      ),
     });
   } catch (error) {
     console.error(error);
@@ -1150,7 +1216,7 @@ const findApplicationByIdOrSeq = async (id, populateUser = false) => {
   }
   let q = Application.findOne(query);
   if (populateUser) {
-    q = q.populate('user', 'name email phone age gender accountId profileImage');
+    q = q.populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone');
   }
   return q;
 };
@@ -1166,7 +1232,7 @@ const getApplicationById = async (req, res) => {
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
-    res.json({ success: true, application: await serializeApplicationWithPricing(application) });
+    res.json({ success: true, application: await serializeApplicationWithPricing(application, { stripAdminInternal: true }) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Server error fetching application' });
@@ -1246,6 +1312,22 @@ const updateApplicationByAdmin = async (req, res) => {
     const updated = await Application.findOneAndUpdate(query, updates, {
       returnDocument: 'after',
     });
+
+    if (updated) {
+      const appRef = String(updated.applicationId || updated._id);
+      res.locals.auditMeta = {
+        module: 'applications',
+        sectionKey: 'applications',
+        sectionLabel: 'Activity Center → Applications',
+        action: 'application.updated',
+        summary: `Updated documents or notes on Application #${appRef} (${updated.countryName || ''})`,
+        targetType: 'Application',
+        targetId: appRef,
+        severity: 'info',
+        changes: [],
+      };
+    }
+
     res.json({ success: true, application: updated });
   } catch (error) {
     console.error('updateApplicationByAdmin:', error);
@@ -1284,7 +1366,21 @@ const uploadApprovedVisaFile = async (req, res) => {
     }
     await application.save();
 
-    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender accountId profileImage');
+    res.locals.auditMeta = {
+      module: 'applications',
+      sectionKey: 'applications',
+      sectionLabel: 'Activity Center → Applications',
+      action: 'application.visa_uploaded',
+      summary: `Uploaded visa for Traveler #${tNum} (${travelerDoc.travelerName || `Traveler ${tNum}`}) on Application #${application.applicationId || application._id}`,
+      targetType: 'Application',
+      targetId: String(application.applicationId || application._id),
+      severity: 'important',
+      changes: [
+        { field: `Traveler #${tNum} Visa`, from: previousStatus, to: 'Approved + Visa Uploaded' },
+      ],
+    };
+
+    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone');
     res.json({ success: true, application: populated });
   } catch (error) {
     console.error('uploadApprovedVisaFile:', error);
@@ -1347,7 +1443,7 @@ const uploadTravelerApprovedVisaFile = async (req, res) => {
 
     application.auditLog.push({
       action: 'TRAVELER_VISA_UPLOAD',
-      adminName: req.admin ? req.admin.name : 'Unknown',
+      adminName: req.adminAccess?.name || req.user?.name || req.adminAccess?.email || req.user?.email || 'Admin',
       previousStatus,
       newStatus: 'approved',
       fieldName: `Traveler ${tNum} Visa File`,
@@ -1365,7 +1461,21 @@ const uploadTravelerApprovedVisaFile = async (req, res) => {
 
     await application.save();
 
-    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender accountId profileImage');
+    res.locals.auditMeta = {
+      module: 'applications',
+      sectionKey: 'applications',
+      sectionLabel: 'Activity Center → Applications',
+      action: 'application.visa_uploaded',
+      summary: `Uploaded visa for Traveler #${tNum} (${travelerDoc.travelerName || `Traveler ${tNum}`}) on Application #${application.applicationId || application._id}`,
+      targetType: 'Application',
+      targetId: String(application.applicationId || application._id),
+      severity: 'important',
+      changes: [
+        { field: `Traveler #${tNum} Visa`, from: previousStatus, to: 'Approved + Visa Uploaded' },
+      ],
+    };
+
+    const populated = await Application.findById(application._id).populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone');
     res.json({ success: true, application: await serializeApplicationWithPricing(populated) });
   } catch (error) {
     console.error('uploadTravelerApprovedVisaFile:', error);
@@ -1382,10 +1492,9 @@ const sendTravelerVisaResultEmail = async (req, res) => {
   try {
     const mongoose = require('mongoose');
     const axios = require('axios');
-    const fs = require('fs');
-    const sharp = require('sharp');
     const sendEmail = require('../utils/sendEmail');
     const { buildVisaResultEmail, formatProfessionalVisaFilename } = require('../utils/visaResultEmail');
+    const { getBrandLogoEmailAttachment } = require('../utils/siteLogoResolver');
 
     const query = mongoose.Types.ObjectId.isValid(req.params.id)
       ? { _id: req.params.id }
@@ -1408,22 +1517,8 @@ const sendTravelerVisaResultEmail = async (req, res) => {
       `${req.protocol}://${req.get('host')}`;
 
     const attachments = [];
-    let logoSrc = '';
-    try {
-      const logoPath = path.resolve(__dirname, '../../client/src/assets/visa-voyage-logo.webp');
-      if (fs.existsSync(logoPath)) {
-        const logoPng = await sharp(logoPath).png().toBuffer();
-        attachments.push({
-          filename: 'visa-voyage-logo.png',
-          content: logoPng,
-          cid: 'visavo-brand-logo',
-          contentDisposition: 'inline',
-        });
-        logoSrc = 'cid:visavo-brand-logo';
-      }
-    } catch {
-      /* fallback to text logo */
-    }
+    const { attachment: logoAttachment, logoSrc } = await getBrandLogoEmailAttachment();
+    if (logoAttachment) attachments.push(logoAttachment);
 
     const incomingCustomNote =
       req.body?.customNote !== undefined
@@ -1433,12 +1528,19 @@ const sendTravelerVisaResultEmail = async (req, res) => {
       application.adminEmailNote = incomingCustomNote;
     }
 
+    const Settings = require('../models/Settings');
+    const siteSettings = await Settings.findOne({ singleton: 'global' }).lean().catch(() => null);
+    const serializedApp = await serializeApplicationWithPricing(application, { stripAdminInternal: true }).catch(() => application);
     const { subject, html, text, travelers } = buildVisaResultEmail({
-      application,
+      application: serializedApp,
       clientOrigin,
       apiOrigin,
       logoSrc,
       customNote: incomingCustomNote !== undefined ? incomingCustomNote : application.adminEmailNote || '',
+      uploadSettings: {
+        enableFileUpload: siteSettings?.enableFileUpload !== false,
+        enableGDriveUpload: siteSettings?.enableGDriveUpload !== false,
+      },
     });
 
     for (const t of travelers) {
@@ -1482,12 +1584,25 @@ const sendTravelerVisaResultEmail = async (req, res) => {
 
     application.auditLog.push({
       action: 'VISA_RESULT_EMAIL_SENT',
-      adminName: req.admin ? req.admin.name : 'Unknown',
+      adminName: req.adminAccess?.name || req.user?.name || req.adminAccess?.email || req.user?.email || 'Admin',
       previousStatus: application.status || 'pending',
       newStatus: application.status || 'pending',
       fieldName: `Visa Result Email (${recipientEmail})`,
     });
     await application.save();
+
+    const appRef = String(application.applicationId || application._id);
+    res.locals.auditMeta = {
+      module: 'applications',
+      sectionKey: 'applications',
+      sectionLabel: 'Activity Center → Applications',
+      action: 'application.email_sent',
+      summary: `Sent visa decision email for Application #${appRef}${application.countryName ? ` (${application.countryName})` : ''}`,
+      targetType: 'Application',
+      targetId: appRef,
+      severity: 'info',
+      changes: [{ field: 'Email Sent To', from: '', to: recipientEmail }],
+    };
 
     res.json({
       success: true,
@@ -1576,7 +1691,19 @@ const downloadTravelerVisaFile = async (req, res) => {
  */
 const updateApplicationStatus = async (req, res) => {
   try {
-    const { status } = req.body;
+    const rawStatus = String(req.body?.status || '').trim().toLowerCase().replace(/\s+/g, '_');
+    const normalizedStatus = rawStatus === 'under_review' ? 'review' : rawStatus;
+    const syncTravelers = Boolean(req.body?.syncTravelers);
+    const reason = String(req.body?.reason || '').trim();
+    const ALLOWED_STATUSES = ['pending', 'review', 'submitted', 'approved', 'rejected', 'cancelled'];
+
+    if (!ALLOWED_STATUSES.includes(normalizedStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status "${req.body?.status}". Allowed values: ${ALLOWED_STATUSES.join(', ')}`,
+      });
+    }
+
     const mongoose = require('mongoose');
     const query = mongoose.Types.ObjectId.isValid(req.params.id)
       ? { _id: req.params.id }
@@ -1587,31 +1714,87 @@ const updateApplicationStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
 
-    application.status = status;
-    if (['review', 'submitted', 'approved', 'rejected'].includes(status)) {
-      const totalTrav = Math.max(
-        1,
-        Number(application.travellerCount || 1),
-        Array.isArray(application.travellerDocuments) ? application.travellerDocuments.length : 0
-      );
+    if (req.body?.expectedUpdatedAt && application.updatedAt) {
+      const expectedMs = new Date(req.body.expectedUpdatedAt).getTime();
+      const actualMs = new Date(application.updatedAt).getTime();
+      if (Number.isFinite(expectedMs) && Math.abs(actualMs - expectedMs) > 1000) {
+        await application.populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone');
+        return res.status(409).json({
+          success: false,
+          code: 'CONCURRENT_MODIFICATION',
+          message: 'Another admin updated this application just now. Loaded the latest version.',
+          application: await serializeApplicationWithPricing(application, { stripAdminInternal: true }),
+        });
+      }
+    }
+
+    const previousStatus = application.status || 'pending';
+    application.status = normalizedStatus;
+    if (normalizedStatus === 'cancelled' && !application.cancelledAt) {
+      application.cancelledAt = new Date();
+    }
+    if (reason) {
+      application.refundReason = reason;
+    }
+
+    if (syncTravelers || ['review', 'submitted', 'approved', 'rejected'].includes(normalizedStatus)) {
+      const totalTrav = Math.max(1, Number(application.travellerCount || 1));
+      if (Array.isArray(application.travellerDocuments)) {
+        application.travellerDocuments = application.travellerDocuments.filter(
+          (t) => Number(t?.travelerNo) >= 1 && Number(t?.travelerNo) <= totalTrav
+        );
+      }
       for (let i = 1; i <= totalTrav; i += 1) {
         let td = application.travellerDocuments.find((t) => Number(t.travelerNo) === i);
         if (!td) {
           application.travellerDocuments.push({
             travelerNo: i,
             travelerName: application.travelerNames?.[i - 1] || `Traveler ${i}`,
-            status,
+            status: normalizedStatus,
             documents: {},
           });
-        } else if (!td.status || td.status === 'pending' || status === 'submitted' || status === 'approved' || status === 'rejected') {
-          td.status = status;
+        } else if (
+          syncTravelers ||
+          !td.status ||
+          td.status === 'pending' ||
+          normalizedStatus === 'submitted' ||
+          normalizedStatus === 'approved' ||
+          normalizedStatus === 'rejected'
+        ) {
+          td.status = normalizedStatus;
         }
       }
+      application.markModified('travellerDocuments');
     }
 
+    application.auditLog = Array.isArray(application.auditLog) ? application.auditLog : [];
+    application.auditLog.push({
+      action: 'APPLICATION_STATUS_UPDATE',
+      adminName: req.adminAccess?.name || req.user?.name || req.adminAccess?.email || req.user?.email || 'Admin',
+      previousStatus,
+      newStatus: normalizedStatus,
+      fieldName: 'Application Status',
+      note: reason || undefined,
+    });
+
     await application.save();
-    await application.populate('user', 'name email phone age gender accountId profileImage');
-    res.json({ success: true, application: await serializeApplicationWithPricing(application) });
+    await application.populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone');
+
+    const appRef = String(application.applicationId || application._id);
+    const applicantLabel = application.user?.name || application.user?.email || '';
+    res.locals.auditMeta = {
+      module: 'applications',
+      sectionKey: 'applications',
+      sectionLabel: 'Activity Center → Applications',
+      action: 'application.status_updated',
+      summary: `Updated Application #${appRef} status${applicantLabel ? ` (${applicantLabel} · ${application.countryName || ''})` : ''}`,
+      targetType: 'Application',
+      targetId: appRef,
+      severity: normalizedStatus === 'rejected' || normalizedStatus === 'cancelled' ? 'critical' : 'important',
+      changes: [{ field: 'Application Status', from: previousStatus, to: normalizedStatus }],
+    };
+
+    res.json({ success: true, application: await serializeApplicationWithPricing(application, { stripAdminInternal: true }) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Server error updating status' });
@@ -1632,6 +1815,20 @@ const updateTravelerStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
 
+    if (req.body?.expectedUpdatedAt && application.updatedAt) {
+      const expectedMs = new Date(req.body.expectedUpdatedAt).getTime();
+      const actualMs = new Date(application.updatedAt).getTime();
+      if (Number.isFinite(expectedMs) && Math.abs(actualMs - expectedMs) > 1000) {
+        await application.populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone');
+        return res.status(409).json({
+          success: false,
+          code: 'CONCURRENT_MODIFICATION',
+          message: 'Another admin updated this application just now. Loaded the latest version.',
+          application: await serializeApplicationWithPricing(application, { stripAdminInternal: true }),
+        });
+      }
+    }
+
     const tNum = parseInt(travelerNo, 10);
     let travelerDoc = application.travellerDocuments.find(t => Number(t.travelerNo) === tNum);
 
@@ -1650,7 +1847,7 @@ const updateTravelerStatus = async (req, res) => {
 
     application.auditLog.push({
       action: 'TRAVELER_STATUS_UPDATE',
-      adminName: req.admin ? req.admin.name : 'Unknown',
+      adminName: req.adminAccess?.name || req.user?.name || req.adminAccess?.email || req.user?.email || 'Admin',
       previousStatus: previousStatus || 'pending',
       newStatus: status,
       fieldName: `Traveler ${tNum} Status`,
@@ -1667,9 +1864,25 @@ const updateTravelerStatus = async (req, res) => {
     }
 
     await application.save();
-    await application.populate('user', 'name email phone age gender accountId profileImage');
+    await application.populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone');
 
-    res.json({ success: true, application: await serializeApplicationWithPricing(application) });
+    const appRef = String(application.applicationId || application._id);
+    const travelerLabel = travelerDoc.travelerName || `Traveler #${tNum}`;
+    res.locals.auditMeta = {
+      module: 'applications',
+      sectionKey: 'applications',
+      sectionLabel: 'Activity Center → Applications',
+      action: 'application.traveler_status_updated',
+      summary: `Updated ${travelerLabel} status on Application #${appRef} (${application.countryName || ''})`,
+      targetType: 'Application',
+      targetId: appRef,
+      severity: status === 'rejected' || status === 'cancelled' ? 'critical' : 'important',
+      changes: [
+        { field: `${travelerLabel} Status`, from: previousStatus || 'pending', to: status },
+      ],
+    };
+
+    res.json({ success: true, application: await serializeApplicationWithPricing(application, { stripAdminInternal: true }) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: 'Server error updating traveler status' });
@@ -1748,4 +1961,5 @@ module.exports = {
   updateApplicationStatus,
   updateTravelerStatus,
   downloadApplicationDocument,
+  serializeApplicationWithPricing,
 };  

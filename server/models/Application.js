@@ -74,15 +74,37 @@ const applicationSchema = new mongoose.Schema({
   paymentMethod: { type: String },
   paymentStatus: {
     type: String,
-    enum: ['pending_payment', 'completed', 'cancelled', 'failed'],
+    enum: ['pending_payment', 'completed', 'cancelled', 'failed', 'refunded', 'partial_refund', 'refund_pending'],
     default: 'completed'
   },
   requiredDocuments: [{ type: String }],
   
   status: {
     type: String,
-    enum: ['pending', 'review', 'submitted', 'approved', 'rejected'],
+    enum: ['pending', 'review', 'submitted', 'approved', 'rejected', 'cancelled'],
     default: 'pending'
+  },
+  refundId: { type: String, default: '' },
+  refundAmount: { type: Number, default: 0 },
+  refundReason: { type: String, default: '' },
+  refundMethod: { type: String, default: '' },
+  refundComponents: {
+    govtFee: { type: Boolean, default: true },
+    serviceFee: { type: Boolean, default: true },
+    gst: { type: Boolean, default: true },
+    govtFeeAmount: { type: Number, default: 0 },
+    serviceFeeAmount: { type: Number, default: 0 },
+    gstAmount: { type: Number, default: 0 },
+    label: { type: String, default: '' },
+  },
+  refundedAt: { type: Date },
+  cancelledAt: { type: Date },
+  lastPaymentAttempt: {
+    status: { type: String, enum: ['cancelled', 'failed', ''], default: '' },
+    reason: { type: String, default: '' },
+    orderId: { type: String, default: '' },
+    paymentId: { type: String, default: '' },
+    attemptedAt: { type: Date, default: null },
   },
   
   documents: [{
@@ -93,7 +115,11 @@ const applicationSchema = new mongoose.Schema({
     {
       travelerNo: { type: Number, required: true },
       travelerName: { type: String, default: "" },
-      status: { type: String, enum: ['pending', 'review', 'submitted', 'approved', 'rejected'], default: 'pending' },
+      status: { type: String, enum: ['pending', 'review', 'submitted', 'approved', 'rejected', 'cancelled'], default: 'pending' },
+      refundAmount: { type: Number, default: 0 },
+      refundId: { type: String, default: '' },
+      refundReason: { type: String, default: '' },
+      refundedAt: { type: Date, default: null },
       gdriveLink: { type: String, default: "" },
       gdriveLinkHistory: { type: [driveLinkHistoryItemSchema], default: [] },
       /** Optional second folder (e.g. extra reference materials); not used for required-doc completion. */

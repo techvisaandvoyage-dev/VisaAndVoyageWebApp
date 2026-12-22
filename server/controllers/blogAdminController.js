@@ -101,10 +101,24 @@ const togglePublishBlog = async (req, res) => {
         : undefined;
     const post = await BlogPost.findOne({ _id: id, softDeleted: { $ne: true } });
     if (!post) return res.status(404).json({ success: false, message: 'Not found' });
+    const prevStatus = post.status;
     if (status === undefined) post.status = post.status === 'published' ? 'draft' : 'published';
     else post.status = status;
     if (post.status === 'published' && !post.publishedAt) post.publishedAt = new Date();
     await post.save();
+    res.locals.auditMeta = {
+      module: 'blogs',
+      sectionKey: 'blog-manager',
+      sectionLabel: 'Header → Navbar → Blogs',
+      action: 'blog.publish_toggled',
+      summary: `${post.status === 'published' ? 'Published' : 'Unpublished'} blog "${post.title}"`,
+      targetType: 'Blog',
+      targetId: String(post._id),
+      severity: 'info',
+      requiredPermissions: ['blogs.manage'],
+      invalidateNamespaces: ['blog', 'adminBlogs'],
+      changes: [{ field: `${post.title} Status`, from: prevStatus, to: post.status }],
+    };
     res.json({ success: true, data: { id: post._id, status: post.status } });
   } catch (e) {
     console.error(e);
@@ -124,9 +138,23 @@ const toggleFeatureBlog = async (req, res) => {
         : undefined;
     const post = await BlogPost.findOne({ _id: id, softDeleted: { $ne: true } });
     if (!post) return res.status(404).json({ success: false, message: 'Not found' });
+    const prevFeatured = Boolean(post.featured);
     if (featured === undefined) post.featured = !post.featured;
     else post.featured = featured;
     await post.save();
+    res.locals.auditMeta = {
+      module: 'blogs',
+      sectionKey: 'blog-manager',
+      sectionLabel: 'Header → Navbar → Blogs',
+      action: 'blog.feature_toggled',
+      summary: `${post.featured ? 'Featured' : 'Unfeatured'} blog "${post.title}"`,
+      targetType: 'Blog',
+      targetId: String(post._id),
+      severity: 'info',
+      requiredPermissions: ['blogs.manage'],
+      invalidateNamespaces: ['blog', 'adminBlogs'],
+      changes: [{ field: `${post.title} Featured`, from: prevFeatured ? 'Yes' : 'No', to: post.featured ? 'Yes' : 'No' }],
+    };
     res.json({ success: true, data: { id: post._id, featured: post.featured } });
   } catch (e) {
     console.error(e);

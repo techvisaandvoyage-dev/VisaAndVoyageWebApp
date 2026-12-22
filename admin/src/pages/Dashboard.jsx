@@ -48,10 +48,12 @@ const UserDashboardEditor = lazy(() => import("../components/admin/UserDashboard
 import ApplicationsTable from "../components/application/ApplicationsTable";
 import ThemeSelect from "../components/ui/ThemeSelect";
 import ProfileAvatar from "../components/ui/ProfileAvatar";
+import { getApplicationStatusOverview } from "../components/application/ApplicationStatusCell";
 const ApplicationDetailsDrawer = lazy(() => import("../components/application/ApplicationDetailsDrawer"));
 const AnalyticsPage = lazy(() => import("./admin/AnalyticsPage"));
 const VisitorAnalyticsPage = lazy(() => import("./admin/VisitorAnalyticsPage"));
 const RegisteredUsersPage = lazy(() => import("./admin/RegisteredUsersPage"));
+const AuditLogsPage = lazy(() => import("./admin/AuditLogsPage"));
 const PaymentsPage = lazy(() => import("./admin/PaymentsPage"));
 const VisaTypesManager = lazy(() => import("../components/controls/VisaTypesManager"));
 import CountryVisibilitySelector from "../components/controls/CountryVisibilitySelector";
@@ -74,9 +76,29 @@ import { ADMIN_DASHBOARD_TABS } from "../constants/adminMenu";
 import { useUIStore } from "../store/uiStore";
 import { useDataStore } from "../store/dataStore";
 import { useAuthStore, api, SERVER_URL } from "../store/authStore";
+import {
+  hasAdminPermission,
+  hasAnyAdminPermission,
+  canAccessSection,
+  filterControlGroupsByUser,
+} from "../utils/adminPermissions";
+import {
+  ADMIN_COLLAB_EVENT,
+  ADMIN_ACTIVITY_SIGNAL_EVENT,
+  ADMIN_UNSEEN_SYNC_EVENT,
+  emitCollabEvent,
+  getLiveUnseenState,
+  findUnreadPeerAppUpdate,
+  findUnreadPeerSectionUpdate,
+  countUnreadSectionKeysInNode,
+  markSectionUpdatesRead,
+  markAppUpdateRead,
+  isAppNewlyCreated,
+} from "../utils/adminCollabClient";
+import SectionAuditStrip from "../components/admin/SectionAuditStrip";
 import { ANALYTICS, MONTHLY_REVENUE } from "../data/bookings";
 import { getCountrySearchHint, matchesCountrySearch } from "../utils/countrySearch";
-import { getApplicationProgress, resolveApplicationStatus } from "../utils/applicationProgress";
+import { getApplicationProgress, getEffectiveTravellerCount, resolveApplicationStatus } from "../utils/applicationProgress";
 import { fmtDate } from "../utils/formatDate";
 
 /**
@@ -1902,6 +1924,31 @@ const Dashboard = () => {
   } = useUIStore();
 
   // -- Route & State Navigation ------------------------------
+  const currentAdminUser = useAuthStore((state) => state.user);
+  const canViewAnalytics = hasAdminPermission(currentAdminUser, "analytics.view");
+  const canManageApps = hasAdminPermission(currentAdminUser, "applications.manage");
+  const canRefundApps = hasAdminPermission(currentAdminUser, "applications.refund");
+  const canManageAuthControls = hasAdminPermission(currentAdminUser, "auth_controls.manage");
+  const canEditFrontendBranding = hasAdminPermission(currentAdminUser, "frontend.branding");
+  const canReadAppsOrTx = hasAnyAdminPermission(currentAdminUser, [
+    "applications.view",
+    "applications.manage",
+    "applications.refund",
+    "analytics.view",
+    "users.view",
+  ]);
+  const canReadCountries = hasAnyAdminPermission(currentAdminUser, [
+    "countries.view",
+    "countries.manage",
+    "fees.view",
+    "fees.manage",
+    "visa_info.edit",
+    "applications.view",
+    "frontend.branding",
+    "seo.manage",
+  ]);
+  const canReadPages = hasAnyAdminPermission(currentAdminUser, ["frontend.pages", "frontend.branding"]);
+  const canReadFooter = hasAnyAdminPermission(currentAdminUser, ["frontend.branding", "frontend.pages"]);
   const navigate       = useNavigate();
   const { activeTab: tabParam } = useParams();
   const activeTab      = tabParam || "activity";
@@ -1937,34 +1984,37 @@ const Dashboard = () => {
     }));
   };
 
+  const syncApplicationInStore = async (updatedApp) => {
+    if (updatedApp) {
+      const storeState = useDataStore.getState();
+      const nextBookings = (storeState.bookings || []).map((b) => {
+        const matchId =
+          (b._id && updatedApp._id && String(b._id) === String(updatedApp._id)) ||
+          (b.applicationId && updatedApp.applicationId && String(b.applicationId) === String(updatedApp.applicationId));
+        if (!matchId) return b;
+        return {
+          ...b,
+          ...updatedApp,
+          user:
+            updatedApp.user && typeof updatedApp.user === "object"
+              ? updatedApp.user
+              : b.user,
+        };
+      });
+      storeState.setBookings(nextBookings);
+    }
+    if (typeof fetchAllApplications === "function") {
+      await fetchAllApplications();
+    } else {
+      await useDataStore.getState().fetchAllApplications();
+    }
+  };
+
   const handleUpdateTravelerStatus = async (appId, travelerNo, newStatus) => {
     try {
       const { data } = await api.put(`/admin/applications/${appId}/travelers/${travelerNo}/status`, { status: newStatus });
       if (data.success) {
-        if (data.application) {
-          const updatedApp = data.application;
-          const storeState = useDataStore.getState();
-          const nextBookings = (storeState.bookings || []).map((b) => {
-            const matchId =
-              (b._id && updatedApp._id && String(b._id) === String(updatedApp._id)) ||
-              (b.applicationId && updatedApp.applicationId && String(b.applicationId) === String(updatedApp.applicationId));
-            if (!matchId) return b;
-            return {
-              ...b,
-              ...updatedApp,
-              user:
-                updatedApp.user && typeof updatedApp.user === "object"
-                  ? updatedApp.user
-                  : b.user,
-            };
-          });
-          storeState.setBookings(nextBookings);
-        }
-        if (typeof fetchAllApplications === 'function') {
-          await fetchAllApplications();
-        } else {
-          await useDataStore.getState().fetchAllApplications();
-        }
+        await syncApplicationInStore(data.application);
         showToast("Traveler status updated", "success");
       }
     } catch (err) {
@@ -2188,6 +2238,14 @@ const Dashboard = () => {
   const [siteLogoMeta, setSiteLogoMeta] = useState(null);
   const [footerLogoMeta, setFooterLogoMeta] = useState(null);
   const [activeAuthSettingTab, setActiveAuthSettingTab] = useState("auth-controls");
+
+  useEffect(() => {
+    if (!canManageAuthControls && canEditFrontendBranding && activeAuthSettingTab !== "font-preview") {
+      setActiveAuthSettingTab("font-preview");
+    } else if (canManageAuthControls && !canEditFrontendBranding && activeAuthSettingTab === "font-preview") {
+      setActiveAuthSettingTab("auth-controls");
+    }
+  }, [canManageAuthControls, canEditFrontendBranding, activeAuthSettingTab]);
   const [activeNotifSectionTab, setActiveNotifSectionTab] = useState("manage");
   const [activeProfileSectionTab, setActiveProfileSectionTab] = useState("manage");
   const [activeDashboardSectionTab, setActiveDashboardSectionTab] = useState("manage");
@@ -2318,7 +2376,7 @@ const Dashboard = () => {
 
   const hasControlNodeInPath = (sections = [], key) => Boolean(findControlNodePath(sections, key));
 
-  const controlGroups = [
+  const allControlGroups = [
     {
       key: "activity",
       label: "Activity Center",
@@ -2329,6 +2387,7 @@ const Dashboard = () => {
         { key: "applications", label: "Applications" },
         { key: "registered-users", label: "Registered Users" },
         { key: "visitor-analytics", label: "Visitor Analytics" },
+        { key: "audit-logs", label: "Audit Trail" },
       ],
     },
 
@@ -2487,24 +2546,60 @@ const Dashboard = () => {
     },
   ];
 
+  const controlGroups = filterControlGroupsByUser(allControlGroups, currentAdminUser);
+
   const controlSections = controlGroups.flatMap((group) =>
     flattenControlSections(group.sections).map((section) => ({ ...section, groupKey: group.key, groupLabel: group.label }))
   );
   
   const [activeControlSection, setActiveControlSection] = useState(() => {
     const saved = localStorage.getItem("admin_active_section");
-    if (saved === "hero") return "searchbar";
-    if (!saved || saved === "transactions") return controlSections[0].key;
-    return saved;
+    const candidate = saved === "hero" ? "searchbar" : saved;
+    if (candidate && candidate !== "transactions" && controlSections.some((s) => s.key === candidate)) {
+      return candidate;
+    }
+    return controlSections[0]?.key || "analytics";
   });
   const [activeControlNavKey, setActiveControlNavKey] = useState(() => {
     return localStorage.getItem("admin_active_nav_key") || null;
   });
   const [expandedControlTabKeys, setExpandedControlTabKeys] = useState({});
   const [activeControlGroupKey, setActiveControlGroupKey] = useState(() => {
-    return localStorage.getItem("admin_active_group_key") || controlGroups[0].key;
+    const savedGroup = localStorage.getItem("admin_active_group_key");
+    if (savedGroup && controlGroups.some((g) => g.key === savedGroup)) {
+      return savedGroup;
+    }
+    return controlGroups[0]?.key || "activity";
   });
   const [logoPreviewDark, setLogoPreviewDark] = useState(false);
+
+  useEffect(() => {
+    if (controlSections.length === 0) return;
+    if (!controlGroups.some((g) => g.key === activeControlGroupKey)) {
+      const firstGroup = controlGroups[0];
+      if (firstGroup) {
+        setActiveControlGroupKey(firstGroup.key);
+        const firstLeaf = getFirstControlLeaf(firstGroup.sections);
+        if (firstLeaf) {
+          setActiveControlSection(firstLeaf.key);
+          setActiveControlNavKey(firstLeaf.key);
+        }
+        if (activeTab !== firstGroup.key) {
+          navigate(`/${firstGroup.key}`, { replace: true });
+        }
+      }
+      return;
+    }
+    if (!controlSections.some((s) => s.key === activeControlSection)) {
+      const fallbackSec =
+        getFirstControlLeaf((controlGroups.find((g) => g.key === activeControlGroupKey) || controlGroups[0])?.sections) ||
+        controlSections[0];
+      if (fallbackSec) {
+        setActiveControlSection(fallbackSec.key);
+        setActiveControlNavKey(fallbackSec.key);
+      }
+    }
+  }, [currentAdminUser?.adminRole, currentAdminUser?.permissions, activeControlGroupKey, activeControlSection, controlGroups.length]);
 
   useEffect(() => {
     localStorage.setItem("admin_active_section", activeControlSection);
@@ -2517,9 +2612,9 @@ const Dashboard = () => {
   }, [activeControlSection, activeControlGroupKey, activeControlNavKey]);
 
   // Derive active group purely from state Ã¢â‚¬â€ no URL dependency
-  const activeControlGroup = controlGroups.find((group) => group.key === activeControlGroupKey) || controlGroups[0];
-  const activeControlGroupSections = activeControlGroup.sections;
-  const activeControlSectionMeta = controlSections.find((s) => s.key === activeControlSection) || controlSections[0];
+  const activeControlGroup = controlGroups.find((group) => group.key === activeControlGroupKey) || controlGroups[0] || { key: "restricted", label: "Admin", description: "", sections: [] };
+  const activeControlGroupSections = activeControlGroup.sections || [];
+  const activeControlSectionMeta = controlSections.find((s) => s.key === activeControlSection) || controlSections[0] || { key: "restricted", label: "Restricted Access" };
   const activeControlPageTitle = activeControlSectionMeta.label;
   const activeControlNavPath = activeControlNavKey ? findControlNodePath(activeControlGroupSections, activeControlNavKey) : null;
   const activeControlBreadcrumb = [
@@ -2527,7 +2622,8 @@ const Dashboard = () => {
     ...((activeControlNavPath || []).map((item) => item.label)),
   ].filter(Boolean);
   const visibleControlSectionKeys = new Set([activeControlSection]);
-  const isControlSectionVisible = (sectionKey) => visibleControlSectionKeys.has(sectionKey);
+  const isControlSectionVisible = (sectionKey) =>
+    canAccessSection(currentAdminUser, sectionKey) && visibleControlSectionKeys.has(sectionKey);
   const [expandedControlCards, setExpandedControlCards] = useState({});
   const selectControlSection = (nextKey) => {
     setActiveControlSection(nextKey);
@@ -3215,30 +3311,32 @@ const Dashboard = () => {
   useEffect(() => {
     const fetchData = async () => {
       if (activeTab === "activity" || activeTab === "analytics" || activeTab === "applications" || activeTab === "transactions") {
-        try {
-          await fetchAllApplications();
-        } catch (error) {
-          console.error("Error fetching applications:", error);
-          if (activeTab === "applications") {
-            showToast(error?.response?.data?.message || "Failed to load applications.", "error");
-          }
-          if (error?.response?.status === 401) {
-            handleUnauthorized();
-            return;
+        if (canReadAppsOrTx) {
+          try {
+            await fetchAllApplications();
+          } catch (error) {
+            console.error("Error fetching applications:", error);
+            if (activeTab === "applications") {
+              showToast(error?.response?.data?.message || "Failed to load applications.", "error");
+            }
+            if (error?.response?.status === 401) {
+              handleUnauthorized();
+              return;
+            }
           }
         }
       }
 
       try {
-        if (activeTab === "countries") {
+        if (activeTab === "countries" && canReadCountries) {
           await Promise.all([fetchCountries(), loadGlobalCountryDefaults()]);
-        } else if (activeTab === "pages") {
+        } else if (activeTab === "pages" && canReadPages) {
           await fetchPages({ page: 1, limit: 8 });
-        } else if (activeTab === "transactions") {
+        } else if (activeTab === "transactions" && canReadAppsOrTx) {
           const { data } = await api.get("/admin/transactions");
           if (data.success) setTransactions(Array.isArray(data.transactions) ? data.transactions : []);
         } else if (activeTab === "seo") {
-          await fetchCountries();
+          if (canReadCountries) await fetchCountries();
           const latestCountries = useDataStore.getState().countries || [];
           const activeOpts = latestCountries
             .filter((c) => c?.isActive !== false)
@@ -3258,13 +3356,13 @@ const Dashboard = () => {
             setSettingsForm(mapApiSettingsToFormState(data.settings, latestActiveCountryIds));
           }
         } else if (isControlsTab) {
-          if (activeTab === "activity") {
+          if (activeTab === "activity" && canReadAppsOrTx) {
             const txRes = await api.get("/admin/transactions");
             if (txRes.data?.success) {
               setTransactions(Array.isArray(txRes.data.transactions) ? txRes.data.transactions : []);
             }
           }
-          await fetchCountries();
+          if (canReadCountries) await fetchCountries();
           const latestCountries = useDataStore.getState().countries || [];
           const activeOpts = latestCountries
             .filter((c) => c?.isActive !== false)
@@ -3284,8 +3382,8 @@ const Dashboard = () => {
             setIsUnsplashConfigured(flags.isUnsplashConfigured);
             setSettingsForm(mapApiSettingsToFormState(s, latestActiveCountryIds));
           }
-          await fetchFooterSocialIcons();
-          await loadGlobalCountryDefaults();
+          if (canReadFooter) await fetchFooterSocialIcons();
+          if (canReadCountries) await loadGlobalCountryDefaults();
         }
       } catch (error) {
         console.error("Error fetching data:", error);
@@ -3410,9 +3508,23 @@ const Dashboard = () => {
     app?.paymentStatus === "paid" ||
     app?.paymentStatus === "success" ||
     app?.paymentStatus === "completed" ||
+    app?.paymentStatus === "partial_refund" ||
     app?.isPaid === true ||
     app?.payment?.status === "paid" ||
     app?.payment?.status === "success";
+
+  const isBookingRefunded = (app) =>
+    ["refunded", "partial_refund", "refund_pending"].includes(
+      String(app?.paymentStatus || "").trim().toLowerCase()
+    ) ||
+    String(app?.status || "").trim().toLowerCase() === "refunded" ||
+    Number(app?.refundAmount || 0) > 0 ||
+    (Array.isArray(app?.travellerDocuments) &&
+      app.travellerDocuments.some(
+        (t) =>
+          String(t?.status || "").trim().toLowerCase() === "refunded" ||
+          Number(t?.refundAmount || 0) > 0
+      ));
 
   const bookingHasUploadedDocs = (app) => {
     const docsList = Array.isArray(app?.travellerDocuments) ? app.travellerDocuments : [];
@@ -3452,15 +3564,17 @@ const Dashboard = () => {
     const q = searchQuery.toLowerCase();
     const idStr = String(b.applicationId || b._id || b.id || "").toLowerCase();
     const txnStr = String(b.transactionId || "").toLowerCase();
-    const phoneDigits = String(b.user?.phone || "").replace(/\D/g, "");
+    const phoneDigits = String(b.user?.phone || b.user?.deletedPhone || "").replace(/\D/g, "");
     const qDigits = q.replace(/\D/g, "");
+    const deletedAccountText = b.user?.isDeleted ? "deleted user account" : "";
     const matchSearch =
       (b.countryName || "").toLowerCase().includes(q) ||
       (b.userName || "").toLowerCase().includes(q) ||
       (b.firstName && `${b.firstName} ${b.lastName || ""}`.toLowerCase().includes(q)) ||
-      (b.email || b.userEmail || "").toLowerCase().includes(q) ||
-      (b.user?.phone || "").toLowerCase().includes(q) ||
+      (b.email || b.userEmail || b.user?.deletedEmail || "").toLowerCase().includes(q) ||
+      (b.user?.phone || b.user?.deletedPhone || "").toLowerCase().includes(q) ||
       (qDigits.length >= 3 && phoneDigits.includes(qDigits)) ||
+      deletedAccountText.includes(q) ||
       idStr.includes(q) ||
       txnStr.includes(q);
     const progress = getApplicationProgress(b, settingsForm);
@@ -3475,6 +3589,7 @@ const Dashboard = () => {
       statusFilter === "all" ||
       resolvedStatus === statusFilter ||
       travelerStatuses.includes(statusFilter) ||
+      (statusFilter === "refunded" && isBookingRefunded(b)) ||
       (statusFilter === "pending_payment" && (resolvedStatus === "pending" || resolvedStatus === "drive_link_pending"));
 
     const isPaid = isBookingPaymentCompleted(b);
@@ -3497,13 +3612,14 @@ const Dashboard = () => {
     
     const accountIdVal = String(b.user?.accountId || b.user?._id || b.user?.id || b.userId || b.user || "-").toLowerCase();
     const idVal = String(b.applicationId || b._id || b.id || "").toLowerCase();
-    const applicantVal = `${b.firstName || ""} ${b.lastName || ""} ${b.email || b.userEmail || ""} ${b.user?.phone || ""}`.toLowerCase();
-    const travelersCountVal = String(Math.max(1, Number(b.travellerCount || 0), Array.isArray(b.travellerDocuments) ? b.travellerDocuments.length : 0, Array.isArray(b.travelerNames) ? b.travelerNames.length : 0));
+    const applicantVal = `${b.firstName || ""} ${b.lastName || ""} ${b.email || b.userEmail || b.user?.deletedEmail || ""} ${b.user?.phone || b.user?.deletedPhone || ""} ${b.user?.isDeleted ? "deleted account" : ""}`.toLowerCase();
+    const travelersCountVal = String(getEffectiveTravellerCount(b));
     const destinationVal = String(b.countryName || "").toLowerCase();
     const dateVal = String(b.travelDate || "").toLowerCase();
     const feeVal = String(b.fee || "").toLowerCase();
     const paymentVal = String(b.paymentStatus || "").toLowerCase();
-    const statusVal = String(resolvedStatus || "").toLowerCase();
+    const statusOverview = getApplicationStatusOverview(b, resolvedStatus, progress);
+    const statusVal = statusOverview.searchableText;
 
     const matchCols = 
       (columnFilters.accountId === "" || columnFilters.accountId === undefined || accountIdVal.includes(columnFilters.accountId.toLowerCase())) &&
@@ -3521,11 +3637,52 @@ const Dashboard = () => {
 
   const APPS_PAGE_SIZE = 10;
   const [visibleAppsCount, setVisibleAppsCount] = useState(APPS_PAGE_SIZE);
+  const [unseenAppsFeedState, setUnseenAppsFeedState] = useState(() => getLiveUnseenState());
+  useEffect(() => {
+    if (!currentAdminUser?.email || !activeControlSection) return;
+    markSectionUpdatesRead(currentAdminUser.email, activeControlSection);
+  }, [activeControlSection, currentAdminUser?.email]);
+
+  useEffect(() => {
+    if (!currentAdminUser?.email || !selectedAppId) return;
+    markAppUpdateRead(currentAdminUser.email, selectedAppId);
+  }, [selectedAppId, currentAdminUser?.email]);
+
   const appsLoadMoreRef = useRef(null);
   const visibleBookings = useMemo(
     () => filteredBookings.slice(0, visibleAppsCount),
     [filteredBookings, visibleAppsCount]
   );
+
+  useEffect(() => {
+    const syncUnseen = () => setUnseenAppsFeedState(getLiveUnseenState());
+    const onSignal = (e) => {
+      if (e?.detail?.kind === "new_application" && canReadAppsOrTx) {
+        fetchAllApplications?.().catch(() => {});
+      }
+    };
+    const onCollabEvent = (e) => {
+      const ev = e?.detail;
+      if (!ev) return;
+      const actor = String(ev.actorEmail || "").trim().toLowerCase();
+      const me = String(currentAdminUser?.email || "").trim().toLowerCase();
+      if (actor && me && actor === me) return;
+
+      if ((ev.module === "applications" || ev.module === "refunds") && canReadAppsOrTx) {
+        fetchAllApplications?.().catch(() => {});
+      } else if ((ev.module === "countries" || ev.module === "fees") && canReadCountries) {
+        fetchCountries?.().catch(() => {});
+      }
+    };
+    window.addEventListener(ADMIN_UNSEEN_SYNC_EVENT, syncUnseen);
+    window.addEventListener(ADMIN_ACTIVITY_SIGNAL_EVENT, onSignal);
+    window.addEventListener(ADMIN_COLLAB_EVENT, onCollabEvent);
+    return () => {
+      window.removeEventListener(ADMIN_UNSEEN_SYNC_EVENT, syncUnseen);
+      window.removeEventListener(ADMIN_ACTIVITY_SIGNAL_EVENT, onSignal);
+      window.removeEventListener(ADMIN_COLLAB_EVENT, onCollabEvent);
+    };
+  }, [currentAdminUser?.email, canReadAppsOrTx, canReadCountries, fetchAllApplications, fetchCountries]);
 
   useEffect(() => {
     setVisibleAppsCount(APPS_PAGE_SIZE);
@@ -4210,6 +4367,12 @@ const Dashboard = () => {
             break;
         }
       }
+      setTimeout(() => {
+        emitCollabEvent({
+          module: "branding",
+          metadata: { sectionKey: activeControlSection },
+        });
+      }, 150);
       showToast(successMessage, "success");
     } catch (error) {
       console.error("Error saving settings:", error);
@@ -6769,7 +6932,7 @@ const Dashboard = () => {
       const normalizedAppStatus = rawAppStatus === "under_review" ? "review" : rawAppStatus;
 
       const travelerDocs = booking.travellerDocuments || [];
-      const numTravelers = Math.max(1, parseInt(booking.travellerCount) || travelerDocs.length);
+      const numTravelers = getEffectiveTravellerCount(booking);
       totalTravelers += numTravelers;
 
       for (let i = 0; i < numTravelers; i++) {
@@ -6819,11 +6982,11 @@ const Dashboard = () => {
 
     const pendingReviewCount = bookings
       .filter(app => isBookingPaymentCompleted(app) && !bookingHasUploadedDocs(app))
-      .reduce((sum, app) => sum + Math.max(1, parseInt(app.travellerCount) || (app.travelers || []).length || (app.travellerDocuments || []).length), 0);
+      .reduce((sum, app) => sum + getEffectiveTravellerCount(app), 0);
 
     const pendingPaymentCount = bookings
       .filter(app => !isBookingPaymentCompleted(app))
-      .reduce((sum, app) => sum + Math.max(1, parseInt(app.travellerCount) || (app.travelers || []).length || (app.travellerDocuments || []).length), 0);
+      .reduce((sum, app) => sum + getEffectiveTravellerCount(app), 0);
 
     return {
       total,
@@ -6844,13 +7007,13 @@ const Dashboard = () => {
 
   // Body 3-level hierarchy:
   // Top Primary Tabs (Hero | Cards) -> Sidebar items -> Top Sub-tabs (when nested)
-  const BODY_PRIMARY_TABS = [
+  const rawBodyPrimaryTabs = [
     { id: "hero", label: "Hero", icon: LayoutTemplate, defaultSection: "searchbar" },
     { id: "cards", label: "Cards", icon: CreditCard, defaultSection: "visa-details-table" },
     { id: "testimonials", label: "Testimonials", icon: MessageSquare, defaultSection: "testimonials" },
   ];
 
-  const BODY_SIDEBAR_CONFIG = {
+  const RAW_BODY_SIDEBAR_CONFIG = {
     hero: [
       { key: "searchbar", label: "Searchbar", icon: Search, subTabs: [] },
       { key: "filter", label: "Filter", icon: Sliders, subTabs: [] },
@@ -6911,6 +7074,27 @@ const Dashboard = () => {
     ],
   };
 
+  const BODY_SIDEBAR_CONFIG = {
+    hero: RAW_BODY_SIDEBAR_CONFIG.hero.filter((item) => canAccessSection(currentAdminUser, item.key)),
+    cards: RAW_BODY_SIDEBAR_CONFIG.cards
+      .map((item) => ({
+        ...item,
+        subTabs: item.subTabs.filter((st) => canAccessSection(currentAdminUser, st.key)),
+      }))
+      .filter((item) => item.subTabs.length > 0),
+    testimonials: RAW_BODY_SIDEBAR_CONFIG.testimonials.filter((item) =>
+      canAccessSection(currentAdminUser, item.key)
+    ),
+  };
+
+  const BODY_PRIMARY_TABS = rawBodyPrimaryTabs
+    .filter((tab) => (BODY_SIDEBAR_CONFIG[tab.id] || []).length > 0)
+    .map((tab) => {
+      const firstItem = BODY_SIDEBAR_CONFIG[tab.id][0];
+      const defaultKey = firstItem?.subTabs?.[0]?.key || firstItem?.key || tab.defaultSection;
+      return { ...tab, defaultSection: defaultKey };
+    });
+
   const resolveBodyNavigation = (sectionKey) => {
     for (const [primaryId, sidebarItems] of Object.entries(BODY_SIDEBAR_CONFIG)) {
       for (const item of sidebarItems) {
@@ -6922,9 +7106,15 @@ const Dashboard = () => {
         }
       }
     }
+    const fallbackPrimary = BODY_PRIMARY_TABS[0]?.id || "hero";
+    const fallbackSidebar = (BODY_SIDEBAR_CONFIG[fallbackPrimary] || [])[0] || {
+      key: "searchbar",
+      label: "Searchbar",
+      subTabs: [],
+    };
     return {
-      primaryId: "hero",
-      sidebarItem: BODY_SIDEBAR_CONFIG.hero[0],
+      primaryId: fallbackPrimary,
+      sidebarItem: fallbackSidebar,
     };
   };
 
@@ -6936,7 +7126,10 @@ const Dashboard = () => {
   const handleSelectBodyPrimaryTab = (primaryId) => {
     const fallbackSection = BODY_PRIMARY_TABS.find((t) => t.id === primaryId)?.defaultSection || "searchbar";
     const remembered = lastBodySectionByKey[primaryId];
-    const targetSection = remembered || fallbackSection;
+    const targetSection =
+      remembered && canAccessSection(currentAdminUser, remembered)
+        ? remembered
+        : fallbackSection;
     setLastBodySectionByKey((prev) => ({ ...prev, [activeBodyPrimaryTab]: activeControlSection }));
     setActiveControlNavKey(targetSection);
     selectControlSection(targetSection);
@@ -6946,10 +7139,11 @@ const Dashboard = () => {
     activeControlGroupKey === "body"
       ? {
           ...activeControlGroup,
-          sections: BODY_SIDEBAR_CONFIG[activeBodyPrimaryTab].map(({ key, label, icon }) => ({
+          sections: BODY_SIDEBAR_CONFIG[activeBodyPrimaryTab].map(({ key, label, icon, subTabs }) => ({
             key,
             label,
             icon,
+            subTabs,
           })),
         }
       : activeControlGroup;
@@ -6966,10 +7160,19 @@ const Dashboard = () => {
 
   const handleLayoutSelectSection = (sectionKey, { fromAnalytics = false } = {}) => {
     setAnalyticsReturnSection(fromAnalytics ? sectionKey : null);
-    if (activeControlGroupKey === "body") {
+    const matched = controlSections.find((sec) => sec.key === sectionKey);
+    if (matched && (!isControlsTab || matched.groupKey !== activeControlGroupKey)) {
+      navigate(`/${matched.groupKey}?section=${encodeURIComponent(matched.key)}`);
+      return;
+    }
+    if (activeControlGroupKey === "body" && (!matched || matched.groupKey === "body")) {
       const cardGroupMatch = BODY_SIDEBAR_CONFIG.cards.find((item) => item.key === sectionKey);
       if (cardGroupMatch) {
-        const targetSubKey = lastBodySectionByKey[cardGroupMatch.key] || cardGroupMatch.subTabs[0]?.key;
+        const rememberedCard = lastBodySectionByKey[cardGroupMatch.key];
+        const targetSubKey =
+          rememberedCard && canAccessSection(currentAdminUser, rememberedCard)
+            ? rememberedCard
+            : cardGroupMatch.subTabs[0]?.key;
         if (targetSubKey) {
           setLastBodySectionByKey((prev) => ({
             ...prev,
@@ -6992,11 +7195,6 @@ const Dashboard = () => {
       return;
     }
 
-    const matched = controlSections.find((sec) => sec.key === sectionKey);
-    if (!isControlsTab && matched) {
-      navigate(`/${matched.groupKey}?section=${sectionKey}`);
-      return;
-    }
     if (matched && matched.groupKey !== activeControlGroupKey) {
       setActiveControlGroupKey(matched.groupKey);
     }
@@ -7005,6 +7203,10 @@ const Dashboard = () => {
   };
 
   const handleAnalyticsStageNavigate = ({ section = "applications", status = "all", stage = "all" } = {}) => {
+    if (!canAccessSection(currentAdminUser, section)) {
+      toast.error("Permission denied: You do not have access to this section.");
+      return;
+    }
     if (section === "applications") {
       setSearchQuery("");
       setColumnFilters({
@@ -7034,8 +7236,13 @@ const Dashboard = () => {
       controlGroups={controlGroups}
       activeGroup={layoutActiveGroup}
       activeSectionKey={layoutActiveSectionKey}
+      activeLeafSectionKey={activeControlSection}
       onSelectGroup={handleLayoutSelectGroup}
       onSelectSection={handleLayoutSelectSection}
+      onOpenApplication={(targetAppId) => {
+        navigate("/activity?section=applications");
+        setSelectedAppId(targetAppId);
+      }}
     >
 
           {/* ======================================
@@ -7330,6 +7537,11 @@ const Dashboard = () => {
                         >
                           {BODY_PRIMARY_TABS.map(({ id, label, icon: Icon }) => {
                             const isActive = activeBodyPrimaryTab === id;
+                            const primaryUnreadCount = countUnreadSectionKeysInNode(
+                              currentAdminUser?.email,
+                              BODY_SIDEBAR_CONFIG[id] || [],
+                              unseenAppsFeedState?.recentSectionUpdates
+                            );
                             return (
                               <button
                                 key={id}
@@ -7345,6 +7557,12 @@ const Dashboard = () => {
                               >
                                 <Icon size={15} className={isActive ? "text-white" : "text-text-muted"} />
                                 <span>{label}</span>
+                                {!isActive && primaryUnreadCount > 0 && (
+                                  <span
+                                    className="w-2 h-2 rounded-full bg-red-500 ring-2 ring-white animate-pulse flex-shrink-0"
+                                    title={`${primaryUnreadCount} updated section${primaryUnreadCount === 1 ? "" : "s"}`}
+                                  />
+                                )}
                               </button>
                             );
                           })}
@@ -7361,6 +7579,11 @@ const Dashboard = () => {
                           >
                             {activeBodySubTabs.map(({ key, label, icon: SubIcon }) => {
                               const isSubActive = activeControlSection === key;
+                              const subUnread = findUnreadPeerSectionUpdate(
+                                currentAdminUser?.email,
+                                key,
+                                unseenAppsFeedState?.recentSectionUpdates
+                              );
                               return (
                                 <button
                                   key={key}
@@ -7376,6 +7599,12 @@ const Dashboard = () => {
                                 >
                                   <SubIcon size={14} className={isSubActive ? "text-white" : "text-text-muted"} />
                                   <span>{label}</span>
+                                  {!isSubActive && subUnread && (
+                                    <span
+                                      className="w-2 h-2 rounded-full bg-red-500 ring-2 ring-white animate-pulse flex-shrink-0"
+                                      title={subUnread.summary || "Updated by team"}
+                                    />
+                                  )}
                                 </button>
                               );
                             })}
@@ -7385,6 +7614,28 @@ const Dashboard = () => {
                     </div>
                   )}
 
+                  {activeControlSection &&
+                    ![
+                      "analytics",
+                      "applications",
+                      "registered-users",
+                      "visitor-analytics",
+                      "audit-logs",
+                      "transactions",
+                      "admin-access",
+                      "password-update",
+                      "fee-update-manager",
+                      "visa-details-table",
+                      "chat-support",
+                    ].includes(activeControlSection) && (
+                      <SectionAuditStrip
+                        key={`section-strip-${activeControlSection}`}
+                        sectionKey={activeControlSection}
+                        title={`Changes in ${activeControlPageTitle || "This Section"}`}
+                        limit={8}
+                      />
+                    )}
+
                   <div className={isControlSectionVisible("register-page") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
                     <div className="rounded-2xl border border-border bg-surface p-2">
                       <div
@@ -7393,16 +7644,22 @@ const Dashboard = () => {
                         aria-label="Login and Signup settings sections"
                       >
                         {[
-                          { id: "auth-controls", label: "Authentication Controls", icon: ShieldCheck },
-                          { id: "otp-testing", label: "OTP Testing Only", icon: Zap },
-                          { id: "otp-sms", label: "SMS OTP Settings", icon: MessageSquare },
-                          { id: "otp-whatsapp", label: "WhatsApp OTP Settings", icon: MessageCircle },
-                          { id: "otp-email", label: "Email OTP Settings", icon: Mail },
-                          { id: "otp-priority", label: "OTP Priority & Fallback", icon: Sliders },
-                          { id: "firebase", label: "Firebase Settings", icon: Lock },
-                          { id: "font-preview", label: "Login & Signup (Font & Preview)", icon: Type },
-                        ].map(({ id, label, icon: Icon }) => {
-                          const isActive = activeAuthSettingTab === id;
+                          { id: "auth-controls", label: "Authentication Controls", icon: ShieldCheck, perm: canManageAuthControls },
+                          { id: "otp-testing", label: "OTP Testing Only", icon: Zap, perm: canManageAuthControls },
+                          { id: "otp-sms", label: "SMS OTP Settings", icon: MessageSquare, perm: canManageAuthControls },
+                          { id: "otp-whatsapp", label: "WhatsApp OTP Settings", icon: MessageCircle, perm: canManageAuthControls },
+                          { id: "otp-email", label: "Email OTP Settings", icon: Mail, perm: canManageAuthControls },
+                          { id: "otp-priority", label: "OTP Priority & Fallback", icon: Sliders, perm: canManageAuthControls },
+                          { id: "firebase", label: "Firebase Settings", icon: Lock, perm: canManageAuthControls },
+                          { id: "font-preview", label: "Login & Signup (Font & Preview)", icon: Type, perm: canEditFrontendBranding },
+                        ].filter((tab) => tab.perm).map(({ id, label, icon: Icon }) => {
+                          const effectiveActiveAuthTab =
+                            !canManageAuthControls && canEditFrontendBranding
+                              ? "font-preview"
+                              : !canEditFrontendBranding && activeAuthSettingTab === "font-preview"
+                              ? "auth-controls"
+                              : activeAuthSettingTab;
+                          const isActive = effectiveActiveAuthTab === id;
                           return (
                             <button
                               key={id}
@@ -7799,7 +8056,19 @@ const Dashboard = () => {
           <div className={isControlSectionVisible("transactions") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
             {isControlSectionVisible("transactions") && (
               <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading payments...</div>}>
-                <PaymentsPage transactions={transactions} />
+                <PaymentsPage
+                  transactions={transactions}
+                  onRefreshTransactions={async () => {
+                    try {
+                      const { data } = await api.get("/admin/transactions");
+                      if (data.success) {
+                        setTransactions(Array.isArray(data.transactions) ? data.transactions : []);
+                      }
+                    } catch {
+                      /* ignore refresh error */
+                    }
+                  }}
+                />
               </Suspense>
             )}
           </div>
@@ -7888,7 +8157,20 @@ const Dashboard = () => {
           <div className={isControlSectionVisible("registered-users") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
             {isControlSectionVisible("registered-users") && (
               <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading registered users...</div>}>
-                <RegisteredUsersPage bookings={bookings} showBackToAnalytics onBackToAnalytics={handleBackToAnalytics} />
+                <RegisteredUsersPage bookings={bookings} showBackToAnalytics={canViewAnalytics} onBackToAnalytics={handleBackToAnalytics} />
+              </Suspense>
+            )}
+          </div>
+          <div className={isControlSectionVisible("audit-logs") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>
+            {isControlSectionVisible("audit-logs") && (
+              <Suspense fallback={<div className="py-12 text-center text-sm text-[#64748b]">Loading audit trail...</div>}>
+                <AuditLogsPage
+                  onNavigateSection={(sectionKey) => handleLayoutSelectSection(sectionKey)}
+                  onOpenApplication={(targetAppId) => {
+                    handleLayoutSelectSection("applications");
+                    setSelectedAppId(targetAppId);
+                  }}
+                />
               </Suspense>
             )}
           </div>
@@ -8031,16 +8313,18 @@ const Dashboard = () => {
               ====================================== */}
           <div className={isControlSectionVisible("applications") ? "w-full max-w-none flex-1 xl:col-span-2 self-stretch" : "hidden"}>{isControlSectionVisible("applications") && (
             <div className="space-y-4">
-              <div>
-                <button
-                  type="button"
-                  onClick={handleBackToAnalytics}
-                  className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#e9edf3] bg-white px-3 py-1.5 text-[12.5px] font-bold text-[#0b1220] hover:bg-[#f8fafc] transition-colors cursor-pointer"
-                >
-                  <ArrowLeft size={14} />
-                  <span>Back to Analytics</span>
-                </button>
-              </div>
+              {canViewAnalytics && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={handleBackToAnalytics}
+                    className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#e9edf3] bg-white px-3 py-1.5 text-[12.5px] font-bold text-[#0b1220] hover:bg-[#f8fafc] transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft size={14} />
+                    <span>Back to Analytics</span>
+                  </button>
+                </div>
+              )}
 
               {/* Page Header */}
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -8052,7 +8336,18 @@ const Dashboard = () => {
                     Search, filter and review every visa application.
                   </p>
                 </div>
+                {!canManageApps && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-3 py-1 text-[11.5px] font-bold text-[#475569]">
+                    <Lock size={12} /> Read-Only Access
+                  </span>
+                )}
               </div>
+
+              <SectionAuditStrip
+                module="applications,refunds"
+                title="Recent Application & Refund Changes"
+                limit={6}
+              />
 
               <div className="bg-white border border-[#e9edf3] rounded-[14px] p-[18px]">
                 {/* Toolbar */}
@@ -8089,6 +8384,7 @@ const Dashboard = () => {
                         { value: "approved", label: "Approved" },
                         { value: "rejected", label: "Rejected" },
                         { value: "cancelled", label: "Cancelled" },
+                        { value: "refunded", label: "Refunded" },
                       ]}
                     />
 
@@ -8167,23 +8463,60 @@ const Dashboard = () => {
                         const payBadge =
                           b.paymentStatus === "completed"
                             ? { text: "Paid", cls: "bg-[#dbeafe] text-[#1d4ed8]" }
+                            : b.paymentStatus === "refunded"
+                            ? { text: "Refunded", cls: "bg-[#f3e8ff] text-[#7e22ce]" }
+                            : b.paymentStatus === "partial_refund"
+                            ? { text: "Partial refund", cls: "bg-[#f3e8ff] text-[#7e22ce]" }
+                            : b.paymentStatus === "refund_pending"
+                            ? { text: "Refund pending", cls: "bg-[#fef3c7] text-[#b45309]" }
                             : b.paymentStatus === "failed"
                             ? { text: "Failed", cls: "bg-[#fee2e2] text-[#b91c1c]" }
                             : b.paymentStatus === "cancelled"
                             ? { text: "Cancelled", cls: "bg-[#f1f5f9] text-[#475569]" }
                             : { text: "Pending payment", cls: "bg-[#fef3c7] text-[#b45309]" };
 
+                        const isNewAppRow = isAppNewlyCreated(
+                          currentAdminUser?.email,
+                          b,
+                          unseenAppsFeedState?.appsSessionCutoff
+                        );
+                        const peerAppUpdate = findUnreadPeerAppUpdate(
+                          currentAdminUser?.email,
+                          b,
+                          unseenAppsFeedState?.recentAppUpdates
+                        );
+                        const hasRowAttention = Boolean(isNewAppRow || peerAppUpdate);
+
                         return (
                           <Fragment key={b._id || b.id}>
                             <tr
                               onClick={(e) => toggleRow(b._id || b.id, e)}
-                              className="hover:bg-[#f8fafc] transition-colors cursor-pointer"
+                              className={`transition-colors cursor-pointer ${
+                                peerAppUpdate
+                                  ? "bg-rose-50/45 hover:bg-rose-50/75"
+                                  : isNewAppRow
+                                  ? "bg-red-50/25 hover:bg-[#f8fafc]"
+                                  : "hover:bg-[#f8fafc]"
+                              }`}
                             >
                               <td className="px-3 py-3 font-mono text-[12px] text-[#64748b] whitespace-nowrap">
                                 {b.user?.accountId || (b.user?._id || b.user?.id || b.userId || b.user || "-").toString().substring(0, 10)}
                               </td>
                               <td className="px-3 py-3 font-mono text-[12px] text-[#0b1220] font-semibold whitespace-nowrap">
-                                {b.applicationId || b._id || b.id}
+                                <div className="flex items-center gap-1.5">
+                                  {hasRowAttention && (
+                                    <span
+                                      className="w-2 h-2 rounded-full bg-red-500 animate-pulse flex-shrink-0"
+                                      title={peerAppUpdate ? "Updated by another admin" : "New application"}
+                                    />
+                                  )}
+                                  <span>{b.applicationId || b._id || b.id}</span>
+                                  {isNewAppRow && (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold bg-red-500 text-white font-sans">
+                                      NEW
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
                                 <div className="flex items-center gap-2.5">
@@ -8195,15 +8528,34 @@ const Dashboard = () => {
                                     textClass="text-[11px]"
                                   />
                                   <div>
-                                    <p className="text-[13px] font-semibold text-[#0b1220]">
-                                      {b.firstName ? `${b.firstName} ${b.lastName}` : (b.userName || 'Unknown')}
-                                    </p>
-                                    <p className="text-[12px] text-[#64748b]">{b.email || b.userEmail}</p>
-                                    {b.user?.phone && (
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <p className="text-[13px] font-semibold text-[#0b1220]">
+                                        {b.firstName ? `${b.firstName} ${b.lastName}` : (b.userName || 'Unknown')}
+                                      </p>
+                                      {peerAppUpdate && (
+                                        <span
+                                          className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700"
+                                          title={peerAppUpdate.summary || "Updated by team"}
+                                        >
+                                          <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                                          Updated by {peerAppUpdate.actorName || peerAppUpdate.actorEmail}
+                                        </span>
+                                      )}
+                                      {b.user?.isDeleted && (
+                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#fee2e2] text-[#b91c1c] border border-[#fecaca]">
+                                          Deleted Account
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[12px] text-[#64748b]">{b.email || b.userEmail || b.user?.deletedEmail}</p>
+                                    {(b.user?.phone || b.user?.deletedPhone) && (
                                       <p className="text-[11.5px] text-[#64748b] mt-0.5">
-                                        {String(b.user.phone).replace(/\D/g, "").length === 10
-                                          ? `+91 ${String(b.user.phone).replace(/\D/g, "").slice(0, 5)} ${String(b.user.phone).replace(/\D/g, "").slice(5)}`
-                                          : b.user.phone}
+                                        {(() => {
+                                          const rawP = b.user?.phone || b.user?.deletedPhone;
+                                          return String(rawP).replace(/\D/g, "").length === 10
+                                            ? `+91 ${String(rawP).replace(/\D/g, "").slice(0, 5)} ${String(rawP).replace(/\D/g, "").slice(5)}`
+                                            : rawP;
+                                        })()}
                                       </p>
                                     )}
                                   </div>
@@ -8242,32 +8594,24 @@ const Dashboard = () => {
                                 </div>
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
-                                {(() => {
-                                  const nextPendingTraveler = [...progress.missingByTraveler]
-                                    .sort((x, y) => Number(x.travelerNo || 0) - Number(y.travelerNo || 0))
-                                    .find((item) => !item.complete && item.missingLabels.length > 0);
-                                  return (
-                                    <div className="space-y-1">
-                                      <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${progress.allDocumentsUploaded ? "bg-[#dbeafe] text-[#1d4ed8]" : "bg-[#fef3c7] text-[#b45309]"}`}>
-                                        {progress.allDocumentsUploaded ? "Complete" : `${progress.totalMissingDocuments} missing`}
-                                      </span>
-                                      {!progress.allDocumentsUploaded && nextPendingTraveler && (
-                                        <p className="text-[11px] text-[#64748b]">
-                                          {nextPendingTraveler.travelerName} pending
-                                        </p>
-                                      )}
-                                    </div>
-                                  );
-                                })()}
+                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${progress.allDocumentsUploaded ? "bg-[#dbeafe] text-[#1d4ed8]" : "bg-[#fef3c7] text-[#b45309]"}`}>
+                                  {progress.allDocumentsUploaded ? "Complete" : `${progress.totalMissingDocuments} missing`}
+                                </span>
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
                                 <button
                                   type="button"
-                                  onClick={() => setSelectedAppId(b.id || b._id)}
-                                  className="px-3 py-1.5 bg-[#eff4ff] text-[#2563eb] hover:bg-[#dbeafe] text-[12px] font-bold rounded-[10px] transition-colors whitespace-nowrap cursor-pointer"
-                                  title="View Application Details"
+                                  onClick={() => {
+                                    markAppUpdateRead(currentAdminUser?.email, b);
+                                    setSelectedAppId(b.id || b._id);
+                                  }}
+                                  className="relative px-3 py-1.5 bg-[#eff4ff] text-[#2563eb] hover:bg-[#dbeafe] text-[12px] font-bold rounded-[10px] transition-colors whitespace-nowrap cursor-pointer"
+                                  title={peerAppUpdate ? `Updated: ${peerAppUpdate.summary}` : "View Application Details"}
                                 >
                                   View Details
+                                  {hasRowAttention && (
+                                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-white animate-pulse" />
+                                  )}
                                 </button>
                               </td>
                             </tr>
@@ -8277,7 +8621,7 @@ const Dashboard = () => {
                                   initial={{ opacity: 0 }}
                                   animate={{ opacity: 1 }}
                                   exit={{ opacity: 0 }}
-                                  className="bg-[#f8fafc] border-b border-[#e9edf3] relative z-50"
+                                  className="bg-[#f8fafc] border-b border-[#e9edf3]"
                                 >
                                   <td colSpan="10" className="p-0">
                                     <motion.div
@@ -8293,7 +8637,7 @@ const Dashboard = () => {
                                           </p>
                                         )}
                                         <div className="flex flex-wrap justify-center gap-3">
-                                          {Array.from({ length: Math.max(1, b.travellerCount || 1) }).map((_, i) => {
+                                          {Array.from({ length: getEffectiveTravellerCount(b) }).map((_, i) => {
                                             const travelerNo = i + 1;
                                             const doc = Array.isArray(b.travellerDocuments) ? b.travellerDocuments.find(d => Number(d.travelerNo) === travelerNo) : null;
                                             const status = doc?.status || 'pending';
@@ -8309,10 +8653,14 @@ const Dashboard = () => {
                                               <div key={travelerNo} className="bg-white border border-[#e9edf3] p-3 rounded-[12px] min-w-[210px]">
                                                 <div className="flex justify-between items-center gap-3">
                                                   <p className="text-[13px] font-semibold text-[#0b1220]">{finalName}</p>
-                                                  <StatusDropdown
-                                                    currentStatus={status}
-                                                    onChange={(newStatus) => handleUpdateTravelerStatus(b.applicationId || b._id, travelerNo, newStatus)}
-                                                  />
+                                                  {canManageApps ? (
+                                                    <StatusDropdown
+                                                      currentStatus={status}
+                                                      onChange={(newStatus) => handleUpdateTravelerStatus(b.applicationId || b._id, travelerNo, newStatus)}
+                                                    />
+                                                  ) : (
+                                                    <StatusBadge status={status} />
+                                                  )}
                                                 </div>
                                               </div>
                                             );
@@ -8605,6 +8953,8 @@ const Dashboard = () => {
                   unsplashFetchProgress={unsplashFetchProgress}
                   DEFAULT_START_APPLICATION_PAGE_COPY={DEFAULT_START_APPLICATION_PAGE_COPY}
                   FeeUpdateManager={FeeUpdateManager}
+                  showToast={showToast}
+                  fetchCountries={fetchCountries}
                 />
               </Suspense>
 

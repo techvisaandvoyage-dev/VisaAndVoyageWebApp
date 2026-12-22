@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate, Link, useSearchParams } from "react-router-dom";
+import { useNavigate, Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   Eye,
   EyeOff,
@@ -66,9 +66,21 @@ const slideIn = {
 
 const safeRedirectPath = (raw) => {
   if (!raw || typeof raw !== "string") return "/";
-  const path = raw.trim();
+  const path = raw.trim().split("#")[0];
   if (!path.startsWith("/") || path.startsWith("//")) return "/";
-  return path.split("#")[0] || "/";
+  if (path === "/login" || path.startsWith("/login?") || path === "/register" || path.startsWith("/register?")) {
+    return "/";
+  }
+  return path || "/";
+};
+
+const resolveFromLocation = (from) => {
+  if (!from) return "";
+  if (typeof from === "string") return from;
+  if (typeof from === "object" && from.pathname) {
+    return `${from.pathname}${from.search || ""}`;
+  }
+  return "";
 };
 
 const GoogleMark = () => (
@@ -165,8 +177,27 @@ const ProfileCompletionStep = ({ values, errors, showEmail, onChange, onSubmit, 
 
 const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthenticated }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
-  const postLoginPath = safeRedirectPath(searchParams.get("redirect"));
+  const postLoginPath = safeRedirectPath(
+    searchParams.get("redirect") || resolveFromLocation(location.state?.from)
+  );
+  const registerTargetUrl =
+    postLoginPath && postLoginPath !== "/"
+      ? `/register?redirect=${encodeURIComponent(postLoginPath)}`
+      : "/register";
+
+  const handleBackFromLogin = () => {
+    if (postLoginPath && postLoginPath !== "/") {
+      navigate(postLoginPath, { replace: true });
+      return;
+    }
+    if (window.history.length > 1) {
+      navigate(-1);
+      return;
+    }
+    navigate("/");
+  };
 
   const {
     login,
@@ -199,12 +230,10 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [otpDigits, setOtpDigits] = useState(["", "", "", "", "", ""]);
-  const [loginTestOtp, setLoginTestOtp] = useState("");
   const [forgotMode, setForgotMode] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotApiIdentifier, setForgotApiIdentifier] = useState("");
   const [forgotChannel, setForgotChannel] = useState(null);
-  const [forgotDevOtp, setForgotDevOtp] = useState("");
   const [forgotOtpDigits, setForgotOtpDigits] = useState(["", "", "", "", "", ""]);
   const [newPassword, setNewPassword] = useState("");
   const [forgotStep, setForgotStep] = useState(1);
@@ -240,7 +269,10 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
           : buildAuthIdentifierValue(trimmed, phoneCountryCode);
         const { data } = await api.post("/users/check-login-method", { identifier: contactVal });
         if (cancelled) return;
-        if (data?.hasPassword === false && (data?.provider === "google" || data?.provider === "facebook")) {
+        if (data?.recentlyDeleted && data?.message) {
+          setOauthNotice(null);
+          showToast(data.message, "error");
+        } else if (data?.hasPassword === false && (data?.provider === "google" || data?.provider === "facebook")) {
           setOauthNotice(data.provider);
           clearError();
         } else {
@@ -341,7 +373,6 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
     setNewPassword("");
     setForgotApiIdentifier("");
     setForgotChannel(null);
-    setForgotDevOtp("");
   };
 
   const switchToPhoneOtpLogin = () => {
@@ -375,6 +406,8 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
           showToast("Logged in with Google.");
           finishLogin();
         }
+      } else if (res?.message) {
+        showToast(res.message, "error");
       }
     } catch (err) {
       showToast(err.message || "Google login failed", "error");
@@ -402,6 +435,8 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
           showToast("Logged in with Facebook.");
           finishLogin();
         }
+      } else if (res?.message) {
+        showToast(res.message, "error");
       }
     } catch (err) {
       showToast(err.message || "Facebook login failed", "error");
@@ -505,7 +540,6 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
 
     const {
       success,
-      devOtp,
       message: otpSendMessage,
       otpLength: sentOtpLength,
       channel,
@@ -516,14 +550,8 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
       setOtpSentKind(kind);
       setOtpLength(nextLength);
       setOtpChannel(channel || "");
-      if (devOtp) {
-        const chars = String(devOtp).split("");
-        setOtpDigits(chars);
-      } else {
-        setOtpDigits(Array.from({ length: nextLength }, () => ""));
-      }
+      setOtpDigits(Array.from({ length: nextLength }, () => ""));
       if (otpStep === 1) setOtpIdentifier(displayValue || contact);
-      setLoginTestOtp(devOtp ? String(devOtp) : "");
       startTimer();
       setOtpStep(2);
       if (otpStep === 2 && otpAuthMode === "signup") {
@@ -637,11 +665,10 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
       showToast("Enter a valid email or 10-digit mobile number.", "error");
       return;
     }
-    const { success, message, devOtp } = await forgotPasswordRequestOtp(parsed.value);
+    const { success, message } = await forgotPasswordRequestOtp(parsed.value);
     if (success) {
       setForgotApiIdentifier(parsed.value);
       setForgotChannel(parsed.type);
-      setForgotDevOtp(devOtp && String(devOtp).length >= 4 ? String(devOtp) : "");
       showToast(
         message ||
           (parsed.type === "phone" ? "OTP sent to your phone" : "OTP sent to your email"),
@@ -657,9 +684,8 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
   const handleForgotResendOtp = async () => {
     clearError();
     if (!canResendForgot || !forgotApiIdentifier) return;
-    const { success, message, devOtp } = await forgotPasswordRequestOtp(forgotApiIdentifier);
+    const { success, message } = await forgotPasswordRequestOtp(forgotApiIdentifier);
     if (success) {
-      if (devOtp && String(devOtp).length >= 4) setForgotDevOtp(String(devOtp));
       showToast(message || "OTP resent", "success");
       startForgotTimer();
     } else if (message) {
@@ -730,12 +756,14 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                     <ArrowLeft size={20} />
                   </button>
                 ) : (
-                  <Link
-                    to="/"
-                    className="absolute -left-2 top-0 p-2 text-text-muted hover:text-text-primary transition-colors"
+                  <button
+                    type="button"
+                    onClick={handleBackFromLogin}
+                    className="absolute -left-2 top-0 p-2 text-text-muted hover:text-text-primary transition-colors cursor-pointer bg-transparent border-0"
+                    aria-label="Go back"
                   >
                     <ArrowLeft size={20} />
-                  </Link>
+                  </button>
                 )}
 
                 <h1 className="text-3xl font-semibold tracking-tight text-text-primary sm:text-[32px] mt-2 mb-2">
@@ -1094,22 +1122,6 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                         <label className="block text-center text-[13px] font-medium text-text-secondary">
                           Enter reset OTP
                         </label>
-                        {forgotDevOtp.length >= 4 && (
-                          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-700">
-                            <p className="mb-1 font-medium">Testing mode</p>
-                            <p>
-                              Reset OTP:{" "}
-                              <span className="font-mono font-bold tracking-widest">{forgotDevOtp}</span>
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => setForgotOtpDigits(forgotDevOtp.split("").slice(0, 6))}
-                              className="mt-2 font-medium text-amber-700 underline-offset-2 hover:underline"
-                            >
-                              Fill OTP boxes
-                            </button>
-                          </div>
-                        )}
                         <OtpInput value={forgotOtpDigits} onChange={setForgotOtpDigits} disabled={isLoading} />
                         <div className="text-center">
                           {canResendForgot ? (
@@ -1172,7 +1184,7 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                       Sign up
                     </button>
                   ) : (
-                    <Link to="/register" replace className="font-bold text-[#607938] hover:text-[#4e632d] transition-colors">
+                    <Link to={registerTargetUrl} state={location.state} replace className="font-bold text-[#607938] hover:text-[#4e632d] transition-colors">
                       Sign up
                     </Link>
                   )}
@@ -1188,7 +1200,6 @@ const LoginPage = ({ embedded = false, onClose, onSwitchToRegister, onAuthentica
                     setOtpStep(1);
                     clearError();
                     setOtpDigits(Array.from({ length: otpLength }, () => ""));
-                    setLoginTestOtp("");
                     setOtpSentValue("");
                     setOtpSentKind(null);
                     setOtpChannel("");

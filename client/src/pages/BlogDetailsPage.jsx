@@ -7,13 +7,14 @@
 //  comment thread powered by /api/blog/:id/comments.
 // ============================================================
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
   Calendar,
+  Check,
   ChevronRight,
   Clock,
   CornerDownRight,
@@ -22,6 +23,7 @@ import {
   Link as LinkIcon,
   Loader2,
   MessageCircle,
+  Pencil,
   Send,
   Sparkles,
   Tag as TagIcon,
@@ -184,7 +186,7 @@ const SectionRenderer = ({ section }) => {
           <img
             src={src}
             alt={payload.alt || ""}
-            className="w-full rounded-2xl shadow-card object-cover"
+            className="w-full rounded-2xl ![box-shadow:var(--master-outer-drop-shadow)] object-cover"
             loading="lazy"
           />
           {payload.caption ? (
@@ -321,30 +323,110 @@ const SectionRenderer = ({ section }) => {
   }
 };
 
+/** Render @mentions in theme accent color without injecting raw HTML. */
+const renderCommentContent = (text) => {
+  const parts = String(text || "").split(/(@[a-z0-9_]{2,32}\b)/gi);
+  return parts.map((part, idx) =>
+    /^@[a-z0-9_]{2,32}$/i.test(part) ? (
+      <span key={idx} className="font-semibold text-[#607938]">
+        {part}
+      </span>
+    ) : (
+      part
+    )
+  );
+};
+
+const CommentAvatar = ({ author, sizeClass = "h-9 w-9", textClass = "text-sm" }) => {
+  const imgUrl = resolveAssetUrl(author?.profileImage);
+  const [imgFailed, setImgFailed] = useState(false);
+  const initial = (author?.name || author?.username || "?").charAt(0).toUpperCase();
+
+  if (imgUrl && !imgFailed) {
+    return (
+      <img
+        src={imgUrl}
+        alt={author?.name || "User"}
+        onError={() => setImgFailed(true)}
+        className={`${sizeClass} flex-shrink-0 rounded-full object-cover ![box-shadow:var(--master-sm-inner-drop-shadow)]`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`flex ${sizeClass} flex-shrink-0 items-center justify-center rounded-full bg-[var(--bg,#EEDFC7)] font-extrabold text-[#607938] ${textClass} ![box-shadow:var(--master-sm-inner-drop-shadow)]`}
+    >
+      {initial}
+    </div>
+  );
+};
+
 /**
- * One comment + its inline reply composer + child thread.
+ * One comment + its inline edit/reply composer + child thread.
  *
  * Replies are fetched lazily when a user expands the comment so we keep the
  * initial payload small even for posts with deep threads.
  */
-const CommentNode = ({ comment, blogId, depth = 0, currentUserId, onAfterChange }) => {
+const CommentNode = ({
+  comment,
+  blogId,
+  depth = 0,
+  currentUserId,
+  isAuthenticated,
+  onRequireAuth,
+  highlightedCommentId,
+  targetParentId,
+  onAfterChange,
+  onCommentDeleted,
+}) => {
+  const [contentText, setContentText] = useState(comment.content || "");
+  const [edited, setEdited] = useState(Boolean(comment.edited));
   const [showReplyBox, setShowReplyBox] = useState(false);
   const [replyDraft, setReplyDraft] = useState("");
   const [posting, setPosting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState(comment.content || "");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [liked, setLiked] = useState(!!comment.likedByMe);
   const [likes, setLikes] = useState(comment.likesCount || 0);
+  const [repliesCount, setRepliesCount] = useState(comment.repliesCount || 0);
   const [replies, setReplies] = useState([]);
   const [repliesLoaded, setRepliesLoaded] = useState(false);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [open, setOpen] = useState(false);
-  const isMine = currentUserId && String(currentUserId) === String(comment.user?._id);
+
+  const nodeRef = useRef(null);
+  const commentAuthorId = comment.user?._id || comment.user?.id || comment.user;
+  const isMine = Boolean(currentUserId && commentAuthorId && String(currentUserId) === String(commentAuthorId));
+  const isHighlighted = Boolean(highlightedCommentId && String(highlightedCommentId) === String(comment._id));
+
+  useEffect(() => {
+    if (isHighlighted && nodeRef.current) {
+      const t = window.setTimeout(() => {
+        nodeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 150);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
+  }, [isHighlighted]);
+
+  useEffect(() => {
+    setContentText(comment.content || "");
+    setEdited(Boolean(comment.edited));
+    setLiked(!!comment.likedByMe);
+    setLikes(comment.likesCount || 0);
+    setRepliesCount(comment.repliesCount || 0);
+  }, [comment._id, comment.content, comment.edited, comment.likedByMe, comment.likesCount, comment.repliesCount]);
 
   const loadReplies = useCallback(async () => {
     if (loadingReplies) return;
     setLoadingReplies(true);
     try {
       const { data } = await api.get(`/blog/${blogId}/comments`, {
-        params: { parentComment: comment._id, page: 1, limit: 20 },
+        params: { parentComment: comment._id, page: 1, limit: 30, sort: "oldest" },
       });
       if (data.success) setReplies(Array.isArray(data.data) ? data.data : []);
       setRepliesLoaded(true);
@@ -355,6 +437,13 @@ const CommentNode = ({ comment, blogId, depth = 0, currentUserId, onAfterChange 
     }
   }, [blogId, comment._id, loadingReplies]);
 
+  useEffect(() => {
+    if (targetParentId && String(targetParentId) === String(comment._id) && !open) {
+      setOpen(true);
+      if (!repliesLoaded) loadReplies();
+    }
+  }, [targetParentId, comment._id, open, repliesLoaded, loadReplies]);
+
   const toggleReplies = () => {
     const next = !open;
     setOpen(next);
@@ -362,108 +451,236 @@ const CommentNode = ({ comment, blogId, depth = 0, currentUserId, onAfterChange 
   };
 
   const handleLike = async () => {
-    setLiked((v) => !v);
-    setLikes((n) => (liked ? Math.max(0, n - 1) : n + 1));
+    if (!isAuthenticated) {
+      onRequireAuth?.("Sign in to like comments.");
+      return;
+    }
+    const prevLiked = liked;
+    const prevLikes = likes;
+    setLiked(!prevLiked);
+    setLikes(prevLiked ? Math.max(0, prevLikes - 1) : prevLikes + 1);
     try {
       const { data } = await api.post(`/comments/${comment._id}/like`);
       if (data.success) {
         setLiked(!!data.liked);
         setLikes(Number(data.likesCount) || 0);
       }
-    } catch {
-      setLiked((v) => !v);
-      setLikes((n) => (liked ? n + 1 : Math.max(0, n - 1)));
+    } catch (err) {
+      setLiked(prevLiked);
+      setLikes(prevLikes);
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        onRequireAuth?.("Sign in to like comments.");
+      }
     }
   };
 
+  const handleToggleReply = () => {
+    if (!isAuthenticated) {
+      onRequireAuth?.("Sign in to reply to comments.");
+      return;
+    }
+    setShowReplyBox((v) => !v);
+  };
+
   const handleSubmitReply = async (e) => {
-    e.preventDefault();
+    if (e?.preventDefault) e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.("Sign in to reply to comments.");
+      return;
+    }
     const content = replyDraft.trim();
-    if (!content) return;
+    if (!content || posting) return;
     setPosting(true);
     try {
       const { data } = await api.post(`/comments/${comment._id}/reply`, { content });
       if (data.success) {
-        setReplies((prev) => [data.data, ...prev]);
+        setReplies((prev) => [...prev, data.data]);
+        setRepliesCount((c) => c + 1);
         setReplyDraft("");
         setShowReplyBox(false);
         setOpen(true);
         setRepliesLoaded(true);
-        onAfterChange?.();
+        onAfterChange?.(1);
       }
     } catch (err) {
       console.error(err);
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        onRequireAuth?.("Sign in to reply to comments.");
+      }
     } finally {
       setPosting(false);
     }
   };
 
-  const handleDelete = async () => {
-    if (!window.confirm("Delete this comment?")) return;
+  const handleSaveEdit = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    const trimmed = editDraft.trim();
+    if (!trimmed || savingEdit) return;
+    setSavingEdit(true);
     try {
-      const { data } = await api.delete(`/comments/${comment._id}`);
-      if (data.success) onAfterChange?.();
+      const { data } = await api.put(`/comments/${comment._id}`, { content: trimmed });
+      if (data.success) {
+        setContentText(data.data?.content || trimmed);
+        setEdited(true);
+        setEditing(false);
+      }
     } catch (err) {
       console.error(err);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      const { data } = await api.delete(`/comments/${comment._id}`);
+      if (data.success) {
+        onCommentDeleted?.(comment._id, depth > 0);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(false);
     }
   };
 
   return (
-    <div className={depth ? "pl-4 sm:pl-6 border-l border-[#2D2B22]/12" : ""}>
+    <div
+      ref={nodeRef}
+      id={`comment-${comment._id}`}
+      className={`${depth ? "pl-4 sm:pl-6 border-l border-[#2D2B22]/12" : ""} ${
+        isHighlighted
+          ? "rounded-2xl bg-[#607938]/[0.08] px-3 -mx-3 transition-colors duration-500"
+          : ""
+      }`}
+    >
       <div className="flex gap-3 py-4">
-        <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[#dfd2bc] font-extrabold text-[#607938] shadow-[inset_1px_2px_4px_rgba(45,43,34,0.16)]">
-          {(comment.user?.name || "?").charAt(0).toUpperCase()}
-        </div>
+        <CommentAvatar author={comment.user} sizeClass="h-9 w-9" textClass="text-sm" />
         <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <span className="text-sm font-semibold text-text-primary">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-sm font-bold text-text-primary">
               {comment.user?.name || "Visitor"}
             </span>
             {comment.user?.username ? (
-              <span className="text-xs text-text-muted">@{comment.user.username}</span>
+              <span className="text-xs font-medium text-[#607938]">@{comment.user.username}</span>
             ) : null}
             <span className="text-xs text-text-muted">{formatRelative(comment.createdAt)}</span>
-            {comment.edited ? <span className="text-xs text-text-muted">(edited)</span> : null}
+            {edited ? <span className="text-[11px] text-text-muted italic">(edited)</span> : null}
+            {comment.pinned ? (
+              <span className="rounded-full bg-[#607938]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#607938]">
+                Pinned
+              </span>
+            ) : null}
           </div>
-          <p className="text-sm text-text-secondary mt-1 whitespace-pre-wrap break-words">
-            {comment.content}
-          </p>
-          <div className="flex items-center gap-4 mt-2 text-xs text-text-muted">
+
+          {editing ? (
+            <form onSubmit={handleSaveEdit} className="mt-2 space-y-2">
+              <textarea
+                rows={2}
+                value={editDraft}
+                onChange={(e) => setEditDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") handleSaveEdit(e);
+                }}
+                className="w-full resize-none rounded-2xl border-0 bg-[#dfd2bc] px-3.5 py-2.5 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] focus:bg-[#EEDFC7] focus:outline-none"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={!editDraft.trim() || savingEdit}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#607938] px-3 py-1.5 text-xs font-bold text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] hover:bg-[#536930] disabled:opacity-50"
+                >
+                  <Check size={13} /> {savingEdit ? "Saving…" : "Save"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(false);
+                    setEditDraft(contentText);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg,#EEDFC7)] px-3 py-1.5 text-xs font-semibold text-[#6E6A59] hover:text-[#2D2B22]"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="text-sm text-text-secondary mt-1 whitespace-pre-wrap break-words leading-relaxed">
+              {renderCommentContent(contentText)}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-4 mt-2 text-xs text-text-muted">
             <button
               type="button"
               onClick={handleLike}
-              className={`inline-flex items-center gap-1 hover:text-cyan transition-colors ${
-                liked ? "text-cyan" : ""
+              className={`inline-flex items-center gap-1.5 font-semibold transition-colors ${
+                liked ? "text-[#607938]" : "hover:text-[#607938]"
               }`}
             >
-              <Heart size={14} className={liked ? "fill-cyan" : ""} />
-              {likes}
+              <Heart size={14} className={liked ? "fill-[#607938] text-[#607938]" : ""} />
+              <span>{likes}</span>
             </button>
             <button
               type="button"
-              onClick={() => setShowReplyBox((v) => !v)}
-              className="inline-flex items-center gap-1 hover:text-text-primary"
+              onClick={handleToggleReply}
+              className="inline-flex items-center gap-1 font-semibold hover:text-text-primary transition-colors"
             >
               <CornerDownRight size={14} /> Reply
             </button>
-            {comment.repliesCount > 0 ? (
+            {repliesCount > 0 ? (
               <button
                 type="button"
                 onClick={toggleReplies}
-                className="hover:text-text-primary"
+                className="font-semibold text-[#607938] hover:text-[#4e632d] transition-colors"
               >
-                {open ? "Hide" : "View"} {comment.repliesCount}{" "}
-                {comment.repliesCount === 1 ? "reply" : "replies"}
+                {open ? "Hide" : "View"} {repliesCount}{" "}
+                {repliesCount === 1 ? "reply" : "replies"}
               </button>
             ) : null}
-            {isMine ? (
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="inline-flex items-center gap-1 hover:text-red-400 ml-auto"
-              >
-                <Trash2 size={14} /> Delete
-              </button>
+            {isMine && !editing ? (
+              <div className="ml-auto flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditDraft(contentText);
+                    setEditing(true);
+                  }}
+                  className="inline-flex items-center gap-1 hover:text-text-primary transition-colors"
+                >
+                  <Pencil size={13} /> Edit
+                </button>
+                {confirmDelete ? (
+                  <span className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={handleDelete}
+                      className="font-bold text-red-600 hover:text-red-700"
+                    >
+                      {deleting ? "Deleting…" : "Confirm"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="hover:text-text-primary"
+                    >
+                      Cancel
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center gap-1 hover:text-red-500 transition-colors"
+                  >
+                    <Trash2 size={13} /> Delete
+                  </button>
+                )}
+              </div>
             ) : null}
           </div>
 
@@ -473,8 +690,11 @@ const CommentNode = ({ comment, blogId, depth = 0, currentUserId, onAfterChange 
                 rows={2}
                 value={replyDraft}
                 onChange={(e) => setReplyDraft(e.target.value)}
-                placeholder={`Reply to @${comment.user?.username || comment.user?.name || ""}`}
-                className="flex-1 resize-none rounded-2xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] shadow-[inset_2px_3px_6px_rgba(45,43,34,0.16)] focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") handleSubmitReply(e);
+                }}
+                placeholder={`Reply to ${comment.user?.username ? `@${comment.user.username}` : comment.user?.name || ""}…`}
+                className="flex-1 resize-none rounded-2xl border-0 bg-[#dfd2bc] px-3.5 py-2.5 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] focus:bg-[#EEDFC7] focus:outline-none"
               />
               <Button
                 type="submit"
@@ -482,7 +702,7 @@ const CommentNode = ({ comment, blogId, depth = 0, currentUserId, onAfterChange 
                 size="sm"
                 loading={posting}
                 leftIcon={<Send size={14} />}
-                className="rounded-xl bg-[#607938] text-white shadow-[2px_3px_6px_rgba(45,43,34,0.2)] hover:bg-[#536930]"
+                className="rounded-xl bg-[#607938] text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] hover:bg-[#536930]"
               >
                 Send
               </Button>
@@ -505,9 +725,15 @@ const CommentNode = ({ comment, blogId, depth = 0, currentUserId, onAfterChange 
                     blogId={blogId}
                     depth={depth + 1}
                     currentUserId={currentUserId}
-                    onAfterChange={() => {
-                      loadReplies();
-                      onAfterChange?.();
+                    isAuthenticated={isAuthenticated}
+                    onRequireAuth={onRequireAuth}
+                    highlightedCommentId={highlightedCommentId}
+                    targetParentId={targetParentId}
+                    onAfterChange={onAfterChange}
+                    onCommentDeleted={(deletedId) => {
+                      setReplies((prev) => prev.filter((r) => String(r._id) !== String(deletedId)));
+                      setRepliesCount((c) => Math.max(0, c - 1));
+                      onAfterChange?.(-1);
                     }}
                   />
                 ))
@@ -522,10 +748,25 @@ const CommentNode = ({ comment, blogId, depth = 0, currentUserId, onAfterChange 
 
 const BlogDetailsPage = () => {
   const { slug } = useParams();
+  const [searchParams] = useSearchParams();
+  const targetCommentParam = searchParams.get("comment") || "";
+  const targetParentParam = searchParams.get("parent") || "";
+  const [highlightedCommentId, setHighlightedCommentId] = useState(targetCommentParam);
   const navigate = useNavigate();
+  const location = useLocation();
+  const currentBlogPath = `${location.pathname}${location.search || ""}`;
+  const loginTargetUrl = `/login?redirect=${encodeURIComponent(currentBlogPath)}`;
   const { showToast } = useUIStore();
   const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  const handleRequireAuth = useCallback(
+    (msg) => {
+      showToast(msg || "Sign in to continue.", "info");
+      navigate(loginTargetUrl, { state: { from: location } });
+    },
+    [showToast, navigate, loginTargetUrl, location]
+  );
 
   const [post, setPost] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -536,6 +777,7 @@ const BlogDetailsPage = () => {
   const [likes, setLikes] = useState(0);
 
   const [comments, setComments] = useState([]);
+  const [commentSort, setCommentSort] = useState("newest");
   const [commentPagination, setCommentPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentDraft, setCommentDraft] = useState("");
@@ -574,6 +816,7 @@ const BlogDetailsPage = () => {
         if (data.success && data.data) {
           setPost(data.data);
           setLikes(Number(data.data.likesCount) || 0);
+          setLiked(Boolean(data.data.likedByMe));
         } else {
           setNotFound(true);
         }
@@ -607,12 +850,13 @@ const BlogDetailsPage = () => {
   }, [post]);
 
   const loadComments = useCallback(
-    async (targetPage = 1) => {
+    async (targetPage = 1, sortOverride) => {
       if (!post?._id) return;
+      const activeSort = sortOverride || commentSort;
       setCommentsLoading(true);
       try {
         const { data } = await api.get(`/blog/${post._id}/comments`, {
-          params: { page: targetPage, limit: 15 },
+          params: { page: targetPage, limit: 15, sort: activeSort },
         });
         if (data.success) {
           setComments(Array.isArray(data.data) ? data.data : []);
@@ -626,17 +870,35 @@ const BlogDetailsPage = () => {
         setCommentsLoading(false);
       }
     },
-    [post?._id]
+    [post?._id, commentSort]
   );
 
   useEffect(() => {
     loadComments(1);
   }, [loadComments]);
 
+  useEffect(() => {
+    if (!targetCommentParam) return undefined;
+    setHighlightedCommentId(targetCommentParam);
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(`comment-${targetCommentParam}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 350);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedCommentId("");
+    }, 4500);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [targetCommentParam, comments.length]);
+
   const handleToggleLike = async () => {
     if (!isAuthenticated) {
       showToast("Sign in to like posts.", "info");
-      navigate("/login");
+      navigate(loginTargetUrl, { state: { from: location } });
       return;
     }
     setLiked((v) => !v);
@@ -652,20 +914,20 @@ const BlogDetailsPage = () => {
       setLikes((n) => (liked ? n + 1 : Math.max(0, n - 1)));
       if (err?.response?.status === 401) {
         showToast("Sign in to like posts.", "info");
-        navigate("/login");
+        navigate(loginTargetUrl, { state: { from: location } });
       }
     }
   };
 
   const handleSubmitComment = async (e) => {
-    e.preventDefault();
+    if (e?.preventDefault) e.preventDefault();
     if (!isAuthenticated) {
       showToast("Sign in to comment.", "info");
-      navigate("/login");
+      navigate(loginTargetUrl, { state: { from: location } });
       return;
     }
     const content = commentDraft.trim();
-    if (!content) return;
+    if (!content || posting) return;
     setPosting(true);
     try {
       const { data } = await api.post(`/blog/${post._id}/comments`, { content });
@@ -673,11 +935,14 @@ const BlogDetailsPage = () => {
         setComments((prev) => [data.data, ...prev]);
         setCommentDraft("");
         setCommentPagination((p) => ({ ...p, total: (p.total || 0) + 1 }));
+        setPost((prev) =>
+          prev ? { ...prev, commentsCount: (prev.commentsCount || 0) + 1 } : prev
+        );
       }
     } catch (err) {
       if (err?.response?.status === 401 || err?.response?.status === 403) {
         showToast("Sign in to comment.", "info");
-        navigate("/login");
+        navigate(loginTargetUrl, { state: { from: location } });
       }
     } finally {
       setPosting(false);
@@ -760,7 +1025,7 @@ const BlogDetailsPage = () => {
                   navigate("/blog");
                 }
               }}
-              className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border border-[#2D2B22]/15 bg-[#EEDFC7] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] shadow-[2px_4px_10px_rgba(45,43,34,0.28)] transition-all hover:-translate-y-px hover:bg-[#f5ead8] active:translate-y-[1px] active:bg-[#dfd2bc]"
+              className="inline-flex h-[34px] sm:h-[38px] items-center gap-1.5 sm:gap-2 rounded-[10px] sm:rounded-[12px] border border-[#2D2B22]/15 bg-[#EEDFC7] pl-2.5 pr-3.5 sm:pl-3 sm:pr-4 text-[13px] sm:text-[14px] font-semibold text-[#2D2B22] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:-translate-y-px hover:bg-[#f5ead8] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
             >
               <ArrowLeft size={15} />
               Back
@@ -906,7 +1171,7 @@ const BlogDetailsPage = () => {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-2 sm:pt-3 pb-10 sm:pb-16 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 lg:gap-12">
-          <article className="bg-surface rounded-2xl sm:rounded-3xl shadow-card border border-border-light overflow-hidden">
+          <article className="bg-[var(--bg,#EEDFC7)] rounded-2xl sm:rounded-3xl ![box-shadow:var(--master-outer-drop-shadow)] border-0 overflow-hidden">
             {/* Featured image inside article body — uses card thumbnail when set so both images render distinctly */}
             <div className="relative">
               <img
@@ -916,7 +1181,7 @@ const BlogDetailsPage = () => {
                 loading="eager"
               />
               {dateBadge.day ? (
-                <div className="absolute top-3 left-3 sm:top-4 sm:left-4 bg-gold text-white rounded-xl sm:rounded-2xl shadow-lg w-12 h-13 sm:w-14 sm:h-16 flex flex-col items-center justify-center leading-none">
+                <div className="absolute top-3 left-3 sm:top-4 sm:left-4 bg-gold text-white rounded-xl sm:rounded-2xl ![box-shadow:var(--master-btn-outer-drop-shadow)] w-12 h-13 sm:w-14 sm:h-16 flex flex-col items-center justify-center leading-none">
                   <span className="text-lg sm:text-xl font-bold">{dateBadge.day}</span>
                   <span className="text-[9px] sm:text-[10px] font-semibold tracking-widest">
                     {dateBadge.month}
@@ -968,7 +1233,7 @@ const BlogDetailsPage = () => {
               ) : null}
 
               {/* Inline like CTA at the bottom of the article */}
-              <div className="mt-7 sm:mt-10 flex flex-wrap items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/75 p-4 sm:p-5 ![box-shadow:var(--master-inner-drop-shadow)]">
+              <div className="mt-7 sm:mt-10 flex flex-wrap items-center justify-between gap-3 sm:gap-4 rounded-2xl border-0 bg-[var(--bg,#EEDFC7)] p-4 sm:p-5 ![box-shadow:var(--master-sm-inner-drop-shadow)]">
                 <div>
                   <h3 className="text-base font-extrabold text-[#2D2B22]">
                     Found this helpful?
@@ -980,10 +1245,10 @@ const BlogDetailsPage = () => {
                 <button
                   type="button"
                   onClick={handleToggleLike}
-                  className={`w-full sm:w-auto justify-center inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all active:translate-y-[1px] ${
+                  className={`w-full sm:w-auto justify-center inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-all active:translate-y-[1px] ![box-shadow:var(--master-btn-outer-drop-shadow)] ${
                     liked
-                      ? "bg-[#607938] text-white shadow-[2px_3px_8px_rgba(45,43,34,0.22)] hover:bg-[#536930]"
-                      : "border border-[#607938]/30 bg-[#EEDFC7] text-[#4e632d] shadow-[2px_3px_6px_rgba(45,43,34,0.12)] hover:bg-[#607938]/15"
+                      ? "bg-[#607938] text-white active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] hover:bg-[#536930]"
+                      : "border border-[#607938]/30 bg-[#EEDFC7] text-[#4e632d] active:![box-shadow:var(--master-inner-drop-shadow)] hover:bg-[#607938]/15"
                   }`}
                 >
                   <Heart size={16} className={liked ? "fill-white" : ""} />
@@ -996,10 +1261,10 @@ const BlogDetailsPage = () => {
           {/* ── Sidebar ──────────────────────────────────────── */}
           <aside className="space-y-6 lg:sticky lg:top-24 self-start">
             {/* Author card */}
-            <div className="relative overflow-hidden rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] p-6 shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
+            <div className="relative overflow-hidden rounded-[24px] border-0 bg-[var(--bg,#EEDFC7)] p-6 ![box-shadow:var(--master-outer-drop-shadow)]">
               <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-br from-[#607938] to-[#4e632d]" />
               <div className="relative">
-                <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#EEDFC7] bg-[#dfd2bc] text-2xl font-extrabold text-[#607938] shadow-[inset_1px_2px_5px_rgba(45,43,34,0.18),2px_4px_10px_rgba(45,43,34,0.2)]">
+                <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#EEDFC7] bg-[#dfd2bc] text-2xl font-extrabold text-[#607938] ![box-shadow:var(--master-btn-outer-drop-shadow)]">
                   {authorInitial}
                 </div>
                 <p className="inside-blog-sidebar-heading font-extrabold text-[#2D2B22]">{authorName}</p>
@@ -1011,9 +1276,9 @@ const BlogDetailsPage = () => {
             </div>
 
             {/* Related articles */}
-            <div className="rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] p-6 shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
+            <div className="rounded-[24px] border-0 bg-[var(--bg,#EEDFC7)] p-6 ![box-shadow:var(--master-outer-drop-shadow)]">
               <div className="mb-5 flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#dfd2bc] text-[#607938] ![box-shadow:var(--master-inner-drop-shadow)]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--bg,#EEDFC7)] text-[#607938] ![box-shadow:var(--master-sm-inner-drop-shadow)]">
                   <BookOpen size={16} />
                 </div>
                 <h3 className="inside-blog-sidebar-heading text-sm font-extrabold uppercase tracking-wider text-[#2D2B22]">
@@ -1070,7 +1335,7 @@ const BlogDetailsPage = () => {
             </div>
 
             {/* CTA — visa concierge */}
-            <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#607938] to-[#4e632d] p-6 text-white shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
+            <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#607938] to-[#4e632d] p-6 text-white ![box-shadow:var(--master-outer-drop-shadow)]">
               <div className="absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/12" />
               <div className="absolute -right-2 bottom-2 h-12 w-12 rounded-full bg-white/10" />
               <Sparkles size={28} className="relative mb-3 text-[#EEDFC7]" />
@@ -1081,7 +1346,7 @@ const BlogDetailsPage = () => {
               </p>
               <Link
                 to="/"
-                className="relative mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#EEDFC7] px-4 py-2.5 text-sm font-bold text-[#2D2B22] shadow-[2px_4px_10px_rgba(25,24,18,0.25)] transition-all hover:bg-[#f5ead8] active:translate-y-[1px]"
+                className="relative mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#EEDFC7] px-4 py-2.5 text-sm font-bold text-[#2D2B22] ![box-shadow:var(--master-btn-outer-drop-shadow)] transition-all hover:bg-[#f5ead8] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)]"
               >
                 Explore destinations <ArrowRight size={14} />
               </Link>
@@ -1091,38 +1356,59 @@ const BlogDetailsPage = () => {
 
         {/* ── Comments ───────────────────────────────────────── */}
         <section className="max-w-4xl mx-auto px-4 sm:px-6 pb-24 sm:pb-20">
-          <div className="rounded-[20px] sm:rounded-[24px] border border-[#2D2B22]/10 bg-[#EEDFC7] p-4 sm:p-10 shadow-[6px_6px_18px_#948a7b,-6px_-6px_18px_#d6c9b3]">
-            <div className="mb-5 sm:mb-7 flex items-start gap-3">
-              <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#607938] text-white shadow-[2px_3px_8px_rgba(45,43,34,0.2)]">
-                <MessageCircle size={17} />
-              </div>
-              <div>
+          <div className="rounded-[20px] sm:rounded-[24px] border-0 bg-[var(--bg,#EEDFC7)] p-4 sm:p-10 ![box-shadow:var(--master-outer-drop-shadow)]">
+            <div className="mb-5 sm:mb-7 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#607938] text-white ![box-shadow:var(--master-btn-outer-drop-shadow)]">
+                  <MessageCircle size={17} />
+                </div>
                 <h2 className="inside-blog-comments-heading text-lg sm:text-2xl font-extrabold text-[#2D2B22]">
                   Join the discussion
                 </h2>
-                <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm text-[#6E6A59]">
-                  {commentPagination.total || 0}{" "}
-                  {commentPagination.total === 1 ? "comment" : "comments"} · Use{" "}
-                  <span className="font-mono font-semibold text-[#607938]">@username</span> to mention someone.
-                </p>
               </div>
+
+              {(post?.commentsCount > 1 || commentPagination.total > 1) && (
+                <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg,#EEDFC7)] p-1 ![box-shadow:var(--master-sm-inner-drop-shadow)]">
+                  {[
+                    { key: "newest", label: "Newest" },
+                    { key: "top", label: "Top" },
+                    { key: "oldest", label: "Oldest" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setCommentSort(opt.key)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
+                        commentSort === opt.key
+                          ? "bg-[#607938] text-white ![box-shadow:var(--master-btn-outer-drop-shadow)]"
+                          : "text-[#6E6A59] hover:text-[#2D2B22]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {isAuthenticated ? (
               <form
                 onSubmit={handleSubmitComment}
-                className="mb-6 sm:mb-8 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/55 p-3 sm:p-4"
+                className="mb-6 sm:mb-8 rounded-2xl border-0 bg-[var(--bg,#EEDFC7)] p-3 sm:p-4 ![box-shadow:var(--master-sm-inner-drop-shadow)]"
               >
                 <div className="flex items-start gap-3">
-                  <div className="hidden sm:flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#dfd2bc] font-extrabold text-[#607938] ![box-shadow:var(--master-inner-drop-shadow)]">
-                    {(user?.name || "?").charAt(0).toUpperCase()}
+                  <div className="hidden sm:block">
+                    <CommentAvatar author={user} sizeClass="h-10 w-10" textClass="text-sm" />
                   </div>
                   <textarea
                     rows={3}
                     value={commentDraft}
                     onChange={(e) => setCommentDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") handleSubmitComment(e);
+                    }}
                     placeholder={`Comment as ${user?.name || "you"}…`}
-                    className="flex-1 resize-none rounded-xl sm:rounded-2xl border border-[#2D2B22]/15 bg-[#dfd2bc] px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] transition-colors focus:border-[#607938] focus:bg-[#EEDFC7] focus:outline-none"
+                    className="flex-1 resize-none rounded-xl sm:rounded-2xl border-0 bg-[#dfd2bc] px-3.5 py-2.5 sm:px-4 sm:py-3 text-sm font-medium text-[#2D2B22] placeholder-[#6E6A59] ![box-shadow:var(--master-inner-drop-shadow)] transition-colors focus:bg-[#EEDFC7] focus:outline-none"
                   />
                 </div>
                 <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-2 sm:pl-[3.25rem]">
@@ -1134,7 +1420,7 @@ const BlogDetailsPage = () => {
                     variant="primary"
                     loading={posting}
                     leftIcon={<Send size={15} />}
-                    className="rounded-xl bg-[#607938] px-5 text-white shadow-[2px_3px_8px_rgba(45,43,34,0.22)] hover:bg-[#536930]"
+                    className="rounded-xl bg-[#607938] px-5 text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] hover:bg-[#536930]"
                     disabled={!commentDraft.trim()}
                   >
                     Post
@@ -1142,9 +1428,9 @@ const BlogDetailsPage = () => {
                 </div>
               </form>
             ) : (
-              <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2D2B22]/12 bg-[#dfd2bc]/70 p-5 text-sm">
+              <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-0 bg-[var(--bg,#EEDFC7)] p-5 text-sm ![box-shadow:var(--master-sm-inner-drop-shadow)]">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EEDFC7] text-[#607938] ![box-shadow:var(--master-inner-drop-shadow)]">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg,#EEDFC7)] text-[#607938] ![box-shadow:var(--master-sm-inner-drop-shadow)]">
                     <UserIcon size={18} />
                   </div>
                   <div>
@@ -1154,8 +1440,8 @@ const BlogDetailsPage = () => {
                     </p>
                   </div>
                 </div>
-                <Link to="/login">
-                  <Button variant="primary" size="sm" className="rounded-xl bg-[#607938] text-white shadow-[2px_3px_6px_rgba(45,43,34,0.2)] hover:bg-[#536930]">
+                <Link to={loginTargetUrl} state={{ from: location }}>
+                  <Button variant="primary" size="sm" className="rounded-xl bg-[#607938] text-white ![box-shadow:var(--master-btn-outer-drop-shadow)] active:![box-shadow:var(--master-colored-btn-inner-drop-shadow)] hover:bg-[#536930]">
                     Sign in
                   </Button>
                 </Link>
@@ -1175,14 +1461,31 @@ const BlogDetailsPage = () => {
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-border-light">
+              <div className="divide-y divide-[#2D2B22]/10">
                 {comments.map((c) => (
                   <CommentNode
                     key={c._id}
                     comment={c}
                     blogId={post._id}
                     currentUserId={user?.id || user?._id}
-                    onAfterChange={() => loadComments(commentPagination.page)}
+                    isAuthenticated={isAuthenticated}
+                    onRequireAuth={handleRequireAuth}
+                    highlightedCommentId={highlightedCommentId}
+                    targetParentId={targetParentParam}
+                    onAfterChange={(delta = 0) => {
+                      if (delta) {
+                        setPost((prev) =>
+                          prev ? { ...prev, commentsCount: Math.max(0, (prev.commentsCount || 0) + delta) } : prev
+                        );
+                      }
+                    }}
+                    onCommentDeleted={(deletedId) => {
+                      setComments((prev) => prev.filter((item) => String(item._id) !== String(deletedId)));
+                      setCommentPagination((p) => ({ ...p, total: Math.max(0, (p.total || 1) - 1) }));
+                      setPost((prev) =>
+                        prev ? { ...prev, commentsCount: Math.max(0, (prev.commentsCount || 1) - 1) } : prev
+                      );
+                    }}
                   />
                 ))}
               </div>

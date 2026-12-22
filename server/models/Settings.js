@@ -1155,6 +1155,21 @@ const settingsSchema = new mongoose.Schema({
   backupFrequencyDays: { type: Number, default: 15, min: 1, max: 365 },
   lastBackupSentAt: { type: Date, default: null },
 
+  /** Reusable Custom Admin Role Presets (created in Admin -> Team Access & Admin Roles) */
+  customAdminRolePresets: {
+    type: [{
+      key: { type: String, trim: true, required: true },
+      label: { type: String, trim: true, required: true },
+      shortLabel: { type: String, trim: true, default: '' },
+      description: { type: String, trim: true, default: '' },
+      badgeColor: { type: String, trim: true, default: 'sky' },
+      permissions: { type: [String], default: [] },
+      createdBy: { type: String, trim: true, lowercase: true, default: '' },
+      createdAt: { type: Date, default: Date.now },
+    }],
+    default: [],
+  },
+
   /** Payment Summary Page & Coupon Controls (managed under Admin -> Cards -> Payment Summary Page). */
   paymentSummaryPageConfig: {
     couponsEnabled: { type: Boolean, default: true },

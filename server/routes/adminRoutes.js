@@ -1,23 +1,24 @@
 const express = require('express');
 const router = express.Router();
-const { invalidateCache } = require('../middleware/cache');
+const { cacheResponse, invalidateCache } = require('../middleware/cache');
+const { auditAdminMutations } = require('../utils/adminAuditMiddleware');
 
-// Automatically invalidate relevant public caches after any successful admin mutation
+// Automatically invalidate relevant public + admin caches after any successful admin mutation
 const ADMIN_MUTATION_CACHE_MAP = [
-  { prefix: '/applications', namespaces: ['userApps', 'userTx'] },
-  { prefix: '/countries', namespaces: ['countries', 'config'] },
-  { prefix: '/visa', namespaces: ['countries', 'visaTypes'] },
-  { prefix: '/settings', namespaces: ['config', 'countries'] },
-  { prefix: '/auth-settings', namespaces: ['config'] },
-  { prefix: '/fees', namespaces: ['config', 'countries'] },
-  { prefix: '/service-fee-overrides', namespaces: ['config', 'countries'] },
-  { prefix: '/government-fee-overrides', namespaces: ['config', 'countries'] },
-  { prefix: '/fee-manager', namespaces: ['config', 'countries'] },
-  { prefix: '/footer-social-icons', namespaces: ['footer', 'config'] },
-  { prefix: '/footer-sections', namespaces: ['config'] },
-  { prefix: '/pages', namespaces: ['pages'] },
-  { prefix: '/blog', namespaces: ['blog'] },
-  { prefix: '/comments', namespaces: ['blog'] },
+  { prefix: '/applications', namespaces: ['userApps', 'userTx', 'userNotifFeed', 'adminApps', 'adminTx', 'adminAnalytics', 'adminUsers'] },
+  { prefix: '/countries', namespaces: ['countries', 'config', 'adminCountries', 'adminFees'] },
+  { prefix: '/visa', namespaces: ['countries', 'visaTypes', 'adminCountries', 'adminFees'] },
+  { prefix: '/settings', namespaces: ['config', 'countries', 'adminSettings', 'adminFees'] },
+  { prefix: '/auth-settings', namespaces: ['config', 'adminSettings'] },
+  { prefix: '/fees', namespaces: ['config', 'countries', 'adminFees', 'adminCountries'] },
+  { prefix: '/service-fee-overrides', namespaces: ['config', 'countries', 'adminFees', 'adminCountries'] },
+  { prefix: '/government-fee-overrides', namespaces: ['config', 'countries', 'adminFees', 'adminCountries'] },
+  { prefix: '/fee-manager', namespaces: ['config', 'countries', 'adminFees', 'adminCountries'] },
+  { prefix: '/footer-social-icons', namespaces: ['footer', 'config', 'adminFooter'] },
+  { prefix: '/footer-sections', namespaces: ['config', 'adminFooter', 'adminSettings'] },
+  { prefix: '/pages', namespaces: ['pages', 'adminPages'] },
+  { prefix: '/blog', namespaces: ['blog', 'adminBlogs'] },
+  { prefix: '/comments', namespaces: ['blog', 'adminBlogs'] },
 ];
 
 router.use((req, res, next) => {
@@ -33,6 +34,7 @@ router.use((req, res, next) => {
   }
   next();
 });
+router.use(auditAdminMutations('/admin'));
 const { loginAdmin, changePassword } = require('../controllers/adminController');
 const { getAllApplications, getApplicationById, updateApplicationByAdmin, updateApplicationStatus, updateTravelerStatus, uploadApprovedVisaFile, uploadTravelerApprovedVisaFile, sendTravelerVisaResultEmail, downloadApplicationDocument } = require('../controllers/applicationController');
 const { getSettings, updateSettings, uploadSeoAssets, getFooterSections, updateFooterSections } = require('../controllers/settingsController');
@@ -46,7 +48,7 @@ const {
   updateAuthControls,
   updateCountryCodeSettings,
 } = require('../controllers/authSettingsController');
-const { getAllTransactions } = require('../controllers/paymentController');
+const { getAllTransactions, refundAndCancelApplication } = require('../controllers/paymentController');
 const {
   getCountries,
   addCountry,
@@ -155,92 +157,103 @@ const seoAssetUpload = multer({
     /^image\//.test(file.mimetype) ? cb(null, true) : cb(new Error('Only image files are allowed'));
   },
 });
-const { protect, requireAdmin } = require('../middleware/authMiddleware');
+const { protect, requireAdmin, requirePermission } = require('../middleware/authMiddleware');
+
+const adminAppsCache = cacheResponse({ namespace: 'adminApps', ttl: 60, l1Ttl: 10 });
+const adminSettingsCache = cacheResponse({ namespace: 'adminSettings', ttl: 300, l1Ttl: 30 });
+const adminTxCache = cacheResponse({ namespace: 'adminTx', ttl: 60, l1Ttl: 10 });
+const adminFeesCache = cacheResponse({ namespace: 'adminFees', ttl: 300, l1Ttl: 30 });
+const adminCountriesCache = cacheResponse({ namespace: 'adminCountries', ttl: 300, l1Ttl: 30 });
+const adminFooterCache = cacheResponse({ namespace: 'adminFooter', ttl: 300, l1Ttl: 30 });
+const adminPagesCache = cacheResponse({ namespace: 'adminPages', ttl: 300, l1Ttl: 30 });
+const adminBlogsCache = cacheResponse({ namespace: 'adminBlogs', ttl: 120, l1Ttl: 15 });
 
 router.use('/auth', require('./adminAuthRoutes'));
 router.post('/login', loginAdmin);
-router.put('/change-password', protect, requireAdmin, changePassword);
+router.put('/change-password', protect, requireAdmin, requirePermission('admins.manage'), changePassword);
 
-router.get('/applications', protect, requireAdmin, getAllApplications);
-router.get('/applications/download-document', protect, requireAdmin, downloadApplicationDocument);
-router.get('/applications/:id', protect, requireAdmin, getApplicationById);
-router.put('/applications/:id', protect, requireAdmin, updateApplicationByAdmin);
-router.post('/applications/:id/visa-file', protect, requireAdmin, visaFileUpload.single('visaFile'), uploadApprovedVisaFile);
-router.post('/applications/:id/travelers/:travelerNo/visa-file', protect, requireAdmin, visaFileUpload.single('visaFile'), uploadTravelerApprovedVisaFile);
-router.post('/applications/:id/send-visa-mail', protect, requireAdmin, sendTravelerVisaResultEmail);
-router.put('/applications/:id/status', protect, requireAdmin, updateApplicationStatus);
-router.put('/applications/:id/travelers/:travelerNo/status', protect, requireAdmin, updateTravelerStatus);
+router.get('/applications', protect, requireAdmin, requirePermission('applications.view', 'applications.manage', 'applications.refund', 'analytics.view', 'users.view'), adminAppsCache, getAllApplications);
+router.get('/applications/download-document', protect, requireAdmin, requirePermission('applications.view', 'applications.manage'), downloadApplicationDocument);
+router.get('/applications/:id', protect, requireAdmin, requirePermission('applications.view', 'applications.manage', 'applications.refund', 'users.view'), adminAppsCache, getApplicationById);
+router.put('/applications/:id', protect, requireAdmin, requirePermission('applications.manage'), updateApplicationByAdmin);
+router.post('/applications/:id/visa-file', protect, requireAdmin, requirePermission('applications.manage'), visaFileUpload.single('visaFile'), uploadApprovedVisaFile);
+router.post('/applications/:id/travelers/:travelerNo/visa-file', protect, requireAdmin, requirePermission('applications.manage'), visaFileUpload.single('visaFile'), uploadTravelerApprovedVisaFile);
+router.post('/applications/:id/send-visa-mail', protect, requireAdmin, requirePermission('applications.manage'), sendTravelerVisaResultEmail);
+router.put('/applications/:id/status', protect, requireAdmin, requirePermission('applications.manage'), updateApplicationStatus);
+router.put('/applications/:id/travelers/:travelerNo/status', protect, requireAdmin, requirePermission('applications.manage'), updateTravelerStatus);
+router.post('/applications/:id/cancel-refund', protect, requireAdmin, requirePermission('applications.refund'), refundAndCancelApplication);
 
 // Admin Settings routes
-router.get('/settings', protect, requireAdmin, getSettings);
-router.put('/settings', protect, requireAdmin, updateSettings);
+router.get('/settings', protect, requireAdmin, adminSettingsCache, getSettings);
+router.put('/settings', protect, requireAdmin, requirePermission('frontend.branding', 'fees.manage', 'visa_info.edit', 'seo.manage', 'system.maintenance', 'chat.manage', 'blogs.manage'), updateSettings);
 router.post(
   '/settings/seo-assets',
   protect,
   requireAdmin,
+  requirePermission('seo.manage', 'frontend.branding'),
   seoAssetUpload.fields([{ name: 'favicon', maxCount: 1 }]),
   uploadSeoAssets
 );
-router.get('/auth-settings', protect, requireAdmin, getAuthSettings);
-router.put('/auth-settings/sms', protect, requireAdmin, updateSmsSettings);
-router.put('/auth-settings/whatsapp', protect, requireAdmin, updateWhatsappSettings);
-router.put('/auth-settings/email', protect, requireAdmin, updateEmailSettings);
-router.put('/auth-settings/priority', protect, requireAdmin, updatePrioritySettings);
-router.put('/auth-settings/testing', protect, requireAdmin, updateTestingSettings);
-router.put('/auth-settings/auth-controls', protect, requireAdmin, updateAuthControls);
-router.put('/auth-settings/country-codes', protect, requireAdmin, updateCountryCodeSettings);
+router.get('/auth-settings', protect, requireAdmin, requirePermission('auth_controls.manage', 'frontend.branding'), adminSettingsCache, getAuthSettings);
+router.put('/auth-settings/sms', protect, requireAdmin, requirePermission('auth_controls.manage'), updateSmsSettings);
+router.put('/auth-settings/whatsapp', protect, requireAdmin, requirePermission('auth_controls.manage'), updateWhatsappSettings);
+router.put('/auth-settings/email', protect, requireAdmin, requirePermission('auth_controls.manage'), updateEmailSettings);
+router.put('/auth-settings/priority', protect, requireAdmin, requirePermission('auth_controls.manage'), updatePrioritySettings);
+router.put('/auth-settings/testing', protect, requireAdmin, requirePermission('auth_controls.manage'), updateTestingSettings);
+router.put('/auth-settings/auth-controls', protect, requireAdmin, requirePermission('auth_controls.manage', 'frontend.branding'), updateAuthControls);
+router.put('/auth-settings/country-codes', protect, requireAdmin, requirePermission('auth_controls.manage', 'frontend.branding'), updateCountryCodeSettings);
 
 // Admin Transactions route
-router.get('/transactions', protect, requireAdmin, getAllTransactions);
-router.put('/fees/bulk-update', protect, requireAdmin, updateFeesBulk);
-router.put('/fees/save-all', protect, requireAdmin, saveAllFeeConfigs);
-router.get('/service-fee-overrides', protect, requireAdmin, getServiceFeeCountryOverrides);
-router.put('/service-fee-overrides/:countryId', protect, requireAdmin, upsertServiceFeeCountryOverride);
-router.delete('/service-fee-overrides/:countryId', protect, requireAdmin, removeServiceFeeCountryOverride);
-router.get('/government-fee-overrides', protect, requireAdmin, getGovernmentFeeCountryOverrides);
-router.put('/government-fee-overrides/:countryId', protect, requireAdmin, upsertGovernmentFeeCountryOverride);
-router.delete('/government-fee-overrides/:countryId', protect, requireAdmin, removeGovernmentFeeCountryOverride);
+router.get('/transactions', protect, requireAdmin, requirePermission('applications.view', 'applications.manage', 'applications.refund', 'analytics.view'), adminTxCache, getAllTransactions);
+router.put('/fees/bulk-update', protect, requireAdmin, requirePermission('fees.manage'), updateFeesBulk);
+router.put('/fees/save-all', protect, requireAdmin, requirePermission('fees.manage'), saveAllFeeConfigs);
+router.get('/service-fee-overrides', protect, requireAdmin, requirePermission('fees.view', 'fees.manage'), adminFeesCache, getServiceFeeCountryOverrides);
+router.put('/service-fee-overrides/:countryId', protect, requireAdmin, requirePermission('fees.manage'), upsertServiceFeeCountryOverride);
+router.delete('/service-fee-overrides/:countryId', protect, requireAdmin, requirePermission('fees.manage'), removeServiceFeeCountryOverride);
+router.get('/government-fee-overrides', protect, requireAdmin, requirePermission('fees.view', 'fees.manage'), adminFeesCache, getGovernmentFeeCountryOverrides);
+router.put('/government-fee-overrides/:countryId', protect, requireAdmin, requirePermission('fees.manage'), upsertGovernmentFeeCountryOverride);
+router.delete('/government-fee-overrides/:countryId', protect, requireAdmin, requirePermission('fees.manage'), removeGovernmentFeeCountryOverride);
 
-router.get('/fee-manager', protect, requireAdmin, getFeeManagerRows);
-router.post('/fee-manager/convert', protect, requireAdmin, convertFeeManagerValues);
-router.put('/fee-manager/bulk', protect, requireAdmin, bulkUpdateFeeManagerRows);
-router.put('/fee-manager/:countryId', protect, requireAdmin, updateFeeManagerRow);
+router.get('/fee-manager', protect, requireAdmin, requirePermission('fees.view', 'fees.manage'), adminFeesCache, getFeeManagerRows);
+router.post('/fee-manager/convert', protect, requireAdmin, requirePermission('fees.manage'), convertFeeManagerValues);
+router.put('/fee-manager/bulk', protect, requireAdmin, requirePermission('fees.manage'), bulkUpdateFeeManagerRows);
+router.put('/fee-manager/:countryId', protect, requireAdmin, requirePermission('fees.manage'), updateFeeManagerRow);
 
-router.get('/footer-social-icons', protect, requireAdmin, getAdminFooterSocialIcons);
-router.post('/footer-social-icons', protect, requireAdmin, createFooterSocialIcon);
-router.put('/footer-social-icons/:id', protect, requireAdmin, updateFooterSocialIcon);
-router.delete('/footer-social-icons/:id', protect, requireAdmin, deleteFooterSocialIcon);
-router.get('/footer-sections', protect, requireAdmin, getFooterSections);
-router.put('/footer-sections', protect, requireAdmin, updateFooterSections);
+router.get('/footer-social-icons', protect, requireAdmin, requirePermission('frontend.branding', 'frontend.pages'), adminFooterCache, getAdminFooterSocialIcons);
+router.post('/footer-social-icons', protect, requireAdmin, requirePermission('frontend.branding'), createFooterSocialIcon);
+router.put('/footer-social-icons/:id', protect, requireAdmin, requirePermission('frontend.branding'), updateFooterSocialIcon);
+router.delete('/footer-social-icons/:id', protect, requireAdmin, requirePermission('frontend.branding'), deleteFooterSocialIcon);
+router.get('/footer-sections', protect, requireAdmin, requirePermission('frontend.branding', 'frontend.pages'), adminFooterCache, getFooterSections);
+router.put('/footer-sections', protect, requireAdmin, requirePermission('frontend.branding'), updateFooterSections);
 
 // Country management (admin only)
-router.get('/countries-list', protect, requireAdmin, getCountries);
-router.post('/countries/visibility', protect, requireAdmin, bulkUpdateCountryVisibility);
-router.post('/countries/reset-popularity', protect, requireAdmin, resetAllCountryPopularity);
-router.post('/countries/:id/reset-popularity', protect, requireAdmin, resetCountryPopularity);
-router.post('/countries/upload-image', protect, requireAdmin, countryImageUpload.single('image'), uploadCountryImage);
-router.post('/countries/refresh-unsplash-images', protect, requireAdmin, refreshUnsplashCountryImages);
-router.post('/countries', protect, requireAdmin, addCountry);
-router.put('/countries/:id', protect, requireAdmin, updateCountry);
-router.delete('/countries/:id', protect, requireAdmin, deleteCountry);
+router.get('/countries-list', protect, requireAdmin, requirePermission('countries.view', 'countries.manage', 'fees.view', 'fees.manage', 'visa_info.edit', 'applications.view', 'frontend.branding', 'seo.manage'), adminCountriesCache, getCountries);
+router.post('/countries/visibility', protect, requireAdmin, requirePermission('countries.manage'), bulkUpdateCountryVisibility);
+router.post('/countries/reset-popularity', protect, requireAdmin, requirePermission('countries.manage'), resetAllCountryPopularity);
+router.post('/countries/:id/reset-popularity', protect, requireAdmin, requirePermission('countries.manage'), resetCountryPopularity);
+router.post('/countries/upload-image', protect, requireAdmin, requirePermission('countries.manage', 'visa_info.edit'), countryImageUpload.single('image'), uploadCountryImage);
+router.post('/countries/refresh-unsplash-images', protect, requireAdmin, requirePermission('countries.manage'), refreshUnsplashCountryImages);
+router.post('/countries', protect, requireAdmin, requirePermission('countries.manage'), addCountry);
+router.put('/countries/:id', protect, requireAdmin, requirePermission('countries.manage', 'visa_info.edit', 'fees.manage'), updateCountry);
+router.delete('/countries/:id', protect, requireAdmin, requirePermission('countries.manage'), deleteCountry);
 
 // Visa Details Management (Architecture v2)
-router.get('/visa', protect, requireAdmin, getAllVisasAdmin);
-router.post('/visa/default', protect, requireAdmin, createOrUpdateDefault);
-router.get('/visa/:countryId', protect, requireAdmin, getVisa);
-router.put('/visa/:countryId', protect, requireAdmin, updateCountryOverride);
+router.get('/visa', protect, requireAdmin, requirePermission('countries.view', 'countries.manage', 'visa_info.edit', 'fees.view', 'fees.manage'), adminCountriesCache, getAllVisasAdmin);
+router.post('/visa/default', protect, requireAdmin, requirePermission('visa_info.edit', 'fees.manage'), createOrUpdateDefault);
+router.get('/visa/:countryId', protect, requireAdmin, requirePermission('countries.view', 'countries.manage', 'visa_info.edit', 'fees.view', 'fees.manage'), adminCountriesCache, getVisa);
+router.put('/visa/:countryId', protect, requireAdmin, requirePermission('visa_info.edit', 'countries.manage', 'fees.manage'), updateCountryOverride);
 
 // Static pages CMS
-router.get('/pages', protect, requireAdmin, getAdminPages);
-router.get('/pages/:id', protect, requireAdmin, getAdminPageById);
-router.post('/pages/upload-image', protect, requireAdmin, pageMediaUpload.single('image'), uploadStaticPageImage);
-router.post('/pages', protect, requireAdmin, createStaticPage);
-router.put('/pages/:id', protect, requireAdmin, updateStaticPage);
-router.patch('/pages/:id/toggle-status', protect, requireAdmin, toggleStaticPageStatus);
-router.delete('/pages/:id', protect, requireAdmin, deleteStaticPage);
+router.get('/pages', protect, requireAdmin, requirePermission('frontend.pages', 'frontend.branding'), adminPagesCache, getAdminPages);
+router.get('/pages/:id', protect, requireAdmin, requirePermission('frontend.pages', 'frontend.branding'), adminPagesCache, getAdminPageById);
+router.post('/pages/upload-image', protect, requireAdmin, requirePermission('frontend.pages'), pageMediaUpload.single('image'), uploadStaticPageImage);
+router.post('/pages', protect, requireAdmin, requirePermission('frontend.pages'), createStaticPage);
+router.put('/pages/:id', protect, requireAdmin, requirePermission('frontend.pages'), updateStaticPage);
+router.patch('/pages/:id/toggle-status', protect, requireAdmin, requirePermission('frontend.pages'), toggleStaticPageStatus);
+router.delete('/pages/:id', protect, requireAdmin, requirePermission('frontend.pages'), deleteStaticPage);
 
 // Visa blog CMS
-router.post('/blog/upload-image', protect, requireAdmin, blogImageUpload.single('image'), async (req, res) => {
+router.post('/blog/upload-image', protect, requireAdmin, requirePermission('blogs.manage'), blogImageUpload.single('image'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'No image file provided.' });
   }
@@ -256,14 +269,14 @@ router.post('/blog/upload-image', protect, requireAdmin, blogImageUpload.single(
     res.status(500).json({ success: false, message: error.message || 'Error uploading image' });
   }
 });
-router.get('/blog-categories', protect, requireAdmin, listCategoriesAdmin);
-router.get('/blogs', protect, requireAdmin, blogAdmin.listAdminBlogs);
-router.get('/comments', protect, requireAdmin, blogAdmin.listAdminComments);
-router.delete('/comments/:id', protect, requireAdmin, blogAdmin.adminDeleteComment);
-router.patch('/blog/:id/publish', protect, requireAdmin, blogAdmin.togglePublishBlog);
-router.patch('/blog/:id/feature', protect, requireAdmin, blogAdmin.toggleFeatureBlog);
-router.patch('/comments/:id/pin', protect, requireAdmin, blogAdmin.togglePinComment);
-router.get('/blog-reports', protect, requireAdmin, blogAdmin.listReports);
-router.patch('/blog-reports/:id', protect, requireAdmin, blogAdmin.updateReport);
+router.get('/blog-categories', protect, requireAdmin, requirePermission('blogs.manage'), adminBlogsCache, listCategoriesAdmin);
+router.get('/blogs', protect, requireAdmin, requirePermission('blogs.manage'), adminBlogsCache, blogAdmin.listAdminBlogs);
+router.get('/comments', protect, requireAdmin, requirePermission('blogs.manage'), adminBlogsCache, blogAdmin.listAdminComments);
+router.delete('/comments/:id', protect, requireAdmin, requirePermission('blogs.manage'), blogAdmin.adminDeleteComment);
+router.patch('/blog/:id/publish', protect, requireAdmin, requirePermission('blogs.manage'), blogAdmin.togglePublishBlog);
+router.patch('/blog/:id/feature', protect, requireAdmin, requirePermission('blogs.manage'), blogAdmin.toggleFeatureBlog);
+router.patch('/comments/:id/pin', protect, requireAdmin, requirePermission('blogs.manage'), blogAdmin.togglePinComment);
+router.get('/blog-reports', protect, requireAdmin, requirePermission('blogs.manage'), adminBlogsCache, blogAdmin.listReports);
+router.patch('/blog-reports/:id', protect, requireAdmin, requirePermission('blogs.manage'), blogAdmin.updateReport);
 
 module.exports = router;

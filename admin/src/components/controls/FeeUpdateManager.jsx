@@ -11,7 +11,10 @@ import {
 } from "lucide-react";
 import Button from "../ui/Button";
 import Card from "../ui/Card";
-import { api } from "../../store/authStore";
+import { api, useAuthStore } from "../../store/authStore";
+import { useUIStore } from "../../store/uiStore";
+import { hasAdminPermission } from "../../utils/adminPermissions";
+import SectionAuditStrip from "../admin/SectionAuditStrip";
 
 const FALLBACK_CURRENCIES = [
   "AED", "AFN", "ALL", "AMD", "ANG", "AOA", "ARS", "AUD", "AWG", "AZN", "BAM", "BBD", "BDT", "BGN", "BHD", "BIF",
@@ -27,7 +30,7 @@ const FALLBACK_CURRENCIES = [
   "ZMW", "ZWL"
 ];
 
-const PAGE_SIZE = 10;
+const INITIAL_BATCH_SIZE = 20;
 
 const formatInr = (value) => {
   const amount = Number(value);
@@ -247,12 +250,17 @@ const CurrencyDropdown = ({
 const numericInputClass =
   "w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary text-right tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/20";
 
-const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
+const FeeUpdateManager = ({ isActive, showToast: propShowToast, onFeesUpdated }) => {
+  const storeShowToast = useUIStore((state) => state.showToast);
+  const showToast = propShowToast || storeShowToast || (() => {});
+  const currentAdminUser = useAuthStore((state) => state.user);
+  const canManageFees = hasAdminPermission(currentAdminUser, "fees.manage");
   const [rows, setRows] = useState([]);
   const [currencies, setCurrencies] = useState(FALLBACK_CURRENCIES);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH_SIZE);
+  const loadMoreRef = useRef(null);
   const [editingRowId, setEditingRowId] = useState("");
   const [draft, setDraft] = useState(null);
   const [savingRowId, setSavingRowId] = useState("");
@@ -296,16 +304,31 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
     return rows.filter((row) => String(row.countryName || "").toLowerCase().includes(term));
   }, [rows, search]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  useEffect(() => {
+    setVisibleCount(INITIAL_BATCH_SIZE);
+  }, [search]);
+
+  const visibleRows = useMemo(
+    () => filteredRows.slice(0, visibleCount),
+    [filteredRows, visibleCount]
+  );
 
   useEffect(() => {
-    setPage((prev) => Math.min(prev, totalPages));
-  }, [totalPages]);
-
-  const pagedRows = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
-    return filteredRows.slice(start, start + PAGE_SIZE);
-  }, [filteredRows, page]);
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || visibleRows.length >= filteredRows.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) =>
+            Math.min(prev + INITIAL_BATCH_SIZE, filteredRows.length)
+          );
+        }
+      },
+      { rootMargin: "160px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [visibleRows.length, filteredRows.length]);
 
   const allIds = useMemo(() => filteredRows.map((r) => r.countryId), [filteredRows]);
   const allSelected = selectedIds.length === allIds.length && allIds.length > 0;
@@ -547,27 +570,40 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                   <span className="inline-flex items-center rounded-full border border-border bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">
                     {filteredRows.length} {filteredRows.length === 1 ? "country" : "countries"}
                   </span>
-                  {selectedIds.length > 0 && (
+                  {!canManageFees && (
+                    <span className="inline-flex items-center rounded-full border border-border bg-surface-2 px-2.5 py-0.5 text-[11px] font-semibold text-text-secondary">
+                      Read-Only View
+                    </span>
+                  )}
+                  {canManageFees && selectedIds.length > 0 && (
                     <span className="inline-flex items-center rounded-full bg-cyan/15 border border-cyan/30 px-2.5 py-0.5 text-[11px] font-semibold text-cyan">
                       {selectedIds.length} selected for bulk update
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-text-muted leading-relaxed">
-                  Click <span className="text-text-primary font-medium">Edit</span> on any country to update currency, government fee, forex markup, and service fee — live INR &amp; GST totals recalculate automatically.
+                  {canManageFees ? (
+                    <>
+                      Click <span className="text-text-primary font-medium">Edit</span> on any country to update currency, government fee, forex markup, and service fee — live INR &amp; GST totals recalculate automatically.
+                    </>
+                  ) : (
+                    "Inspect country currency, government fee, forex markup, service fee, GST, and total fee breakdown."
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setSelectedIds(allSelected ? [] : [...allIds])}
-              >
-                {allSelected ? "Deselect All" : "Select All Filtered"}
-              </Button>
+              {canManageFees && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setSelectedIds(allSelected ? [] : [...allIds])}
+                >
+                  {allSelected ? "Deselect All" : "Select All Filtered"}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -592,7 +628,7 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  setPage(1);
+                  setVisibleCount(INITIAL_BATCH_SIZE);
                 }}
                 placeholder="Search country by name..."
                 className="w-full rounded-xl border border-border bg-surface-2/60 pl-9 pr-8 py-2 text-xs sm:text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-cyan/20 focus:border-cyan/50"
@@ -602,7 +638,7 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                   type="button"
                   onClick={() => {
                     setSearch("");
-                    setPage(1);
+                    setVisibleCount(INITIAL_BATCH_SIZE);
                   }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
                   aria-label="Clear search"
@@ -624,8 +660,14 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
         </div>
       </Card>
 
+      <SectionAuditStrip
+        module="fees"
+        title="Recent Fee & GST Changes"
+        limit={6}
+      />
+
       {/* Bulk Update Card */}
-      {selectedIds.length > 0 && (
+      {canManageFees && selectedIds.length > 0 && (
         <Card className="border-cyan/40 bg-surface">
           <div className="flex flex-col gap-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-border/70">
@@ -752,16 +794,20 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
           <table className="w-full min-w-[1060px] text-sm border-collapse">
             <thead className="sticky top-0 z-10 bg-surface-2 border-b border-border">
               <tr className="text-left text-[11px] font-bold uppercase tracking-wider text-text-secondary">
-                <th className="py-3 px-3 w-10 text-center">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={() => setSelectedIds(allSelected ? [] : [...allIds])}
-                    className="h-4 w-4 rounded border-border accent-cyan cursor-pointer"
-                    title={allSelected ? "Deselect All" : "Select All"}
-                  />
-                </th>
-                <th className="py-3 px-3 w-28">Action</th>
+                {canManageFees && (
+                  <>
+                    <th className="py-3 px-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        onChange={() => setSelectedIds(allSelected ? [] : [...allIds])}
+                        className="h-4 w-4 rounded border-border accent-cyan cursor-pointer"
+                        title={allSelected ? "Deselect All" : "Select All"}
+                      />
+                    </th>
+                    <th className="py-3 px-3 w-28">Action</th>
+                  </>
+                )}
                 <th className="py-3 px-3 min-w-[170px]">Country</th>
                 <th className="py-3 px-3 w-28">Currency</th>
                 <th className="py-3 px-3 w-28 text-right">Govt Amount</th>
@@ -782,14 +828,14 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                     </div>
                   </td>
                 </tr>
-              ) : pagedRows.length === 0 ? (
+              ) : visibleRows.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="px-4 py-12 text-center text-xs text-text-muted">
                     No countries found matching "{search}".
                   </td>
                 </tr>
               ) : (
-                pagedRows.map((row) => {
+                visibleRows.map((row) => {
                   const isEditing = editingRowId === row.countryId && draft;
                   const current = isEditing ? draft : row;
                   const isBusy =
@@ -807,58 +853,62 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                           : "hover:bg-surface-2/50"
                       }`}
                     >
-                      <td className="py-3 px-3 align-middle text-center">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() =>
-                            setSelectedIds((prev) =>
-                              prev.includes(row.countryId)
-                                ? prev.filter((i) => i !== row.countryId)
-                                : [...prev, row.countryId]
-                            )
-                          }
-                          className="h-4 w-4 rounded border-border accent-cyan cursor-pointer"
-                        />
-                      </td>
+                      {canManageFees && (
+                        <>
+                          <td className="py-3 px-3 align-middle text-center">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() =>
+                                setSelectedIds((prev) =>
+                                  prev.includes(row.countryId)
+                                    ? prev.filter((i) => i !== row.countryId)
+                                    : [...prev, row.countryId]
+                                )
+                              }
+                              className="h-4 w-4 rounded border-border accent-cyan cursor-pointer"
+                            />
+                          </td>
 
-                      <td className="py-3 px-3 align-middle">
-                        {isEditing ? (
-                          <div className="flex items-center gap-1.5">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={handleSave}
-                              loading={savingRowId === row.countryId}
-                              disabled={Boolean(convertingRowId === row.countryId)}
-                              className="!px-2.5"
-                              title="Save changes"
-                            >
-                              {!savingRowId && <Check size={14} />}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={handleCancel}
-                              disabled={isBusy}
-                              className="!px-2"
-                              title="Cancel editing"
-                            >
-                              <X size={14} />
-                            </Button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleEdit(row)}
-                            disabled={Boolean(editingRowId && editingRowId !== row.countryId)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-2/70 px-2.5 py-1.5 text-xs font-semibold text-text-secondary hover:border-cyan/60 hover:text-cyan disabled:opacity-40 transition-colors cursor-pointer"
-                          >
-                            <Edit3 size={12} />
-                            <span>Edit</span>
-                          </button>
-                        )}
-                      </td>
+                          <td className="py-3 px-3 align-middle">
+                            {isEditing ? (
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  onClick={handleSave}
+                                  loading={savingRowId === row.countryId}
+                                  disabled={Boolean(convertingRowId === row.countryId)}
+                                  className="!px-2.5"
+                                  title="Save changes"
+                                >
+                                  {!savingRowId && <Check size={14} />}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={handleCancel}
+                                  disabled={isBusy}
+                                  className="!px-2"
+                                  title="Cancel editing"
+                                >
+                                  <X size={14} />
+                                </Button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleEdit(row)}
+                                disabled={Boolean(editingRowId && editingRowId !== row.countryId)}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-2/70 px-2.5 py-1.5 text-xs font-semibold text-text-secondary hover:border-cyan/60 hover:text-cyan disabled:opacity-40 transition-colors cursor-pointer"
+                              >
+                                <Edit3 size={12} />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                          </td>
+                        </>
+                      )}
 
                       <td className="py-3 px-3 align-middle">
                         <p className="text-sm font-semibold text-text-primary truncate max-w-[200px]">
@@ -978,12 +1028,12 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
             <div className="rounded-2xl border border-border bg-surface-2 px-4 py-6 text-center text-text-muted text-xs">
               Loading fee manager...
             </div>
-          ) : pagedRows.length === 0 ? (
+          ) : visibleRows.length === 0 ? (
             <div className="rounded-2xl border border-border bg-surface-2 px-4 py-6 text-center text-text-muted text-xs">
               No countries found.
             </div>
           ) : (
-            pagedRows.map((row) => {
+            visibleRows.map((row) => {
               const isEditing = editingRowId === row.countryId && draft;
               const current = isEditing ? draft : row;
               const isBusy =
@@ -1002,18 +1052,20 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(row.countryId)}
-                        onChange={() =>
-                          setSelectedIds((prev) =>
-                            prev.includes(row.countryId)
-                              ? prev.filter((i) => i !== row.countryId)
-                              : [...prev, row.countryId]
-                          )
-                        }
-                        className="h-4 w-4 rounded border-border accent-cyan mt-1 shrink-0"
-                      />
+                      {canManageFees && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(row.countryId)}
+                          onChange={() =>
+                            setSelectedIds((prev) =>
+                              prev.includes(row.countryId)
+                                ? prev.filter((i) => i !== row.countryId)
+                                : [...prev, row.countryId]
+                            )
+                          }
+                          className="h-4 w-4 rounded border-border accent-cyan mt-1 shrink-0"
+                        />
+                      )}
                       <div>
                         <p className="font-bold text-text-primary">{row.countryName}</p>
                         <p className="text-xs text-text-muted mt-0.5">
@@ -1021,38 +1073,40 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
                         </p>
                       </div>
                     </div>
-                    {isEditing ? (
-                      <div className="flex gap-1.5">
+                    {canManageFees && (
+                      isEditing ? (
+                        <div className="flex gap-1.5">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={handleSave}
+                            loading={savingRowId === row.countryId}
+                            disabled={Boolean(convertingRowId === row.countryId)}
+                            className="!px-2.5"
+                          >
+                            {!savingRowId && <Check size={14} />}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={handleCancel}
+                            disabled={isBusy}
+                            className="!px-2"
+                          >
+                            <X size={14} />
+                          </Button>
+                        </div>
+                      ) : (
                         <Button
-                          variant="primary"
+                          variant="secondary"
                           size="sm"
-                          onClick={handleSave}
-                          loading={savingRowId === row.countryId}
-                          disabled={Boolean(convertingRowId === row.countryId)}
-                          className="!px-2.5"
+                          onClick={() => handleEdit(row)}
+                          disabled={Boolean(editingRowId && editingRowId !== row.countryId)}
+                          leftIcon={<Edit3 size={12} />}
                         >
-                          {!savingRowId && <Check size={14} />}
+                          Edit
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={handleCancel}
-                          disabled={isBusy}
-                          className="!px-2"
-                        >
-                          <X size={14} />
-                        </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => handleEdit(row)}
-                        disabled={Boolean(editingRowId && editingRowId !== row.countryId)}
-                        leftIcon={<Edit3 size={12} />}
-                      >
-                        Edit
-                      </Button>
+                      )
                     )}
                   </div>
 
@@ -1157,37 +1211,35 @@ const FeeUpdateManager = ({ isActive, showToast, onFeesUpdated }) => {
           )}
         </div>
 
-        {/* Pagination Footer */}
-        <div className="flex flex-col gap-3 border-t border-border px-4 py-3 text-xs sm:text-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between bg-surface-2/40">
+        {/* Infinite Scroll Status Footer */}
+        <div
+          ref={loadMoreRef}
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs sm:text-sm text-text-secondary bg-surface-2/40"
+        >
           <p>
             Showing{" "}
             <span className="font-semibold text-text-primary">
-              {filteredRows.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1}–
-              {Math.min(page * PAGE_SIZE, filteredRows.length)}
+              {visibleRows.length}
             </span>{" "}
             of <span className="font-semibold text-text-primary">{filteredRows.length}</span> countries
           </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-              disabled={page <= 1}
+          {visibleRows.length < filteredRows.length ? (
+            <button
+              type="button"
+              onClick={() =>
+                setVisibleCount((prev) =>
+                  Math.min(prev + INITIAL_BATCH_SIZE, filteredRows.length)
+                )
+              }
+              className="text-xs font-bold text-cyan hover:underline cursor-pointer"
             >
-              Previous
-            </Button>
-            <span className="min-w-[88px] text-center text-xs font-semibold text-text-secondary">
-              Page {page} / {totalPages}
+              Scroll down or click to load more ({filteredRows.length - visibleRows.length} remaining)
+            </button>
+          ) : filteredRows.length > 0 ? (
+            <span className="text-[11px] font-medium text-text-muted">
+              All countries loaded
             </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
-              disabled={page >= totalPages}
-            >
-              Next
-            </Button>
-          </div>
+          ) : null}
         </div>
       </div>
     </div>

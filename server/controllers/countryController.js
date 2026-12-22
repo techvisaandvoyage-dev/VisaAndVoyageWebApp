@@ -1149,6 +1149,16 @@ const updateCountry = async (req, res) => {
     const country = await findCountry(req.params.id);
     if (!country) return res.status(404).json({ success: false, message: 'Country not found' });
 
+    const prevCountrySnapshot = {
+      name: country.name,
+      isActive: country.isActive !== false,
+      visaType: country.visaType || 'Global default',
+      validity: country.validity || 'Global default',
+      processingDays: country.processingDays || 'Global default',
+      lengthOfStay: country.lengthOfStay || 'Global default',
+      entryType: country.entryType || 'Global default',
+    };
+
     if (name && name !== country.name) {
       country.slug = slugify(name);
     }
@@ -1338,6 +1348,48 @@ const updateCountry = async (req, res) => {
 
     await country.save();
     const settings = await getOrCreateSettings();
+
+    const countryChanges = [];
+    if (isActive !== undefined && prevCountrySnapshot.isActive !== Boolean(isActive)) {
+      countryChanges.push({
+        field: 'Website Status',
+        from: prevCountrySnapshot.isActive ? 'Active' : 'Hidden',
+        to: Boolean(isActive) ? 'Active' : 'Hidden',
+      });
+    }
+    if (visaType !== undefined && String(prevCountrySnapshot.visaType) !== String(country.visaType || 'Global default')) {
+      countryChanges.push({ field: 'Visa Type', from: prevCountrySnapshot.visaType, to: country.visaType || 'Global default' });
+    }
+    if (validity !== undefined && String(prevCountrySnapshot.validity) !== String(country.validity || 'Global default')) {
+      countryChanges.push({ field: 'Validity', from: prevCountrySnapshot.validity, to: country.validity || 'Global default' });
+    }
+    if (processingDays !== undefined && String(prevCountrySnapshot.processingDays) !== String(country.processingDays || 'Global default')) {
+      countryChanges.push({ field: 'Processing Days', from: prevCountrySnapshot.processingDays, to: country.processingDays || 'Global default' });
+    }
+    if (lengthOfStay !== undefined && String(prevCountrySnapshot.lengthOfStay) !== String(country.lengthOfStay || 'Global default')) {
+      countryChanges.push({ field: 'Length of Stay', from: prevCountrySnapshot.lengthOfStay, to: country.lengthOfStay || 'Global default' });
+    }
+    if (entryType !== undefined && String(prevCountrySnapshot.entryType) !== String(country.entryType || 'Global default')) {
+      countryChanges.push({ field: 'Entry Type', from: prevCountrySnapshot.entryType, to: country.entryType || 'Global default' });
+    }
+
+    res.locals.auditMeta = {
+      module: 'countries',
+      sectionKey: 'visa-details-table',
+      sectionLabel: 'Body → Cards → Country Visa Details',
+      action: isActive !== undefined && countryChanges.length === 1 && countryChanges[0].field === 'Website Status'
+        ? (Boolean(isActive) ? 'country.activated' : 'country.deactivated')
+        : 'country.updated',
+      summary:
+        isActive !== undefined && countryChanges.length === 1 && countryChanges[0].field === 'Website Status'
+          ? `${Boolean(isActive) ? 'Activated' : 'Hidden'} country ${country.name}`
+          : `Updated Visa Details for ${country.name}`,
+      targetType: 'Country',
+      targetId: String(country._id),
+      severity: 'important',
+      changes: countryChanges,
+    };
+
     res.json({
       success: true,
       country: resolveCountryDoc(country, settings),

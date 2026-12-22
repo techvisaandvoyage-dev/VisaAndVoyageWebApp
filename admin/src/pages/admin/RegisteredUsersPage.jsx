@@ -10,11 +10,16 @@ import {
   ChevronRight,
   X,
 } from "lucide-react";
-import { api } from "../../store/authStore";
+import { api, useAuthStore } from "../../store/authStore";
 import UserDetailsDrawer from "../../components/admin/UserDetailsDrawer";
 import ApplicationDetailsDrawer from "../../components/application/ApplicationDetailsDrawer";
 import ThemeSelect from "../../components/ui/ThemeSelect";
 import ProfileAvatar from "../../components/ui/ProfileAvatar";
+import {
+  ADMIN_ACTIVITY_SIGNAL_EVENT,
+  getSessionCutoff,
+  isUserNewlyRegistered,
+} from "../../utils/adminCollabClient";
 
 const EMPTY_COLUMN_FILTERS = {
   accountId: "",
@@ -65,6 +70,8 @@ const RegisteredUsersPage = ({
   showBackToAnalytics = true,
   onBackToAnalytics,
 }) => {
+  const adminUser = useAuthStore((s) => s.user);
+  const usersSessionCutoff = getSessionCutoff("users", adminUser?.email);
   const [users, setUsers] = useState([]);
   const [loadedFromApi, setLoadedFromApi] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -137,6 +144,16 @@ const RegisteredUsersPage = ({
     fetchUsers();
   }, [fetchUsers]);
 
+  useEffect(() => {
+    const onSignal = (e) => {
+      if (e?.detail?.kind === "new_user") {
+        fetchUsers({ silent: true });
+      }
+    };
+    window.addEventListener(ADMIN_ACTIVITY_SIGNAL_EVENT, onSignal);
+    return () => window.removeEventListener(ADMIN_ACTIVITY_SIGNAL_EVENT, onSignal);
+  }, [fetchUsers]);
+
   // Precompute fallback traveler counts from bookings per user so even before API restart it's accurate
   const bookingStatsByUser = useMemo(() => {
     const map = new Map();
@@ -170,7 +187,7 @@ const RegisteredUsersPage = ({
       return users.map((u) => {
         const bStats =
           bookingStatsByUser.get(String(u._id)) ||
-          bookingStatsByUser.get(String(u.email || "").toLowerCase());
+          (!u.isDeleted ? bookingStatsByUser.get(String(u.email || "").toLowerCase()) : null);
         return {
           ...u,
           profileImage: u.profileImage || fallbackAvatars[String(u._id)] || "",
@@ -182,7 +199,7 @@ const RegisteredUsersPage = ({
     const map = new Map();
     for (const b of bookings) {
       const u = b?.user && typeof b.user === "object" ? b.user : {};
-      const email = String(u.email || b?.email || b?.userEmail || "").trim().toLowerCase();
+      const email = String(u.email || u.deletedEmail || b?.email || b?.userEmail || "").trim().toLowerCase();
       const key = String(u._id || u.id || email || b?.userId || b?._id || "");
       if (!key) continue;
 
@@ -194,10 +211,12 @@ const RegisteredUsersPage = ({
           [b?.firstName || u.firstName, b?.lastName || u.lastName].filter(Boolean).join(" ").trim() ||
           b?.userName ||
           "Registered User",
-        email: u.email || b?.email || b?.userEmail || "",
-        phone: u.phone || b?.phone || "",
+        email: u.email || u.deletedEmail || b?.email || b?.userEmail || "",
+        phone: u.phone || u.deletedPhone || b?.phone || "",
         profileImage: u.profileImage || "",
         isVerified: Boolean(u.isVerified),
+        isDeleted: Boolean(u.isDeleted),
+        deletedAt: u.deletedAt || null,
         authProvider: "User Account",
         applicationsCount: 0,
         paidCount: 0,
@@ -221,6 +240,13 @@ const RegisteredUsersPage = ({
     [effectiveUsers]
   );
 
+  const deletedUsersCount = useMemo(
+    () => effectiveUsers.filter((u) => Boolean(u.isDeleted)).length,
+    [effectiveUsers]
+  );
+
+  const activeUsersCount = effectiveUsers.length - deletedUsersCount;
+
   const hasActiveColumnFilters = useMemo(
     () => Object.values(columnFilters).some((v) => v.trim() !== ""),
     [columnFilters]
@@ -238,11 +264,15 @@ const RegisteredUsersPage = ({
     const joinedFilter = columnFilters.joined.trim().toLowerCase();
 
     return effectiveUsers.filter((u) => {
+      const isDeleted = Boolean(u.isDeleted);
+      if (filterType === "active" && isDeleted) return false;
+      if (filterType === "deleted" && !isDeleted) return false;
       if (filterType === "with_apps" && (u.applicationsCount || 0) === 0) return false;
       if (filterType === "paid" && (u.paidCount || 0) === 0) return false;
 
       if (q) {
-        const matchesGlobal = `${u.name} ${u.email} ${u.phone} ${u.accountId || ""}`
+        const statusTag = isDeleted ? "deleted account" : "active";
+        const matchesGlobal = `${u.name} ${u.email} ${u.phone} ${u.accountId || ""} ${statusTag}`
           .toLowerCase()
           .includes(q);
         if (!matchesGlobal) return false;
@@ -253,8 +283,9 @@ const RegisteredUsersPage = ({
         if (!accountText.includes(accountIdFilter)) return false;
       }
 
-      if (userFilter && !String(u.name || "").toLowerCase().includes(userFilter)) {
-        return false;
+      if (userFilter) {
+        const userText = `${u.name || ""} ${isDeleted ? "deleted account" : "active"}`.toLowerCase();
+        if (!userText.includes(userFilter)) return false;
       }
 
       if (contactFilter) {
@@ -319,6 +350,11 @@ const RegisteredUsersPage = ({
             <span className="bg-[#eff4ff] text-[#2563eb] border border-[#cfe0ff] text-[12px] font-bold px-2.5 py-0.5 rounded-full">
               {effectiveUsers.length.toLocaleString("en-IN")} Registered
             </span>
+            {deletedUsersCount > 0 && (
+              <span className="bg-[#fef2f2] text-[#b91c1c] border border-[#fecaca] text-[12px] font-bold px-2.5 py-0.5 rounded-full">
+                {deletedUsersCount.toLocaleString("en-IN")} Deleted
+              </span>
+            )}
           </div>
           <p className="text-[13px] text-[#64748b] mt-0.5">
             Click any user to view their full profile and applications.
@@ -357,6 +393,8 @@ const RegisteredUsersPage = ({
               icon={Filter}
               options={[
                 { value: "all", label: `All Users (${effectiveUsers.length})` },
+                { value: "active", label: `Active Users (${activeUsersCount})` },
+                { value: "deleted", label: `Deleted Accounts (${deletedUsersCount})` },
                 { value: "with_apps", label: "With Applications" },
                 { value: "paid", label: `Paying Users (${paidUsersCount})` },
               ]}
@@ -443,7 +481,11 @@ const RegisteredUsersPage = ({
                   <tr
                     key={u._id}
                     onClick={() => setSelectedUser(u)}
-                    className="hover:bg-[#eff4ff]/50 transition-colors cursor-pointer group"
+                    className={`transition-colors cursor-pointer group ${
+                      u.isDeleted
+                        ? "bg-[#fffafa] hover:bg-[#fef2f2]/60"
+                        : "hover:bg-[#eff4ff]/50"
+                    }`}
                   >
                     <td className="px-3 py-3 font-mono text-[12px] text-[#64748b] whitespace-nowrap">
                       {u.accountId ? `#${u.accountId}` : "-"}
@@ -457,9 +499,39 @@ const RegisteredUsersPage = ({
                           sizeClass="w-9 h-9"
                           textClass="text-[12px]"
                         />
-                        <span className="text-[13px] font-semibold text-[#0b1220] group-hover:text-[#2563eb] transition-colors">
-                          {u.name}
-                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-[13px] font-semibold transition-colors ${
+                                u.isDeleted
+                                  ? "text-[#475569] group-hover:text-[#b91c1c]"
+                                  : "text-[#0b1220] group-hover:text-[#2563eb]"
+                              }`}
+                            >
+                              {u.name}
+                            </span>
+                            {!u.isDeleted && isUserNewlyRegistered(u, usersSessionCutoff) && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold bg-red-500 text-white tracking-wide uppercase">
+                                NEW
+                              </span>
+                            )}
+                            {u.isDeleted && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#fee2e2] text-[#b91c1c] border border-[#fecaca]">
+                                Deleted Account
+                              </span>
+                            )}
+                          </div>
+                          {u.isDeleted && u.deletedAt && (
+                            <p className="text-[11px] text-[#b91c1c]/80 mt-0.5">
+                              Deleted on{" "}
+                              {new Date(u.deletedAt).toLocaleDateString("en-IN", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </p>
+                          )}
+                        </div>
                       </div>
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
