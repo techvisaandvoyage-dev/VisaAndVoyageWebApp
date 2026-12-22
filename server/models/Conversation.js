@@ -6,6 +6,10 @@ const conversationSchema = new mongoose.Schema({
     ref: 'User',
     default: null
   },
+  guestSessionId: {
+    type: String,
+    default: ""
+  },
   userName: {
     type: String,
     required: true
@@ -93,6 +97,7 @@ const conversationSchema = new mongoose.Schema({
 
 conversationSchema.index({ updatedAt: -1 });
 conversationSchema.index({ userId: 1, hiddenFromUser: 1, updatedAt: -1 });
+conversationSchema.index({ guestSessionId: 1, hiddenFromUser: 1, updatedAt: -1 });
 conversationSchema.index({ userEmail: 1, hiddenFromUser: 1, updatedAt: -1 });
 conversationSchema.index({ unreadCount: 1 });
 

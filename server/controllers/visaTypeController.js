@@ -132,7 +132,7 @@ exports.createVisaType = async (req, res) => {
 
     const trimmedName = name.trim();
     const visibility = await resolveVisaTypeVisibility(req.body || {});
-    const existing = await VisaType.findOne({ name: { $regex: new RegExp(`^${trimmedName}$`, 'i') } });
+    const existing = await VisaType.findOne({ name: { $regex: new RegExp(`^${trimmedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } });
     if (existing) {
       const mergedVisibility = mergeVisaTypeVisibility(existing, visibility);
       existing.active = active !== undefined ? active : true;
@@ -172,7 +172,7 @@ exports.updateVisaType = async (req, res) => {
         return res.status(400).json({ success: false, message: 'Visa type name cannot be empty' });
       }
       const existing = await VisaType.findOne({ 
-        name: { $regex: new RegExp(`^${trimmedName}$`, 'i') }, 
+        name: { $regex: new RegExp(`^${trimmedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }, 
         _id: { $ne: req.params.id } 
       });
       if (existing) {

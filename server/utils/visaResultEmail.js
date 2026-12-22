@@ -17,7 +17,10 @@ const formatProfessionalVisaFilename = (travelerName, countryName, filePathOrNam
 };
 
 const signVisaDownloadToken = (applicationId, travelerNo) => {
-  const secret = process.env.JWT_SECRET || 'visavo-visa-dl';
+  const secret = String(process.env.JWT_SECRET || '').trim();
+  if (!secret) {
+    throw new Error('JWT_SECRET is required to sign visa download tokens');
+  }
   return crypto
     .createHmac('sha256', secret)
     .update(`${String(applicationId)}:${Number(travelerNo)}`)

@@ -56,12 +56,27 @@ router.post('/upload-image', protect, requireAdmin, requirePermission('testimoni
   }
 });
 
+const pickTestimonialFields = (body = {}) => {
+  const payload = {};
+  if (body.name !== undefined) payload.name = String(body.name || '').trim();
+  if (body.country !== undefined) payload.country = String(body.country || '').trim();
+  if (body.role !== undefined) payload.role = String(body.role || '').trim();
+  if (body.comment !== undefined) payload.comment = String(body.comment || '').trim();
+  if (body.image !== undefined) payload.image = String(body.image || '').trim();
+  if (body.rating !== undefined) {
+    const r = Number(body.rating);
+    if (Number.isFinite(r)) payload.rating = Math.min(5, Math.max(1, r));
+  }
+  if (body.isActive !== undefined) payload.isActive = Boolean(body.isActive);
+  return payload;
+};
+
 // @route   POST /api/testimonials
 // @desc    Create a new testimonial
 // @access  Private/Admin
 router.post('/', protect, requireAdmin, requirePermission('testimonials.manage'), invalidateTestimonials, async (req, res) => {
   try {
-    const newTestimonial = new Testimonial(req.body);
+    const newTestimonial = new Testimonial(pickTestimonialFields(req.body));
     const savedTestimonial = await newTestimonial.save();
     res.locals.auditMeta = {
       module: 'branding',
@@ -91,7 +106,7 @@ router.put('/:id', protect, requireAdmin, requirePermission('testimonials.manage
     const beforeTestimonial = await Testimonial.findById(req.params.id).lean();
     const updatedTestimonial = await Testimonial.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      pickTestimonialFields(req.body),
       { new: true, runValidators: true }
     );
     if (!updatedTestimonial) {

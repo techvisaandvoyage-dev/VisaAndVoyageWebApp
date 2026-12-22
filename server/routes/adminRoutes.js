@@ -159,8 +159,17 @@ const seoAssetUpload = multer({
 });
 const { protect, requireAdmin, requirePermission } = require('../middleware/authMiddleware');
 
+const rateLimit = require('express-rate-limit');
+const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many admin login attempts. Please try again later.' },
+});
+
 const adminAppsCache = cacheResponse({ namespace: 'adminApps', ttl: 60, l1Ttl: 10 });
-const adminSettingsCache = cacheResponse({ namespace: 'adminSettings', ttl: 300, l1Ttl: 30 });
+const adminSettingsCache = cacheResponse({ namespace: 'adminSettings', ttl: 300, l1Ttl: 30, perUser: true });
 const adminTxCache = cacheResponse({ namespace: 'adminTx', ttl: 60, l1Ttl: 10 });
 const adminFeesCache = cacheResponse({ namespace: 'adminFees', ttl: 300, l1Ttl: 30 });
 const adminCountriesCache = cacheResponse({ namespace: 'adminCountries', ttl: 300, l1Ttl: 30 });
@@ -169,7 +178,7 @@ const adminPagesCache = cacheResponse({ namespace: 'adminPages', ttl: 300, l1Ttl
 const adminBlogsCache = cacheResponse({ namespace: 'adminBlogs', ttl: 120, l1Ttl: 15 });
 
 router.use('/auth', require('./adminAuthRoutes'));
-router.post('/login', loginAdmin);
+router.post('/login', adminLoginLimiter, loginAdmin);
 router.put('/change-password', protect, requireAdmin, requirePermission('admins.manage'), changePassword);
 
 router.get('/applications', protect, requireAdmin, requirePermission('applications.view', 'applications.manage', 'applications.refund', 'analytics.view', 'users.view'), adminAppsCache, getAllApplications);

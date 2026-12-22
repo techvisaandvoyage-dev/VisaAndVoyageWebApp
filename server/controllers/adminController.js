@@ -1,12 +1,13 @@
 const Admin = require('../models/Admin');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { isEmailAuthorized } = require('../utils/adminOtpService');
 
 const ADMIN_SESSION_TTL_SECONDS = 24 * 60 * 60; // 24 hours
 
 // Helper to generate JWT (strict 24-hour expiration)
-const generateToken = (id) => {
-  return jwt.sign({ id: String(id), role: 'admin' }, process.env.JWT_SECRET, {
+const generateToken = (id, email) => {
+  return jwt.sign({ id: String(id), email: String(email || '').toLowerCase(), role: 'admin' }, process.env.JWT_SECRET, {
     expiresIn: ADMIN_SESSION_TTL_SECONDS
   });
 };
@@ -25,9 +26,14 @@ const loginAdmin = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Email and password are required' });
     }
 
+    const authorized = await isEmailAuthorized(email);
+    if (!authorized) {
+      return res.status(403).json({ success: false, message: 'Access Denied: Not an authorized administrator' });
+    }
+
     // Check for admin
     const admin = await Admin.findOne({ email });
-    if (!admin) {
+    if (!admin || admin.status === 'suspended') {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
 
@@ -43,7 +49,7 @@ const loginAdmin = async (req, res) => {
 
     res.json({
       success: true,
-      token: generateToken(admin._id),
+      token: generateToken(admin._id, admin.email),
       expiresAt,
       expiresInSeconds: ADMIN_SESSION_TTL_SECONDS,
       admin: {

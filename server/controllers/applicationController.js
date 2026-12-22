@@ -12,6 +12,7 @@ const {
   resolveEffectiveApplicationStatus,
 } = require('../utils/applicationStatus');
 const { emitCollabActivitySignal } = require('../utils/adminCollabHub');
+const { signApplicationUploadUrls } = require('../utils/uploadUrlSigner');
 
 const APPLICATION_ID_COUNTER = 'applicationId';
 const APPLICATION_ID_START = 1045601;
@@ -279,7 +280,7 @@ const serializeApplicationWithPricing = async (application, options = {}) => {
       discountAmount > 0 && Number(source.fee) > 0
         ? Number(source.fee)
         : Math.max(0, pricing.totalAmount - discountAmount);
-    return {
+    return signApplicationUploadUrls({
       ...source,
       serviceFeeTotal: pricing.serviceAmount,
       gstEnabled: pricing.gstEnabled,
@@ -288,12 +289,12 @@ const serializeApplicationWithPricing = async (application, options = {}) => {
       governmentFeePerTraveler: pricing.governmentFeePerTraveler,
       governmentFeeTotal: pricing.governmentFeeTotal,
       totalAmount: effectiveTotal,
-    };
+    });
   } catch {
-    return {
+    return signApplicationUploadUrls({
       ...source,
       totalAmount: Number(source.fee) || 0,
-    };
+    });
   }
 };
 
@@ -1063,7 +1064,7 @@ const appendApplicationDocuments = async (req, res) => {
 
     await application.save();
 
-    res.json({ success: true, application });
+    res.json({ success: true, application: await serializeApplicationWithPricing(application, { stripAdminInternal: true }) });
   } catch (error) {
     console.error('appendApplicationDocuments:', error);
     res.status(500).json({ success: false, message: 'Server error uploading documents' });
@@ -1097,8 +1098,7 @@ const submitApplication = async (req, res) => {
     const {
       firstName, lastName, email, passportNo, nationality,
       dob, travelDate, returnDate, countryId, countryName,
-      flagEmoji, visaType, fee, processingDays,
-      transactionId, paymentMethod, paymentStatus, requiredDocuments,
+      flagEmoji, visaType, processingDays,
       travelerNames: rawTravelerNames,
       travelers: rawTravelers,
       travellerCount: rawTravellerCount,
@@ -1108,6 +1108,7 @@ const submitApplication = async (req, res) => {
     const parsedProcessingDays = normalizeProcessingDays(processingDays);
 
     const count = Math.min(Math.max(1, parseInt(rawTravellerCount, 10) || 1), 20);
+    const pricing = await resolveCheckoutPricing(countryId, count);
     const { travelerSelections, travelerNames } = await normalizeTravelerSelections(
       rawTravelers,
       rawTravelerNames,
@@ -1130,15 +1131,14 @@ const submitApplication = async (req, res) => {
       countryName,
       flagEmoji,
       visaType,
-      fee: Number(fee) || 0, // Fallback to 0 if fee is not a number
+      fee: pricing.totalAmount,
       processingDays: parsedProcessingDays,
-      transactionId: transactionId || "pending",
-      paymentMethod: paymentMethod || "Razorpay",
-      paymentStatus: paymentStatus || 'completed',
+      transactionId: "pending",
+      paymentMethod: "Razorpay",
+      paymentStatus: 'pending_payment',
+      status: 'pending',
       documents: req.body.documents || [],
-      requiredDocuments: Array.isArray(requiredDocuments) && requiredDocuments.length
-        ? requiredDocuments
-        : ['passport'],
+      requiredDocuments: pricing.requiredDocuments,
       travellerCount: count,
       travelerNames,
       travelerSelections,
@@ -1328,7 +1328,7 @@ const updateApplicationByAdmin = async (req, res) => {
       };
     }
 
-    res.json({ success: true, application: updated });
+    res.json({ success: true, application: await serializeApplicationWithPricing(updated, { stripAdminInternal: true }) });
   } catch (error) {
     console.error('updateApplicationByAdmin:', error);
     res.status(500).json({ success: false, message: 'Server error updating application' });
@@ -1371,17 +1371,17 @@ const uploadApprovedVisaFile = async (req, res) => {
       sectionKey: 'applications',
       sectionLabel: 'Activity Center → Applications',
       action: 'application.visa_uploaded',
-      summary: `Uploaded visa for Traveler #${tNum} (${travelerDoc.travelerName || `Traveler ${tNum}`}) on Application #${application.applicationId || application._id}`,
+      summary: `Uploaded approved visa file on Application #${application.applicationId || application._id}`,
       targetType: 'Application',
       targetId: String(application.applicationId || application._id),
       severity: 'important',
       changes: [
-        { field: `Traveler #${tNum} Visa`, from: previousStatus, to: 'Approved + Visa Uploaded' },
+        { field: 'Application Visa', from: application.status || 'pending', to: 'Approved + Visa Uploaded' },
       ],
     };
 
     const populated = await Application.findById(application._id).populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone');
-    res.json({ success: true, application: populated });
+    res.json({ success: true, application: await serializeApplicationWithPricing(populated, { stripAdminInternal: true }) });
   } catch (error) {
     console.error('uploadApprovedVisaFile:', error);
     res.status(500).json({ success: false, message: 'Server error uploading visa file' });
@@ -1559,8 +1559,9 @@ const sendTravelerVisaResultEmail = async (req, res) => {
           console.warn(`Could not attach remote visa file for traveler ${t.tNo}:`, fetchErr.message);
         }
       } else {
-        const localAbs = path.join(__dirname, '..', t.visaFilePath.replace(/^\/+/, ''));
-        if (fs.existsSync(localAbs)) {
+        const cleanLocalRel = String(t.visaFilePath || '').split('?')[0].split('#')[0].replace(/^\/+/, '');
+        const localAbs = path.join(__dirname, '..', cleanLocalRel);
+        if (cleanLocalRel && fs.existsSync(localAbs)) {
           attachments.push({ filename: safeName, path: localAbs });
         }
       }
@@ -1673,8 +1674,9 @@ const downloadTravelerVisaFile = async (req, res) => {
       return res.send(Buffer.from(fileRes.data));
     }
 
-    const localAbs = path.join(__dirname, '..', visaPath.replace(/^\/+/, ''));
-    if (!fs.existsSync(localAbs)) {
+    const cleanLocalRel = visaPath.split('?')[0].split('#')[0].replace(/^\/+/, '');
+    const localAbs = path.join(__dirname, '..', cleanLocalRel);
+    if (!cleanLocalRel || !fs.existsSync(localAbs)) {
       return res.status(404).send('Visa file not found on server');
     }
     return res.download(localAbs, downloadName);
@@ -1902,10 +1904,31 @@ const downloadApplicationDocument = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Document path is required.' });
     }
 
-    const fileNameFromPath = decodeURIComponent(rawPath.split('/').pop() || 'document');
+    const cleanRawPath = rawPath.split('?')[0].split('#')[0];
+    const safeFilename = decodeURIComponent(cleanRawPath.split('/').pop() || 'document')
+      .replace(/["\r\n\\]/g, '_')
+      .slice(0, 180) || 'document';
 
-    if (/^https?:\/\//i.test(rawPath)) {
-      const response = await fetch(rawPath);
+    if (/^https?:\/\//i.test(cleanRawPath)) {
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(cleanRawPath);
+      } catch {
+        return res.status(400).json({ success: false, message: 'Invalid document URL.' });
+      }
+
+      const ALLOWED_REMOTE_HOSTS = new Set([
+        'storage.googleapis.com',
+        'firebasestorage.googleapis.com',
+      ]);
+      if (parsedUrl.protocol !== 'https:' || !ALLOWED_REMOTE_HOSTS.has(parsedUrl.hostname.toLowerCase())) {
+        return res.status(403).json({
+          success: false,
+          message: 'Remote document host is not allowed.',
+        });
+      }
+
+      const response = await fetch(parsedUrl.toString());
       if (!response.ok) {
         return res.status(response.status).json({
           success: false,
@@ -1916,11 +1939,11 @@ const downloadApplicationDocument = async (req, res) => {
       const contentType = response.headers.get('content-type') || 'application/octet-stream';
       const arrayBuffer = await response.arrayBuffer();
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Disposition', `attachment; filename="${fileNameFromPath}"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
       return res.send(Buffer.from(arrayBuffer));
     }
 
-    const normalizedPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+    const normalizedPath = cleanRawPath.startsWith('/') ? cleanRawPath : `/${cleanRawPath}`;
     if (!normalizedPath.startsWith('/uploads/')) {
       return res.status(400).json({
         success: false,
@@ -1930,14 +1953,14 @@ const downloadApplicationDocument = async (req, res) => {
 
     const uploadsRoot = path.resolve(__dirname, '..', 'uploads');
     const absoluteFilePath = path.resolve(__dirname, '..', normalizedPath.replace(/^\//, ''));
-    if (!absoluteFilePath.startsWith(uploadsRoot)) {
+    if (absoluteFilePath !== uploadsRoot && !absoluteFilePath.startsWith(uploadsRoot + path.sep)) {
       return res.status(400).json({ success: false, message: 'Invalid document path.' });
     }
     if (!fs.existsSync(absoluteFilePath)) {
       return res.status(404).json({ success: false, message: 'Document file not found.' });
     }
 
-    return res.download(absoluteFilePath, fileNameFromPath);
+    return res.download(absoluteFilePath, safeFilename);
   } catch (error) {
     console.error('downloadApplicationDocument:', error);
     return res.status(500).json({ success: false, message: 'Server error downloading document.' });

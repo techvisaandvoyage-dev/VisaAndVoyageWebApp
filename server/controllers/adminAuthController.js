@@ -59,7 +59,7 @@ const generateToken = (id, email, access = {}) => {
       permissions: Array.isArray(access.permissions) ? access.permissions : ['*'],
       name: access.name || '',
     },
-    process.env.JWT_SECRET || 'local_development_secret_key',
+    process.env.JWT_SECRET,
     { expiresIn: ADMIN_SESSION_TTL_SECONDS }
   );
 };
@@ -300,23 +300,15 @@ exports.verifyAdminOtp = async (req, res) => {
 };
 
 /**
- * @desc    Get allowed admin emails for public client pre-check
+ * @desc    Public pre-check endpoint (intentionally returns empty list so admin emails cannot be enumerated)
  * @route   GET /api/admin/auth/allowed-emails
  * @access  Public
  */
 exports.getPublicAllowedAdminEmails = async (req, res) => {
-  try {
-    const emails = await getAllowedAdminEmails();
-    return res.status(200).json({
-      success: true,
-      emails,
-    });
-  } catch (error) {
-    return res.status(200).json({
-      success: true,
-      emails: DEFAULT_ADMIN_EMAILS,
-    });
-  }
+  return res.status(200).json({
+    success: true,
+    emails: [],
+  });
 };
 
 /**

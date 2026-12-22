@@ -19,21 +19,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useAuthStore } from "../store/authStore";
 import Button from "../components/ui/Button";
 
-// Baseline of authorized Administrator emails
-const ALLOWED_ADMIN_EMAILS = [
-  "yashrajsingh28359@gmail.com",
-  "gauravajm@gmail.com",
-  "merakimovies@gmail.com",
-  "tech.visaandvoyage@gmail.com",
-];
-
 const Login = () => {
   const navigate = useNavigate();
   const {
     sendAdminOtp,
     resendAdminOtp,
     verifyAdminOtp,
-    getAllowedAdminEmails,
     clearError,
     sessionExpiredReason,
     clearSessionExpiredReason,
@@ -48,27 +39,9 @@ const Login = () => {
   const [resending, setResending] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
-  const [allowedEmails, setAllowedEmails] = useState(ALLOWED_ADMIN_EMAILS);
   const [cooldown, setCooldown] = useState(0);
 
   const otpInputRef = useRef(null);
-
-  // Sync dynamic authorized emails from backend on mount
-  useEffect(() => {
-    let mounted = true;
-    const fetchWhitelist = async () => {
-      try {
-        const emails = await getAllowedAdminEmails();
-        if (mounted && Array.isArray(emails) && emails.length > 0) {
-          setAllowedEmails(Array.from(new Set([...ALLOWED_ADMIN_EMAILS, ...emails])));
-        }
-      } catch (_) {}
-    };
-    fetchWhitelist();
-    return () => {
-      mounted = false;
-    };
-  }, [getAllowedAdminEmails]);
 
   // Countdown timer for Resend OTP
   useEffect(() => {
@@ -104,14 +77,6 @@ const Login = () => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(cleanEmail)) {
       setErrorMsg("Please enter a valid email address.");
-      return;
-    }
-
-    // STRICT Whitelist validation: Only authorized emails are allowed
-    if (allowedEmails.length > 0 && !allowedEmails.includes(cleanEmail)) {
-      setErrorMsg(
-        "Access Denied: This email is not authorized for Admin access. Only whitelisted administrators are permitted."
-      );
       return;
     }
 

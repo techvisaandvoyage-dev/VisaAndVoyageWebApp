@@ -110,10 +110,11 @@ const getAdminPages = async (req, res) => {
     if (template && PAGE_TEMPLATES.has(template)) query.template = template;
     if (footerSection) query.footerSection = footerSection;
     if (search) {
+      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { slug: { $regex: search, $options: 'i' } },
-        { summary: { $regex: search, $options: 'i' } },
+        { title: { $regex: escapedSearch, $options: 'i' } },
+        { slug: { $regex: escapedSearch, $options: 'i' } },
+        { summary: { $regex: escapedSearch, $options: 'i' } },
       ];
     }
 

@@ -1,3 +1,39 @@
+const crypto = require('crypto');
+
+const verifyGoogleWebhookSecret = (req, res, next) => {
+  const expectedSecret = String(process.env.GOOGLE_WEBHOOK_SECRET || '').trim();
+  if (!expectedSecret) {
+    return res.status(503).json({
+      success: false,
+      message: 'Google webhook is disabled until GOOGLE_WEBHOOK_SECRET is configured on the server.',
+    });
+  }
+
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const headerSecret = String(req.headers['x-webhook-secret'] || '').trim();
+  const bodySecret = String(req.body?.webhookSecret || '').trim();
+  const providedSecret = headerSecret || bearerToken || bodySecret;
+
+  if (!providedSecret) {
+    return res.status(401).json({ success: false, message: 'Missing webhook authentication secret' });
+  }
+
+  const expectedBuf = Buffer.from(expectedSecret, 'utf8');
+  const providedBuf = Buffer.from(providedSecret, 'utf8');
+  if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+    return res.status(401).json({ success: false, message: 'Invalid webhook authentication secret' });
+  }
+
+  const configuredSpreadsheetId = String(process.env.SPREADSHEET_ID || '').trim();
+  const incomingSpreadsheetId = String(req.body?.spreadsheetId || '').trim();
+  if (configuredSpreadsheetId && incomingSpreadsheetId && incomingSpreadsheetId !== configuredSpreadsheetId) {
+    return res.status(403).json({ success: false, message: 'Spreadsheet ID mismatch' });
+  }
+
+  return next();
+};
+
 const validateGoogleWebhook = (req, res, next) => {
   const {
     spreadsheetId,
@@ -50,5 +86,6 @@ const validateGoogleWebhook = (req, res, next) => {
 };
 
 module.exports = {
+  verifyGoogleWebhookSecret,
   validateGoogleWebhook
 };

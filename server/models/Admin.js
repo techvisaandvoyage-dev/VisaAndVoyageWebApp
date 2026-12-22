@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const AdminSchema = new mongoose.Schema({
   email: {
@@ -50,7 +51,7 @@ const AdminSchema = new mongoose.Schema({
   password: {
     type: String,
     required: false,
-    default: () => bcrypt.hashSync(Math.random().toString(36).slice(2) + Date.now(), 10)
+    default: () => bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10)
   },
   passwordChangedAt: {
     type: Date,

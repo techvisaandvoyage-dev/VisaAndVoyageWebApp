@@ -1,7 +1,11 @@
 const crypto = require('crypto');
 
 function getViewSalt() {
-  return process.env.VIEW_TRACKING_SALT || process.env.JWT_SECRET || 'visa-blog-views';
+  const salt = process.env.VIEW_TRACKING_SALT || process.env.JWT_SECRET;
+  if (!salt) {
+    throw new Error('VIEW_TRACKING_SALT or JWT_SECRET is required');
+  }
+  return salt;
 }
 
 /**

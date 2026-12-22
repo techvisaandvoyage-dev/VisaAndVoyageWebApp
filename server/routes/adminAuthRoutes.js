@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const { protect, requireAdmin, requirePermission } = require('../middleware/authMiddleware');
 const { cacheResponse, invalidateOnSuccess } = require('../middleware/cache');
@@ -19,10 +20,26 @@ const {
   getAdminSession,
 } = require('../controllers/adminAuthController');
 
+const adminOtpSendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many admin OTP requests. Please try again later.' },
+});
+
+const adminOtpVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many admin verification attempts. Please try again later.' },
+});
+
 // Public routes for Admin Login with OTP
-router.post('/send-otp', sendAdminOtp);
-router.post('/resend-otp', resendAdminOtp);
-router.post('/verify-otp', verifyAdminOtp);
+router.post('/send-otp', adminOtpSendLimiter, sendAdminOtp);
+router.post('/resend-otp', adminOtpSendLimiter, resendAdminOtp);
+router.post('/verify-otp', adminOtpVerifyLimiter, verifyAdminOtp);
 router.get('/allowed-emails', getPublicAllowedAdminEmails);
 
 // Protected routes for Authorized Admin Email & RBAC Management

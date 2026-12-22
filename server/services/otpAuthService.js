@@ -173,8 +173,8 @@ const getCompatiblePriority = (settings, identifierType, requestedChannel) => {
 const generateOtp = (length) => {
   const digits = normalizeOtpLength(length);
   const min = digits === 4 ? 1000 : 100000;
-  const max = digits === 4 ? 9000 : 900000;
-  return String(Math.floor(min + Math.random() * max));
+  const max = digits === 4 ? 10000 : 1000000;
+  return String(crypto.randomInt(min, max));
 };
 
 const sendWhatsappOtp = async (phoneKey, otp, settings) => {

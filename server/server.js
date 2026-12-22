@@ -3,6 +3,8 @@ const dotenv = require('dotenv');
 const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const path = require('path');
 const connectDB = require('./config/db');
 const { getDbStatus } = require('./config/db');
@@ -11,6 +13,7 @@ const validateEnv = require('./utils/validateEnv');
 const errorHandler = require('./middleware/errorHandler');
 const { initRedis, getRedisStatus, closeRedis } = require('./config/redis');
 const { cacheResponse, invalidateOnSuccess } = require('./middleware/cache');
+const { isProtectedUploadPath, verifyProtectedUploadRequest } = require('./utils/uploadUrlSigner');
 
 // ── 1. Load environment ────────────────────────────────────────────────────────
 // Load env from root directory (for Hostinger/cPanel deployments) and server/ directory
@@ -57,32 +60,32 @@ app.use(helmet({
 }));
 app.use(helmet.crossOriginResourcePolicy({ policy: "cross-origin" }));
 
-app.use(
-  cors({
-    origin: function (origin, callback) {
-      // Allow requests with no origin, like curl, Postman, mobile apps, server-to-server, and health checks
-      if (!origin) {
-        return callback(null, true);
-      }
+const corsOptions = {
+  origin: function (origin, callback) {
+    // Allow requests with no origin, like curl, Postman, mobile apps, server-to-server, and health checks
+    if (!origin) {
+      return callback(null, true);
+    }
 
-      const normalizedOrigin = origin.trim().replace(/\/$/, "");
+    const normalizedOrigin = origin.trim().replace(/\/$/, "");
 
-      if (allowedOrigins.includes(normalizedOrigin)) {
-        return callback(null, true);
-      }
+    if (allowedOrigins.includes(normalizedOrigin)) {
+      return callback(null, true);
+    }
 
-      logger.warn(`Blocked by CORS: ${JSON.stringify(origin)} (length: ${origin.length})`);
-      return callback(null, false);
-    },
-    credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "x-auth-token"],
-    maxAge: 86400
-  })
-);
+    logger.warn(`Blocked by CORS: ${JSON.stringify(origin)} (length: ${origin.length})`);
+    return callback(null, false);
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "x-auth-token", "x-guest-chat-token"],
+  maxAge: 86400
+};
 
-app.options(/(.*)/, cors());
-app.use(express.json({ limit: '50mb' }));
+app.use(cors(corsOptions));
+
+app.options(/(.*)/, cors(corsOptions));
+app.use(express.json({ limit: '10mb' }));
 
 // ── Health Check Routes ────────────────────────────────────────────────────────
 const formatUptime = (seconds) => {
@@ -152,6 +155,33 @@ app.use((req, res, next) => {
     }
   });
   next();
+});
+
+// Protect sensitive uploaded documents & visa files from unauthenticated direct access
+app.use('/uploads', (req, res, next) => {
+  const fullUploadPath = `/uploads${req.path || ''}`;
+  if (!isProtectedUploadPath(fullUploadPath)) {
+    return next();
+  }
+
+  if (verifyProtectedUploadRequest(fullUploadPath, req.query)) {
+    return next();
+  }
+
+  const authHeader = String(req.headers.authorization || '').trim();
+  if (authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      if (decoded && decoded.role === 'admin') {
+        return next();
+      }
+    } catch {
+      // fall through to 403
+    }
+  }
+
+  return res.status(403).json({ success: false, message: 'Access denied' });
 });
 
 // Static uploads
@@ -286,7 +316,93 @@ const Application = require('./models/Application');
 const Settings = require('./models/Settings');
 
 const generateTicketId = () =>
-  `TKT-${Date.now().toString().slice(-4)}${Math.floor(10 + Math.random() * 90)}`;
+  `TKT-${Date.now().toString().slice(-4)}${crypto.randomInt(10, 100)}`;
+
+const User = require('./models/User');
+
+const signGuestChatToken = (guestSessionId, email) => {
+  return jwt.sign(
+    { kind: 'guest_chat', guestSessionId: String(guestSessionId), email: String(email || '').toLowerCase() },
+    process.env.JWT_SECRET,
+    { expiresIn: '30d' }
+  );
+};
+
+const verifyGuestChatToken = (req) => {
+  const rawToken = String(
+    req.headers['x-guest-chat-token'] || req.query?.guestToken || req.body?.guestToken || ''
+  ).trim();
+  if (!rawToken) return null;
+  try {
+    const decoded = jwt.verify(rawToken, process.env.JWT_SECRET);
+    if (decoded?.kind === 'guest_chat' && decoded?.guestSessionId) {
+      return {
+        guestSessionId: String(decoded.guestSessionId),
+        email: String(decoded.email || '').trim().toLowerCase(),
+      };
+    }
+  } catch {
+    // invalid or expired guest chat token
+  }
+  return null;
+};
+
+const resolveClientChatIdentity = async (req) => {
+  if (req.user?.id) {
+    let dbEmail = String(req.user.email || '').trim().toLowerCase();
+    let dbName = String(req.user.name || '').trim();
+    let dbPhone = String(req.user.phone || '').trim();
+    if (!dbEmail && req.user.role !== 'admin') {
+      const userDoc = await User.findById(req.user.id).select('email name phone').lean();
+      if (userDoc) {
+        dbEmail = String(userDoc.email || '').trim().toLowerCase();
+        dbName = dbName || String(userDoc.name || '').trim();
+        dbPhone = dbPhone || String(userDoc.phone || '').trim();
+      }
+    }
+    return {
+      isAuthenticated: true,
+      userId: String(req.user.id),
+      email: dbEmail,
+      name: dbName,
+      phone: dbPhone,
+      guestSessionId: null,
+    };
+  }
+
+  const guest = verifyGuestChatToken(req);
+  return {
+    isAuthenticated: false,
+    userId: null,
+    email: guest?.email || '',
+    name: '',
+    phone: '',
+    guestSessionId: guest?.guestSessionId || null,
+  };
+};
+
+const canAccessConversation = (convo, identity) => {
+  if (!convo || !identity) return false;
+  if (identity.isAuthenticated) {
+    if (convo.userId && String(convo.userId) === String(identity.userId)) {
+      return true;
+    }
+    if (
+      !convo.userId &&
+      !convo.guestSessionId &&
+      identity.email &&
+      String(convo.userEmail || '').trim().toLowerCase() === identity.email
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return Boolean(
+    identity.guestSessionId &&
+    !convo.userId &&
+    convo.guestSessionId === identity.guestSessionId
+  );
+};
 
 // Helper to construct a standard virtual conversation payload exactly matching the UI expectation
 const mapConversation = async (convo) => {
@@ -494,25 +610,29 @@ app.use(
 
 // ── USER-SIDE NEW CHAT API ENDPOINTS ───────────────────────────────────────
 
-// 1. GET /api/chat/my-conversation (Uses auth token if present, or email query fallback)
+// 1. GET /api/chat/my-conversation (Authenticated user or verified guest token)
 app.get('/api/chat/my-conversation', optionalAuth, async (req, res) => {
   try {
+    const identity = await resolveClientChatIdentity(req);
     let convo = null;
-    const emailAddress = req.query.email || (req.user ? req.user.email : null);
-    if (req.user) {
+    if (identity.isAuthenticated) {
       convo = await Conversation.findOne({
         hiddenFromUser: { $ne: true },
         $or: [
-          { userId: req.user.id },
-          ...(emailAddress ? [{ userEmail: emailAddress }] : [])
+          { userId: identity.userId },
+          ...(identity.email ? [{ userId: null, guestSessionId: { $in: ['', null] }, userEmail: identity.email }] : [])
         ]
       });
       if (convo && !convo.userId) {
-        convo.userId = req.user.id;
+        convo.userId = identity.userId;
         await convo.save();
       }
-    } else if (emailAddress) {
-      convo = await Conversation.findOne({ hiddenFromUser: { $ne: true }, userEmail: emailAddress });
+    } else if (identity.guestSessionId) {
+      convo = await Conversation.findOne({
+        hiddenFromUser: { $ne: true },
+        userId: null,
+        guestSessionId: identity.guestSessionId,
+      });
     }
 
     if (convo) {
@@ -527,7 +647,7 @@ app.get('/api/chat/my-conversation', optionalAuth, async (req, res) => {
   }
 });
 
-// 2. POST /api/chat/message (Creates or reuses conversation, posts user message)
+// 2. POST /api/chat/message (Creates or reuses scoped conversation, posts user message)
 app.post('/api/chat/message', optionalAuth, async (req, res) => {
   const { text, name, email, phone } = req.body;
   if (!text) {
@@ -535,43 +655,53 @@ app.post('/api/chat/message', optionalAuth, async (req, res) => {
   }
 
   try {
-    const rawEmail = email || req.query.email || (req.user ? req.user.email : null);
+    const identity = await resolveClientChatIdentity(req);
+    const rawEmail = identity.isAuthenticated ? (identity.email || email) : (identity.email || email);
     const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
-    if (!emailAddress) {
+    if (!emailAddress && !identity.isAuthenticated) {
       return res.status(400).json({ success: false, message: "Email required" });
     }
-    const emailRegex = new RegExp(`^${emailAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
 
     let convo = null;
-    if (req.user) {
+    let issuedGuestToken = null;
+    if (identity.isAuthenticated) {
       convo = await Conversation.findOne({
         hiddenFromUser: { $ne: true },
         $or: [
-          { userId: req.user.id },
-          { userEmail: emailAddress }
+          { userId: identity.userId },
+          ...(emailAddress ? [{ userId: null, guestSessionId: { $in: ['', null] }, userEmail: emailAddress }] : [])
         ]
       });
 
       if (!convo) {
         convo = new Conversation({
-          userId: req.user.id,
-          userName: name || "Logged-in User",
-          userEmail: emailAddress,
-          userPhone: phone || "Not provided",
+          userId: identity.userId,
+          userName: identity.name || name || "Logged-in User",
+          userEmail: emailAddress || `${identity.userId}@user.visavo.in`,
+          userPhone: identity.phone || phone || "Not provided",
           lastMessage: text,
           unreadCount: 0,
           active: true
         });
       } else {
-        if (!convo.userId) convo.userId = req.user.id;
+        if (!convo.userId) convo.userId = identity.userId;
         if (name) convo.userName = name;
         if (phone) convo.userPhone = phone;
       }
     } else {
-      convo = await Conversation.findOne({ hiddenFromUser: { $ne: true }, userEmail: emailAddress });
+      let guestSessionId = identity.guestSessionId;
+      if (guestSessionId) {
+        convo = await Conversation.findOne({
+          hiddenFromUser: { $ne: true },
+          userId: null,
+          guestSessionId,
+        });
+      }
       if (!convo) {
+        guestSessionId = guestSessionId || crypto.randomUUID();
         convo = new Conversation({
           userId: null,
+          guestSessionId,
           userName: name || "Anonymous Guest",
           userEmail: emailAddress,
           userPhone: phone || "Not provided",
@@ -579,6 +709,7 @@ app.post('/api/chat/message', optionalAuth, async (req, res) => {
           unreadCount: 0,
           active: true
         });
+        issuedGuestToken = signGuestChatToken(guestSessionId, emailAddress);
       } else {
         if (name) convo.userName = name;
         if (phone) convo.userPhone = phone;
@@ -594,14 +725,18 @@ app.post('/api/chat/message', optionalAuth, async (req, res) => {
     const msg = new Message({
       conversationId: convo._id,
       senderType: "user",
-      senderId: req.user ? req.user.id : "guest",
+      senderId: identity.isAuthenticated ? identity.userId : "guest",
       text,
       read: false
     });
     await msg.save();
 
     const mapped = await mapConversation(convo);
-    res.json({ success: true, conversation: mapped });
+    res.json({
+      success: true,
+      conversation: mapped,
+      ...(issuedGuestToken ? { guestToken: issuedGuestToken } : {}),
+    });
   } catch (err) {
     logger.error("Error sending user message:", err);
     res.status(500).json({ success: false, message: "Server error" });
@@ -793,95 +928,105 @@ app.post('/api/support/conversations/:id', protect, requireAdmin, requirePermiss
 
 app.post('/api/support/conversations/:id/messages', optionalAuth, async (req, res) => {
   const { id } = req.params;
-  const { sender, text, name, email, phone } = req.body;
+  const { text, name, email, phone } = req.body;
+  const sender = 'user'; // Always enforce user role on client-facing endpoint
   if (!text) return res.status(400).json({ success: false, message: "Text is required" });
 
   try {
-    const rawEmail = email || req.query.email || (req.user ? req.user.email : null);
+    const identity = await resolveClientChatIdentity(req);
+    const rawEmail = identity.isAuthenticated ? (identity.email || email) : (identity.email || email);
     const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
-    if (!emailAddress) {
+    if (!emailAddress && !identity.isAuthenticated) {
       return res.status(400).json({ success: false, message: "Email required" });
     }
-    const emailRegex = new RegExp(`^${emailAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
 
     let convo = null;
+    let issuedGuestToken = null;
     const isNew = !id || id === "new" || id === "undefined";
-    
+
     if (!isNew && id.match(/^[0-9a-fA-F]{24}$/)) {
-      convo = await Conversation.findById(id);
+      const candidate = await Conversation.findById(id);
+      if (candidate) {
+        if (!canAccessConversation(candidate, identity)) {
+          return res.status(403).json({ success: false, message: "Not authorized to access this conversation." });
+        }
+        convo = candidate;
+      }
     }
-    
+
     if (!convo && !isNew) {
-      if (req.user) {
+      if (identity.isAuthenticated) {
         convo = await Conversation.findOne({
           hiddenFromUser: { $ne: true },
           status: { $ne: 'RESOLVED' },
           $or: [
-            { userId: req.user.id },
-            { userEmail: emailRegex }
+            { userId: identity.userId },
+            ...(emailAddress ? [{ userId: null, guestSessionId: { $in: ['', null] }, userEmail: emailAddress }] : [])
           ]
         }).sort({ updatedAt: -1 });
-      } else {
+      } else if (identity.guestSessionId) {
         convo = await Conversation.findOne({
           hiddenFromUser: { $ne: true },
           status: { $ne: 'RESOLVED' },
-          userEmail: emailRegex
+          userId: null,
+          guestSessionId: identity.guestSessionId,
         }).sort({ updatedAt: -1 });
       }
     }
 
     if (!convo) {
+      const guestSessionId = identity.isAuthenticated
+        ? ""
+        : (identity.guestSessionId || crypto.randomUUID());
       convo = new Conversation({
-        userId: req.user ? req.user.id : null,
-        userName: name || "Anonymous User",
-        userEmail: emailAddress,
-        userPhone: phone || "Not provided",
+        userId: identity.isAuthenticated ? identity.userId : null,
+        guestSessionId,
+        userName: identity.name || name || "Anonymous User",
+        userEmail: emailAddress || `${identity.userId}@user.visavo.in`,
+        userPhone: identity.phone || phone || "Not provided",
         ticketId: generateTicketId(),
         subject: text.startsWith("APP_SELECT_") ? "Application Inquiry" : String(text).trim().slice(0, 60),
         lastMessage: text,
         unreadCount: 0,
         active: true
       });
+      if (!identity.isAuthenticated && !identity.guestSessionId) {
+        issuedGuestToken = signGuestChatToken(guestSessionId, emailAddress);
+      }
     } else {
-      if (req.user && !convo.userId) convo.userId = req.user.id;
+      if (identity.isAuthenticated && !convo.userId) convo.userId = identity.userId;
       if (!convo.ticketId) convo.ticketId = generateTicketId();
-      if ((!convo.subject || convo.subject === "Support Inquiry") && sender === "user" && !text.startsWith("APP_SELECT_")) {
+      if ((!convo.subject || convo.subject === "Support Inquiry") && !text.startsWith("APP_SELECT_")) {
         convo.subject = String(text).trim().slice(0, 60);
       }
-      if (sender === "user" && convo.status === "RESOLVED") {
+      if (convo.status === "RESOLVED") {
         return res.status(400).json({ success: false, message: "This ticket is already resolved." });
       }
       if (name) convo.userName = name;
       if (phone) convo.userPhone = phone;
     }
 
-    if (sender === "user") {
-      convo.messageCount = (convo.messageCount || 0) + 1;
-      convo.unreadCount += 1;
-      convo.active = true;
-      convo.adminTyping = false;
-      convo.adminTypingAt = null;
-    } else {
-      convo.unreadCount = 0;
-      convo.adminTyping = false;
-      convo.adminTypingAt = null;
-    }
+    convo.messageCount = (convo.messageCount || 0) + 1;
+    convo.unreadCount += 1;
+    convo.active = true;
+    convo.adminTyping = false;
+    convo.adminTypingAt = null;
     convo.lastMessage = text;
     convo.updatedAt = new Date();
     await convo.save();
 
     const userMsg = new Message({
       conversationId: convo._id,
-      senderType: sender === "user" ? "user" : "admin",
-      senderId: req.user ? req.user.id : (sender === "user" ? "guest" : "admin"),
+      senderType: "user",
+      senderId: identity.isAuthenticated ? identity.userId : "guest",
       text,
-      read: sender !== "user"
+      read: false
     });
     await userMsg.save();
 
     let aiMessage = null;
 
-    if (sender === "user" && (!convo.status || convo.status === "AI_PENDING")) {
+    if (!convo.status || convo.status === "AI_PENDING") {
       const lowerText = text.toLowerCase();
       const chatSettingsDoc = await Settings.findOne().select("customerChatQuickTabs").lean();
       const configuredTabs =
@@ -907,16 +1052,8 @@ app.post('/api/support/conversations/:id/messages', optionalAuth, async (req, re
         /(human|agent|executive|talk to human|representative|real person)/i.test(lowerText);
 
       const findUserApplications = async () => {
-        const filters = [];
-        if (convo.userId) {
-          filters.push({ user: convo.userId });
-        }
-        const safeEmail = String(convo.userEmail || "").trim();
-        if (safeEmail && !safeEmail.endsWith("@phone.visavo.in")) {
-          filters.push({ email: new RegExp(`^${safeEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
-        }
-        if (filters.length === 0) return [];
-        return Application.find(filters.length === 1 ? filters[0] : { $or: filters }).sort({ createdAt: -1 });
+        if (!identity.isAuthenticated) return [];
+        return Application.find({ user: identity.userId }).sort({ createdAt: -1 });
       };
 
       if (matchedTab?.actionType === "custom_reply") {
@@ -966,13 +1103,20 @@ app.post('/api/support/conversations/:id/messages', optionalAuth, async (req, re
         let isAppSelect = false;
 
         if (text.startsWith("APP_SELECT_")) {
-          const selectedAppId = text.replace("APP_SELECT_", "");
-          isAppSelect = true;
-          convo.selectedApplicationId = selectedAppId;
-          processingText = convo.pendingQuestion || "check status";
-          convo.pendingQuestion = "";
-          await convo.save();
-          isAppIntent = true; // Force into the app intent flow
+          if (!identity.isAuthenticated) {
+            convo.selectedApplicationId = null;
+          } else {
+            const selectedAppId = text.replace("APP_SELECT_", "").trim();
+            const ownedApp = await Application.findOne({ applicationId: selectedAppId, user: identity.userId }).select("applicationId").lean();
+            if (ownedApp) {
+              isAppSelect = true;
+              convo.selectedApplicationId = ownedApp.applicationId;
+              processingText = convo.pendingQuestion || "check status";
+              convo.pendingQuestion = "";
+              await convo.save();
+              isAppIntent = true; // Force into the app intent flow
+            }
+          }
         } else if (isChangeApp) {
           convo.selectedApplicationId = null;
           await convo.save();
@@ -1056,8 +1200,10 @@ app.post('/api/support/conversations/:id/messages', optionalAuth, async (req, re
               });
             }
           } else {
-            // Context-aware response
-            const app = await Application.findOne({ applicationId: convo.selectedApplicationId });
+            // Context-aware response (strictly verify application belongs to authenticated user)
+            const app = identity.isAuthenticated
+              ? await Application.findOne({ applicationId: convo.selectedApplicationId, user: identity.userId })
+              : null;
             if (!app) {
               convo.selectedApplicationId = null;
               await convo.save();
@@ -1253,6 +1399,7 @@ app.post('/api/support/conversations/:id/messages', optionalAuth, async (req, re
     res.json({ 
       success: true, 
       conversation: mapped,
+      ...(issuedGuestToken ? { guestToken: issuedGuestToken } : {}),
       message: {
         id: userMsg._id.toString(),
         sender: userMsg.senderType,
@@ -1270,8 +1417,12 @@ app.post('/api/support/conversations/:id/messages', optionalAuth, async (req, re
 
 app.post('/api/support/conversations/:id/human-request', optionalAuth, async (req, res) => {
   try {
+    const identity = await resolveClientChatIdentity(req);
     const convo = await Conversation.findById(req.params.id);
     if (!convo) return res.status(404).json({ success: false, message: "Conversation not found" });
+    if (!canAccessConversation(convo, identity)) {
+      return res.status(403).json({ success: false, message: "Not authorized to modify this conversation" });
+    }
 
     convo.status = "HUMAN_PENDING";
     convo.humanRequested = true;
@@ -1303,27 +1454,24 @@ app.get(
       namespace: 'supportChat',
       ttl: 60,
       l1Ttl: 15,
-      perUser: Boolean(req.user?.id),
+      perUser: true,
     })(req, res, next),
   async (req, res) => {
     try {
-      const isGuestMode = req.query.guest === "1";
-      const effectiveUser = isGuestMode ? null : req.user;
-      const rawEmail = req.query.email || (effectiveUser ? effectiveUser.email : null);
-      const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
-      if (!emailAddress && !effectiveUser) {
-        return res.status(400).json({ success: false, message: "Email required" });
+      const identity = await resolveClientChatIdentity(req);
+      if (!identity.isAuthenticated && !identity.guestSessionId) {
+        return res.json({ success: true, tickets: [] });
       }
 
-      const filter = effectiveUser
+      const filter = identity.isAuthenticated
         ? {
             hiddenFromUser: { $ne: true },
             $or: [
-              { userId: effectiveUser.id },
-              ...(emailAddress ? [{ userEmail: emailAddress }] : []),
+              { userId: identity.userId },
+              ...(identity.email ? [{ userId: null, guestSessionId: { $in: ['', null] }, userEmail: identity.email }] : []),
             ],
           }
-        : { hiddenFromUser: { $ne: true }, userEmail: emailAddress };
+        : { hiddenFromUser: { $ne: true }, userId: null, guestSessionId: identity.guestSessionId };
 
       const convos = await Conversation.find(filter).sort({ updatedAt: -1 }).limit(30).lean();
       if (!convos.length) {
@@ -1380,26 +1528,39 @@ app.get(
 
 app.post('/api/support/conversations/client/tickets', optionalAuth, async (req, res) => {
   try {
+    const identity = await resolveClientChatIdentity(req);
     const { name, email, phone, subject } = req.body || {};
-    const rawEmail = email || req.query.email || (req.user ? req.user.email : null);
+    const rawEmail = identity.isAuthenticated ? (identity.email || email) : (identity.email || email);
     const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
-    if (!emailAddress && !req.user) {
+    if (!emailAddress && !identity.isAuthenticated) {
       return res.status(400).json({ success: false, message: "Email required" });
     }
-    const emailRegex = emailAddress
-      ? new RegExp(`^${emailAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i")
-      : null;
 
-    const activeFilter = req.user
-      ? {
-          hiddenFromUser: { $ne: true },
-          status: { $ne: "RESOLVED" },
-          $or: [
-            { userId: req.user.id },
-            ...(emailRegex ? [{ userEmail: emailRegex }] : [])
-          ]
-        }
-      : { hiddenFromUser: { $ne: true }, status: { $ne: "RESOLVED" }, userEmail: emailRegex };
+    let guestSessionId = "";
+    let issuedGuestToken = null;
+    let activeFilter;
+
+    if (identity.isAuthenticated) {
+      activeFilter = {
+        hiddenFromUser: { $ne: true },
+        status: { $ne: "RESOLVED" },
+        $or: [
+          { userId: identity.userId },
+          ...(emailAddress ? [{ userId: null, guestSessionId: { $in: ['', null] }, userEmail: emailAddress }] : [])
+        ]
+      };
+    } else {
+      guestSessionId = identity.guestSessionId || crypto.randomUUID();
+      if (!identity.guestSessionId) {
+        issuedGuestToken = signGuestChatToken(guestSessionId, emailAddress);
+      }
+      activeFilter = {
+        hiddenFromUser: { $ne: true },
+        status: { $ne: "RESOLVED" },
+        userId: null,
+        guestSessionId,
+      };
+    }
 
     const existingOpen = await Conversation.findOne(activeFilter).sort({ updatedAt: -1 });
     if (existingOpen) {
@@ -1409,14 +1570,16 @@ app.post('/api/support/conversations/client/tickets', optionalAuth, async (req, 
         code: "OPEN_TICKET_EXISTS",
         message: `You already have an active ticket (#${mappedExisting.ticketId}). Please wait until it is resolved before creating a new one.`,
         existingTicket: mappedExisting,
+        ...(issuedGuestToken ? { guestToken: issuedGuestToken } : {}),
       });
     }
 
     const convo = new Conversation({
-      userId: req.user ? req.user.id : null,
-      userName: name || (req.user ? req.user.name : null) || "Customer",
-      userEmail: emailAddress,
-      userPhone: phone || (req.user ? req.user.phone : null) || "Not provided",
+      userId: identity.isAuthenticated ? identity.userId : null,
+      guestSessionId,
+      userName: identity.name || name || "Customer",
+      userEmail: emailAddress || `${identity.userId}@user.visavo.in`,
+      userPhone: identity.phone || phone || "Not provided",
       ticketId: generateTicketId(),
       subject: String(subject || "Support Inquiry").trim().slice(0, 60) || "Support Inquiry",
       status: "AI_PENDING",
@@ -1427,7 +1590,11 @@ app.post('/api/support/conversations/client/tickets', optionalAuth, async (req, 
     await convo.save();
 
     const mapped = await mapConversation(convo);
-    res.json({ success: true, conversation: mapped });
+    res.json({
+      success: true,
+      conversation: mapped,
+      ...(issuedGuestToken ? { guestToken: issuedGuestToken } : {}),
+    });
   } catch (err) {
     logger.error('Error creating support ticket:', err);
     res.status(500).json({ success: false, message: "Server error" });
@@ -1442,34 +1609,37 @@ app.get(
       namespace: 'supportChat',
       ttl: 60,
       l1Ttl: 15,
-      perUser: Boolean(req.user?.id),
+      perUser: true,
     })(req, res, next),
   async (req, res) => {
     try {
-      const isGuestMode = req.query.guest === "1";
-      const effectiveUser = isGuestMode ? null : req.user;
-      const rawEmail = req.query.email || (effectiveUser ? effectiveUser.email : null);
-      const emailAddress = rawEmail ? String(rawEmail).trim().toLowerCase() : null;
+      const identity = await resolveClientChatIdentity(req);
       const requestedTicketId = String(req.query.ticketId || "").trim();
-      if (!emailAddress && !effectiveUser) {
-        return res.status(400).json({ success: false, message: "Email required" });
+      if (!identity.isAuthenticated && !identity.guestSessionId) {
+        return res.json({ success: true, conversation: null });
       }
 
       let convo = null;
       if (requestedTicketId && requestedTicketId.match(/^[0-9a-fA-F]{24}$/)) {
-        convo = await Conversation.findOne({ _id: requestedTicketId, hiddenFromUser: { $ne: true } });
+        const candidate = await Conversation.findOne({ _id: requestedTicketId, hiddenFromUser: { $ne: true } });
+        if (candidate) {
+          if (!canAccessConversation(candidate, identity)) {
+            return res.status(403).json({ success: false, message: "Not authorized to access this conversation" });
+          }
+          convo = candidate;
+        }
       }
 
       if (!convo) {
-        const baseFilter = effectiveUser
+        const baseFilter = identity.isAuthenticated
           ? {
               hiddenFromUser: { $ne: true },
               $or: [
-                { userId: effectiveUser.id },
-                ...(emailAddress ? [{ userEmail: emailAddress }] : []),
+                { userId: identity.userId },
+                ...(identity.email ? [{ userId: null, guestSessionId: { $in: ['', null] }, userEmail: identity.email }] : []),
               ],
             }
-          : { hiddenFromUser: { $ne: true }, userEmail: emailAddress };
+          : { hiddenFromUser: { $ne: true }, userId: null, guestSessionId: identity.guestSessionId };
 
         convo = await Conversation.findOne({ ...baseFilter, status: { $ne: 'RESOLVED' } }).sort({ updatedAt: -1 });
         if (!convo) {
@@ -1546,7 +1716,9 @@ const bootstrap = async () => {
       const bootstrapEmail = String(process.env.BOOTSTRAP_ADMIN_EMAIL || 'tech.visaandvoyage@gmail.com')
         .trim()
         .toLowerCase();
-      const bootstrapPassword = String(process.env.BOOTSTRAP_ADMIN_PASSWORD || 'admin123');
+      const bootstrapPassword = String(
+        process.env.BOOTSTRAP_ADMIN_PASSWORD || crypto.randomBytes(16).toString('hex')
+      );
       await Admin.create({ email: bootstrapEmail, password: bootstrapPassword });
       logger.startup(`Bootstrap Admin account created: ${bootstrapEmail}`);
     } else {

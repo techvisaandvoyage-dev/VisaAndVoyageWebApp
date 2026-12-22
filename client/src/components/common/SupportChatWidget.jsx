@@ -254,6 +254,30 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
     setView("options");
   }, [authIdentity]);
 
+  const persistGuestChatToken = (token) => {
+    if (!token || useAuthStore.getState().user) return;
+    try {
+      const cached = localStorage.getItem("guest_chat_user");
+      const parsed = cached ? JSON.parse(cached) : {};
+      const updated = { ...parsed, guestToken: token };
+      localStorage.setItem("guest_chat_user", JSON.stringify(updated));
+      setGuestUser((prev) => ({ ...(prev || parsed), guestToken: token }));
+    } catch {}
+  };
+
+  const getGuestChatHeaders = (userOverride = null) => {
+    if (useAuthStore.getState().user) return {};
+    let token = userOverride?.guestToken || guestUser?.guestToken || "";
+    if (!token) {
+      try {
+        token = JSON.parse(localStorage.getItem("guest_chat_user") || "{}")?.guestToken || "";
+      } catch {
+        token = "";
+      }
+    }
+    return token ? { "x-guest-chat-token": token } : {};
+  };
+
   const loadTickets = async (userOverride = null) => {
     const currentUser = userOverride || getActiveChatUser();
     const chatEmail = resolveChatEmail(currentUser);
@@ -265,7 +289,8 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
     setLoadingTickets(true);
     try {
       const { data } = await api.get(
-        `/support/conversations/client/tickets?email=${encodeURIComponent(chatEmail)}${guestParam}`
+        `/support/conversations/client/tickets?email=${encodeURIComponent(chatEmail)}${guestParam}`,
+        { headers: getGuestChatHeaders(currentUser) }
       );
       if (data?.success && Array.isArray(data.tickets)) {
         setTickets(data.tickets);
@@ -307,7 +332,8 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
         const guestParam = isGuestMode ? "&guest=1" : "";
         const ticketQuery = selectedTicketId ? `&ticketId=${encodeURIComponent(selectedTicketId)}` : "";
         const { data } = await api.get(
-          `/support/conversations/client/chat?email=${encodeURIComponent(chatEmail)}${guestParam}${ticketQuery}`
+          `/support/conversations/client/chat?email=${encodeURIComponent(chatEmail)}${guestParam}${ticketQuery}`,
+          { headers: getGuestChatHeaders(currentUser) }
         );
         if (cancelled) return;
         if (sendingRef.current || Date.now() - lastSendAtRef.current < 1200) {
@@ -553,7 +579,8 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
       const targetTicketId = userOverride ? "" : (ticketIdOverride || selectedTicketId);
       const ticketQuery = targetTicketId ? `&ticketId=${encodeURIComponent(targetTicketId)}` : "";
       const { data } = await api.get(
-        `/support/conversations/client/chat?email=${encodeURIComponent(chatEmail)}${guestParam}${ticketQuery}`
+        `/support/conversations/client/chat?email=${encodeURIComponent(chatEmail)}${guestParam}${ticketQuery}`,
+        { headers: getGuestChatHeaders(currentUser) }
       );
       if (data?.success && data?.conversation) {
         setActiveConvo(data.conversation);
@@ -611,16 +638,20 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
         email: chatEmail,
         phone: currentUser.phone || "Not provided",
         subject: "New Support Ticket",
-      });
+      }, { headers: getGuestChatHeaders(currentUser) });
+      if (data?.guestToken) persistGuestChatToken(data.guestToken);
       if (data?.success && data?.conversation) {
         setActiveConvo(data.conversation);
         setSelectedTicketId(data.conversation.id);
         setMessages(withAutomationGreeting([], currentUser, chatConfig.quickTabs));
         setAdminIsTyping(false);
         setView("chat");
-        loadTickets();
+        loadTickets(data?.guestToken ? { ...currentUser, guestToken: data.guestToken } : currentUser);
       }
     } catch (err) {
+      if (err?.response?.data?.guestToken) {
+        persistGuestChatToken(err.response.data.guestToken);
+      }
       const existing = err?.response?.data?.existingTicket;
       if (existing?.id) {
         setActiveConvo(existing);
@@ -679,13 +710,14 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
         name: currentUser.name,
         email: chatEmail,
         phone: currentUser.phone || "Guest User"
-      });
+      }, { headers: getGuestChatHeaders(currentUser) });
+      if (data?.guestToken) persistGuestChatToken(data.guestToken);
       if (data?.success && data?.conversation) {
         setActiveConvo(data.conversation);
         setSelectedTicketId(data.conversation.id);
         setMessages(withAutomationGreeting(data.conversation.messages, currentUser, chatConfig.quickTabs));
         setAdminIsTyping(Boolean(data.conversation.adminTyping));
-        loadTickets();
+        loadTickets(data?.guestToken ? { ...currentUser, guestToken: data.guestToken } : currentUser);
       }
     } catch (err) {
       console.error("Failed to send customer message:", err);
@@ -717,7 +749,11 @@ export default function SupportChatWidget({ initialOpen = false, initialAction =
     sendingRef.current = true;
     lastSendAtRef.current = Date.now();
     try {
-      const { data } = await api.post(`/support/conversations/${conversationId}/human-request`);
+      const { data } = await api.post(
+        `/support/conversations/${conversationId}/human-request`,
+        {},
+        { headers: getGuestChatHeaders(currentUser) }
+      );
       if (data?.success && data?.conversation) {
         setActiveConvo(data.conversation);
         setSelectedTicketId(data.conversation.id);

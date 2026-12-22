@@ -120,12 +120,47 @@ const sanitizeFrontendTypography = (raw = {}) => {
   return result;
 };
 
-/** Strip secret JSON from admin API; expose whether server env supplies the Admin SDK key. */
-const sanitizeSettingsForAdminResponse = (doc) => {
+const { hasAnyPermission } = require('../utils/adminPermissions');
+const { maskSecret } = require('../services/otpAuthService');
+
+/** Strip/mask secret fields in admin API response based on caller RBAC permissions. */
+const sanitizeSettingsForAdminResponse = (doc, adminAccess = null) => {
   const o = doc?.toObject ? doc.toObject() : { ...doc };
   delete o.firebaseServiceAccountJson;
   o.firebaseAdminFromEnv = Boolean(String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim());
   o.frontendTypography = sanitizeFrontendTypography(o.frontendTypography);
+
+  const canManageFees = hasAnyPermission(adminAccess, ['fees.manage']);
+  const canManageAuth = hasAnyPermission(adminAccess, ['auth_controls.manage']);
+  const canManageCountries = hasAnyPermission(adminAccess, ['countries.manage']);
+
+  if (!canManageFees) {
+    delete o.razorpayKeySecret;
+  } else if (o.razorpayKeySecret) {
+    o.razorpayKeySecret = maskSecret(o.razorpayKeySecret);
+  }
+
+  if (!canManageAuth) {
+    delete o.sms91AuthKey;
+    delete o.whatsappOtpAuthKey;
+    delete o.emailOtpApiKey;
+    delete o.smtpEmailPass;
+    delete o.googleClientSecret;
+  } else {
+    if (o.sms91AuthKey) o.sms91AuthKey = maskSecret(o.sms91AuthKey);
+    if (o.whatsappOtpAuthKey) o.whatsappOtpAuthKey = maskSecret(o.whatsappOtpAuthKey);
+    if (o.emailOtpApiKey) o.emailOtpApiKey = maskSecret(o.emailOtpApiKey);
+    if (o.smtpEmailPass) o.smtpEmailPass = maskSecret(o.smtpEmailPass);
+    if (o.googleClientSecret) o.googleClientSecret = maskSecret(o.googleClientSecret);
+  }
+
+  if (!canManageCountries) {
+    delete o.unsplashSecretKey;
+    delete o.unsplashAccessKey;
+  } else if (o.unsplashSecretKey) {
+    o.unsplashSecretKey = maskSecret(o.unsplashSecretKey);
+  }
+
   return o;
 };
 
@@ -694,7 +729,7 @@ const withDefaultVisibility = (item) => ({
 const assignSecretUnlessEmpty = (doc, path, incoming) => {
   if (incoming === undefined) return;
   const next = String(incoming ?? '').trim();
-  if (next) doc[path] = next;
+  if (next && !next.startsWith('********')) doc[path] = next;
 };
 
 const sanitizeIncludedItemsList = (arr) =>
@@ -998,7 +1033,7 @@ const normalizeSettingsUpdatePayload = (body = {}) => ({
 const getSettings = async (req, res) => {
   try {
     const settings = await loadSettingsDocument();
-    res.json({ success: true, settings: sanitizeSettingsForAdminResponse(settings) });
+    res.json({ success: true, settings: sanitizeSettingsForAdminResponse(settings, req.adminAccess) });
   } catch (error) {
     console.error('Error fetching settings:', error);
     res.status(500).json({ success: false, message: 'Server error fetching settings' });
@@ -1430,7 +1465,7 @@ const updateSettings = async (req, res) => {
     console.log('Settings updated successfully');
     res.json({
       success: true,
-      settings: sanitizeSettingsForAdminResponse(settings),
+      settings: sanitizeSettingsForAdminResponse(settings, req.adminAccess),
       message: 'Settings updated successfully',
     });
   } catch (error) {
@@ -1778,7 +1813,7 @@ const uploadSeoAssets = async (req, res) => {
 
     res.json({
       success: true,
-      settings: sanitizeSettingsForAdminResponse(settings),
+      settings: sanitizeSettingsForAdminResponse(settings, req.adminAccess),
       seo: buildSeoPublicConfig(settings, req),
       message: 'SEO assets updated successfully',
     });
