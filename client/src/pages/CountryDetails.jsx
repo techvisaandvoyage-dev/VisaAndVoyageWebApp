@@ -1,6 +1,6 @@
 // remixicon CSS — loaded here (not globally) since it is only used on this page
 import "remixicon/fonts/remixicon.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -1319,14 +1319,9 @@ const CountryDetails = () => {
         setCurrentApplicationId(String(location.state?.applicationDraftId || restore.applicationDraftId));
       }
       setShowTravelDetails(true);
-      window.setTimeout(() => {
-        const node = document.getElementById("travel-details");
-        if (node) {
-          const stickyOffset = 150;
-          const targetTop = window.scrollY + node.getBoundingClientRect().top - stickyOffset;
-          window.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
-        }
-      }, 180);
+      window.requestAnimationFrame(() => {
+        scrollPageToTop();
+      });
     }
   }, [location.state]);
 
@@ -1446,14 +1441,10 @@ const CountryDetails = () => {
     const raw = (location.hash || "").replace(/^#/, "");
     if (raw !== "travel-details") return;
     setShowTravelDetails(true);
-    const timer = window.setTimeout(() => {
-      const node = document.getElementById("travel-details");
-      if (!node) return;
-      const stickyOffset = 150;
-      const targetTop = window.scrollY + node.getBoundingClientRect().top - stickyOffset;
-      window.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
-    }, 180);
-    return () => window.clearTimeout(timer);
+    const raf = window.requestAnimationFrame(() => {
+      scrollPageToTop();
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [location.hash, location.pathname]);
 
   // Read `?postLoginAction=...` once on mount, then strip it from the URL so
@@ -2434,6 +2425,19 @@ const CountryDetails = () => {
     after();
   };
 
+  const scrollPageToTop = () => {
+    if (typeof window === "undefined") return;
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  };
+
+  useLayoutEffect(() => {
+    if (showTravelDetails) {
+      scrollPageToTop();
+    }
+  }, [showTravelDetails]);
+
   const openTravelDetails = () => {
     setShowTravelDetails(true);
     trackEvent('start_application', { country: country?.name });
@@ -2443,7 +2447,7 @@ const CountryDetails = () => {
       }
     } catch {}
     persistCurrentTravelDraft();
-    setTimeout(() => scrollToSection("travel-details"), 100);
+    scrollPageToTop();
   };
 
   const handleStartApplication = () => {

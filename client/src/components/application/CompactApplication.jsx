@@ -458,7 +458,7 @@ export default function CompactApplication({
   };
 
   return (
-    <main className="ca-page">
+    <main id="travel-details" className="ca-page">
       <div className="ca-layout">
         <div className="ca-back-row">
           <button type="button" className="ca-back" onClick={onBack}>
