@@ -1981,10 +1981,13 @@ const downloadApplicationDocument = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Document path is required.' });
     }
 
+    const isInline = String(req.query?.inline || '').trim() === '1' || String(req.query?.inline || '').trim() === 'true';
+    const disposition = isInline ? 'inline' : 'attachment';
     const cleanRawPath = rawPath.split('?')[0].split('#')[0];
     const safeFilename = decodeURIComponent(cleanRawPath.split('/').pop() || 'document')
       .replace(/["\r\n\\]/g, '_')
       .slice(0, 180) || 'document';
+    const { readFirebaseStoredFile, inferMimeTypeFromFilename } = require('../utils/uploadOptimizer');
 
     if (/^https?:\/\//i.test(cleanRawPath)) {
       let parsedUrl;
@@ -2005,6 +2008,13 @@ const downloadApplicationDocument = async (req, res) => {
         });
       }
 
+      const fbRemote = await readFirebaseStoredFile(cleanRawPath);
+      if (fbRemote?.buffer) {
+        res.setHeader('Content-Type', fbRemote.contentType || inferMimeTypeFromFilename(safeFilename));
+        res.setHeader('Content-Disposition', `${disposition}; filename="${safeFilename}"`);
+        return res.send(fbRemote.buffer);
+      }
+
       const response = await fetch(parsedUrl.toString());
       if (!response.ok) {
         return res.status(response.status).json({
@@ -2013,10 +2023,14 @@ const downloadApplicationDocument = async (req, res) => {
         });
       }
 
-      const contentType = response.headers.get('content-type') || 'application/octet-stream';
+      const headerType = response.headers.get('content-type') || '';
+      const contentType =
+        headerType && headerType !== 'application/octet-stream'
+          ? headerType
+          : inferMimeTypeFromFilename(safeFilename);
       const arrayBuffer = await response.arrayBuffer();
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('Content-Disposition', `${disposition}; filename="${safeFilename}"`);
       return res.send(Buffer.from(arrayBuffer));
     }
 
@@ -2034,9 +2048,20 @@ const downloadApplicationDocument = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid document path.' });
     }
     if (!fs.existsSync(absoluteFilePath)) {
+      const fbLocalFallback = await readFirebaseStoredFile(normalizedPath);
+      if (fbLocalFallback?.buffer) {
+        res.setHeader('Content-Type', fbLocalFallback.contentType || inferMimeTypeFromFilename(safeFilename));
+        res.setHeader('Content-Disposition', `${disposition}; filename="${safeFilename}"`);
+        return res.send(fbLocalFallback.buffer);
+      }
       return res.status(404).json({ success: false, message: 'Document file not found.' });
     }
 
+    if (isInline) {
+      res.setHeader('Content-Type', inferMimeTypeFromFilename(safeFilename));
+      res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+      return res.sendFile(absoluteFilePath);
+    }
     return res.download(absoluteFilePath, safeFilename);
   } catch (error) {
     console.error('downloadApplicationDocument:', error);

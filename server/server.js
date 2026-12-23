@@ -189,11 +189,28 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads'), { maxAge: '7
 app.get('/uploads/seo/:file', (req, res) => {
   return res.redirect(302, 'https://visavo.in/visa-icon.svg');
 });
-app.get('/uploads/documents/:file', (req, res, next) => {
+app.get('/uploads/documents/:file', async (req, res) => {
   if (/^(favicon|apple-touch-icon)/i.test(String(req.params.file || ''))) {
     return res.redirect(302, 'https://visavo.in/visa-icon.svg');
   }
-  return next();
+  const { readFirebaseStoredFile } = require('./utils/uploadOptimizer');
+  const fb = await readFirebaseStoredFile(`/uploads/documents/${req.params.file}`);
+  if (fb?.buffer) {
+    res.setHeader('Content-Type', fb.contentType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    return res.send(fb.buffer);
+  }
+  return res.status(404).json({ success: false, message: 'Document file not found.' });
+});
+app.get('/uploads/visa-files/:file', async (req, res) => {
+  const { readFirebaseStoredFile } = require('./utils/uploadOptimizer');
+  const fb = await readFirebaseStoredFile(`/uploads/visa-files/${req.params.file}`);
+  if (fb?.buffer) {
+    res.setHeader('Content-Type', fb.contentType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    return res.send(fb.buffer);
+  }
+  return res.status(404).json({ success: false, message: 'Visa file not found.' });
 });
 
 // Admin universal controls — mounted on `app` (not only inside the admin router) so

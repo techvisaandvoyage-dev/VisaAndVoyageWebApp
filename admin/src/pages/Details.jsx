@@ -502,13 +502,28 @@ const Details = () => {
     }
   };
 
+  const inferPreviewType = (docUrl) => {
+    const clean = String(docUrl || "").split("?")[0].split("#")[0].toLowerCase();
+    if (clean.endsWith(".pdf")) return "application/pdf";
+    if (clean.endsWith(".png")) return "image/png";
+    if (clean.endsWith(".webp")) return "image/webp";
+    if (clean.endsWith(".gif")) return "image/gif";
+    if (clean.endsWith(".jpg") || clean.endsWith(".jpeg")) return "image/jpeg";
+    return "";
+  };
+
   const handleOpenDocument = (docUrl) => {
     const fullUrl = getFileUrl(docUrl);
     if (!fullUrl) {
       showToast("Document URL is missing.", "error");
       return;
     }
-    setDocumentPreview({ url: fullUrl, name: getDocumentLabelFromPath(docUrl), type: "application/pdf" });
+    setDocumentPreview({
+      url: fullUrl,
+      sourcePath: String(docUrl || "").trim(),
+      name: getDocumentLabelFromPath(docUrl),
+      type: inferPreviewType(docUrl),
+    });
   };
 
   const handleUpdateStatus = async (newStatus) => {
@@ -974,8 +989,9 @@ const Details = () => {
                               onClick={() =>
                                 setDocumentPreview({
                                   url: getFileUrl(traveler.visaFilePath),
+                                  sourcePath: String(traveler.visaFilePath || "").trim(),
                                   name: `Traveler ${travelerNo} - Visa`,
-                                  type: "application/pdf",
+                                  type: inferPreviewType(traveler.visaFilePath),
                                 })
                               }
                             >

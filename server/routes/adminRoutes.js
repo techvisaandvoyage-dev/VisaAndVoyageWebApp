@@ -182,7 +182,7 @@ router.post('/login', adminLoginLimiter, loginAdmin);
 router.put('/change-password', protect, requireAdmin, requirePermission('admins.manage'), changePassword);
 
 router.get('/applications', protect, requireAdmin, requirePermission('applications.view', 'applications.manage', 'applications.refund', 'analytics.view', 'users.view'), adminAppsCache, getAllApplications);
-router.get('/applications/download-document', protect, requireAdmin, requirePermission('applications.view', 'applications.manage'), downloadApplicationDocument);
+router.get('/applications/download-document', protect, requireAdmin, requirePermission('applications.view', 'applications.manage', 'applications.refund', 'users.view'), downloadApplicationDocument);
 router.get('/applications/:id', protect, requireAdmin, requirePermission('applications.view', 'applications.manage', 'applications.refund', 'users.view'), adminAppsCache, getApplicationById);
 router.put('/applications/:id', protect, requireAdmin, requirePermission('applications.manage'), updateApplicationByAdmin);
 router.post('/applications/:id/visa-file', protect, requireAdmin, requirePermission('applications.manage'), visaFileUpload.single('visaFile'), uploadApprovedVisaFile);

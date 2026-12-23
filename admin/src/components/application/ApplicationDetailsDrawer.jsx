@@ -762,13 +762,28 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
     }
   };
 
+  const inferPreviewType = (docUrl) => {
+    const clean = String(docUrl || "").split("?")[0].split("#")[0].toLowerCase();
+    if (clean.endsWith(".pdf")) return "application/pdf";
+    if (clean.endsWith(".png")) return "image/png";
+    if (clean.endsWith(".webp")) return "image/webp";
+    if (clean.endsWith(".gif")) return "image/gif";
+    if (clean.endsWith(".jpg") || clean.endsWith(".jpeg")) return "image/jpeg";
+    return "";
+  };
+
   const handleOpenDocument = (docUrl) => {
     const fullUrl = getFileUrl(docUrl);
     if (!fullUrl) {
       showToast("Document URL is missing.", "error");
       return;
     }
-    setDocumentPreview({ url: fullUrl, name: getDocumentLabelFromPath(docUrl), type: "application/pdf" });
+    setDocumentPreview({
+      url: fullUrl,
+      sourcePath: String(docUrl || "").trim(),
+      name: getDocumentLabelFromPath(docUrl),
+      type: inferPreviewType(docUrl),
+    });
   };
 
   const handleUpdateStatus = async (newStatus) => {
@@ -1901,8 +1916,9 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                               onClick={() =>
                                 setDocumentPreview({
                                   url: getFileUrl(traveler.visaFilePath),
+                                  sourcePath: String(traveler.visaFilePath || "").trim(),
                                   name: `Traveler ${travelerNo} - Visa`,
-                                  type: "application/pdf",
+                                  type: inferPreviewType(traveler.visaFilePath),
                                 })
                               }
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-white border border-[#e9edf3] text-[12px] font-bold text-[#0b1220] hover:bg-[#f8fafc] cursor-pointer"

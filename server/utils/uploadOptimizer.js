@@ -111,7 +111,11 @@ const uploadToFirebase = async (buffer, filename, mimetype, options = {}) => {
     await file.save(buffer, {
       metadata: { contentType: mimetype },
     });
-    await file.makePublic();
+    try {
+      await file.makePublic();
+    } catch (aclErr) {
+      console.warn(`Firebase makePublic skipped for ${filename}:`, aclErr?.message || aclErr);
+    }
 
     return `https://storage.googleapis.com/${bucket.name}/documents/${filename}`;
   } catch (error) {
@@ -271,7 +275,11 @@ const uploadBlogImageToFirebase = async (buffer, filename, mimetype) => {
     await file.save(buffer, {
       metadata: { contentType: mimetype },
     });
-    await file.makePublic();
+    try {
+      await file.makePublic();
+    } catch (aclErr) {
+      console.warn(`Firebase makePublic skipped for blog image ${filename}:`, aclErr?.message || aclErr);
+    }
 
     return `https://storage.googleapis.com/${bucket.name}/Blogs%20image/${filename}`;
   } catch (error) {
@@ -283,6 +291,89 @@ const uploadBlogImageToFirebase = async (buffer, filename, mimetype) => {
   }
 };
 
+const inferMimeTypeFromFilename = (name = '') => {
+  const clean = String(name || '').split('?')[0].split('#')[0].toLowerCase();
+  if (clean.endsWith('.pdf')) return 'application/pdf';
+  if (clean.endsWith('.png')) return 'image/png';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  if (clean.endsWith('.gif')) return 'image/gif';
+  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+  return 'application/octet-stream';
+};
+
+const readFirebaseStoredFile = async (rawPath) => {
+  const clean = String(rawPath || '').split('?')[0].split('#')[0].trim();
+  if (!clean) return null;
+
+  try {
+    const app = await getFirebaseAdminApp();
+    const { getStorage } = require('firebase-admin/storage');
+    const storage = getStorage(app);
+    const defaultBucket = storage.bucket();
+
+    const candidates = [];
+    if (/^https?:\/\//i.test(clean)) {
+      const parsed = new URL(clean);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'storage.googleapis.com') {
+        const parts = parsed.pathname.replace(/^\/+/, '').split('/');
+        const bucketName = decodeURIComponent(parts.shift() || '');
+        const objectPath = decodeURIComponent(parts.join('/'));
+        if (bucketName && objectPath) {
+          candidates.push({ bucketName, objectPath });
+        }
+      } else if (host === 'firebasestorage.googleapis.com') {
+        const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+        if (match) {
+          candidates.push({
+            bucketName: decodeURIComponent(match[1]),
+            objectPath: decodeURIComponent(match[2]),
+          });
+        }
+      }
+    } else {
+      const normalized = clean.startsWith('/') ? clean : `/${clean}`;
+      const fileName = decodeURIComponent(normalized.split('/').pop() || '');
+      if (fileName && defaultBucket?.name) {
+        if (normalized.startsWith('/uploads/documents/')) {
+          candidates.push({ bucketName: defaultBucket.name, objectPath: `documents/${fileName}` });
+          candidates.push({ bucketName: defaultBucket.name, objectPath: fileName });
+        } else if (normalized.startsWith('/uploads/visa-files/')) {
+          candidates.push({ bucketName: defaultBucket.name, objectPath: `visa-files/${fileName}` });
+          candidates.push({ bucketName: defaultBucket.name, objectPath: `documents/${fileName}` });
+          candidates.push({ bucketName: defaultBucket.name, objectPath: fileName });
+        }
+      }
+    }
+
+    for (const candidate of candidates) {
+      if (!candidate.bucketName || !candidate.objectPath) continue;
+      try {
+        const targetBucket =
+          defaultBucket?.name === candidate.bucketName
+            ? defaultBucket
+            : storage.bucket(candidate.bucketName);
+        const fileRef = targetBucket.file(candidate.objectPath);
+        const [exists] = await fileRef.exists();
+        if (!exists) continue;
+        const [metadata] = await fileRef.getMetadata().catch(() => [{}]);
+        const [buffer] = await fileRef.download();
+        const inferred = inferMimeTypeFromFilename(candidate.objectPath);
+        const metaType = String(metadata?.contentType || '').trim();
+        const contentType =
+          metaType && metaType !== 'application/octet-stream' ? metaType : inferred;
+        return { buffer, contentType };
+      } catch {
+        // Try next candidate
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+};
+
 module.exports = {
   uploadOptimizer,
   processFiles,
@@ -291,4 +382,6 @@ module.exports = {
   uploadBlogImageToFirebase,
   optimizeUploadedFile,
   createUploadValidationError,
+  readFirebaseStoredFile,
+  inferMimeTypeFromFilename,
 };
