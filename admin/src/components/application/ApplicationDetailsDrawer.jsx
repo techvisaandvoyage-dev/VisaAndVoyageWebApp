@@ -1868,34 +1868,6 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                               )}
                             </div>
                           )}
-
-                          {refundScope === "specific" && travelerTotal > 1 && (
-                            <div className="mt-2.5 pt-2.5 border-t border-[#e2e8f0]">
-                              <label className="block text-[11px] font-bold uppercase tracking-wide text-[#64748b] mb-1.5">
-                                Selected Travelers Status
-                              </label>
-                              <div className="flex flex-wrap gap-2">
-                                {[
-                                  { key: "none", label: "Keep Current Status", active: "border-[#0f172a] bg-[#0f172a] text-white" },
-                                  { key: "cancelled", label: "Cancel Selected", active: "border-[#dc2626] bg-[#dc2626] text-white" },
-                                  { key: "rejected", label: "Reject Selected", active: "border-[#b91c1c] bg-[#b91c1c] text-white" },
-                                ].map((opt) => (
-                                  <button
-                                    key={opt.key}
-                                    type="button"
-                                    onClick={() => setRefundStatusAction(opt.key)}
-                                    className={`px-3 py-1.5 rounded-[9px] text-[12px] font-bold border transition-colors cursor-pointer ${
-                                      refundStatusAction === opt.key
-                                        ? opt.active
-                                        : "border-[#e2e8f0] bg-white text-[#475569]"
-                                    }`}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
                         </div>
                       )}
 
@@ -2537,33 +2509,39 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                             </div>
                           )}
 
-                          {refundScope === "specific" && travelerTotal > 1 && (
-                            <div className="mt-2.5 pt-2.5 border-t border-[#e2e8f0]">
-                              <label className="block text-[11px] font-bold uppercase tracking-wide text-[#64748b] mb-1.5">
-                                Selected Travelers Status
-                              </label>
-                              <div className="flex flex-wrap gap-2">
-                                {[
-                                  { key: "none", label: "Keep Current Status", active: "border-[#0f172a] bg-[#0f172a] text-white" },
-                                  { key: "cancelled", label: "Cancel Selected", active: "border-[#dc2626] bg-[#dc2626] text-white" },
-                                  { key: "rejected", label: "Reject Selected", active: "border-[#b91c1c] bg-[#b91c1c] text-white" },
-                                ].map((opt) => (
-                                  <button
-                                    key={opt.key}
-                                    type="button"
-                                    onClick={() => setRefundStatusAction(opt.key)}
-                                    className={`px-3 py-1.5 rounded-[9px] text-[12px] font-bold border transition-colors cursor-pointer ${
-                                      refundStatusAction === opt.key
-                                        ? opt.active
-                                        : "border-[#e2e8f0] bg-white text-[#475569]"
-                                    }`}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                ))}
-                              </div>
+                          <div className="mt-2.5 pt-2.5 border-t border-[#e2e8f0]">
+                            <label className="block text-[11px] font-bold uppercase tracking-wide text-[#64748b] mb-1.5">
+                              {refundScope === "specific" ? "Selected Travelers Status" : "Application Status"}
+                            </label>
+                            <div className="flex flex-wrap gap-2">
+                              {[
+                                { key: "none", label: "Keep Current Status", active: "border-[#0f172a] bg-[#0f172a] text-white" },
+                                {
+                                  key: "cancelled",
+                                  label: refundScope === "specific" ? "Cancel Selected" : "Cancel All",
+                                  active: "border-[#dc2626] bg-[#dc2626] text-white",
+                                },
+                                {
+                                  key: "rejected",
+                                  label: refundScope === "specific" ? "Reject Selected" : "Reject All",
+                                  active: "border-[#b91c1c] bg-[#b91c1c] text-white",
+                                },
+                              ].map((opt) => (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  onClick={() => setRefundStatusAction(opt.key)}
+                                  className={`px-3 py-1.5 rounded-[9px] text-[12px] font-bold border transition-colors cursor-pointer ${
+                                    refundStatusAction === opt.key
+                                      ? opt.active
+                                      : "border-[#e2e8f0] bg-white text-[#475569]"
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
                             </div>
-                          )}
+                          </div>
                         </div>
 
                         {/* Step 2: Refund Money */}
