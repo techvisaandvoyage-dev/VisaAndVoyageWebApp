@@ -172,7 +172,7 @@ function UploadField({
   return (
     <div className="ca-field">
       <label htmlFor={`ca-upload-${key}`}>{labelText}</label>
-      <div className={`ca-upload ${busy ? "is-uploading" : ""} ${hasFile ? "has-file" : ""}`}>
+      <div className={`ca-upload ${busy ? "is-uploading" : hasFile ? "has-file" : ""}`}>
         {/* Animated smooth progress bar when uploading or optimizing */}
         {busy && (
           <div className="ca-upload-progress">

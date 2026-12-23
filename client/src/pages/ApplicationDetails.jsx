@@ -2601,7 +2601,7 @@ const ApplicationDetails = () => {
               </div>
             </div>
 
-            <div className="my-2.5 flex flex-wrap items-center gap-2">
+            <div className="my-1.5 flex flex-wrap items-center gap-2">
               <span className={`ad-chip ${statusChipClass}`}>{statusChipLabel}</span>
               {hasRefund && statusChipLabel !== "Refunded" && (
                 <span className={`ad-chip ${booking.paymentStatus === "refund_pending" ? "c-pay" : "c-ok"}`}>
@@ -2681,7 +2681,7 @@ const ApplicationDetails = () => {
               </div>
             </div>
 
-            <div className="mt-3.5">
+            <div className="mt-auto pt-2.5">
               <div className="inline-block">
                 <div className="relative inline-flex items-center gap-1.5 text-xs">
                   <span className="text-white/90">
@@ -2775,7 +2775,7 @@ const ApplicationDetails = () => {
               )}
 
               {!isTerminalOrSettled && (
-                <div ref={inlinePayCardRef} className="flex flex-col gap-2.5">
+                <div ref={inlinePayCardRef} className="flex flex-col gap-2">
                   <label className="ad-terms">
                     <input
                       type="checkbox"
@@ -3388,9 +3388,11 @@ const ApplicationDetails = () => {
                   const travelerNoStr = String(travelerNo);
                   const savedDocuments = getSavedTravelerDocuments(travelerNo);
                   const passportInputKey = `${travelerNoStr}-passport`;
-                  const savedPassportUrl = unlockedDocs[passportInputKey]
-                    ? ""
-                    : (getStoredDocumentValue(savedDocuments, "passport") || traveler.passportUrl || traveler.passportFile);
+                  const savedPassportUrl = getEffectiveSavedTravelerDocumentValue(
+                    travelerNo,
+                    "passport",
+                    savedDocuments
+                  );
                   const localSuccess = uploadedDocSuccesses[passportInputKey];
                   const selectedFile = selectedDocs[passportInputKey];
                   const isPassportUploading =
@@ -3439,26 +3441,32 @@ const ApplicationDetails = () => {
                     }
                   };
 
+                  const travelerDocRecord = Array.isArray(booking?.travellerDocuments)
+                    ? booking.travellerDocuments.find((t) => Number(t.travelerNo) === Number(travelerNo))
+                    : null;
+                  const passportDetail =
+                    uploadedDocDetails[passportInputKey] ||
+                    (travelerDocRecord?.documentDetails instanceof Map
+                      ? travelerDocRecord.documentDetails.get("passport")
+                      : travelerDocRecord?.documentDetails?.passport) ||
+                    null;
+
                   const canPreview = Boolean(selectedFile || savedPassportUrl);
                   const openPassportPreview = () => {
                     if (selectedFile) {
                       setDocumentPreview({
                         url: URL.createObjectURL(selectedFile),
                         fileName: selectedFile.name,
-                        mimeType: selectedFile.type,
+                        type: selectedFile.type,
                       });
                     } else if (savedPassportUrl) {
                       setDocumentPreview({
                         url: getFileUrl(savedPassportUrl),
-                        fileName: "Passport Document",
-                        type: "application/pdf",
+                        fileName: passportDetail?.fileName || "Passport Document",
+                        ...(passportDetail?.mimeType ? { type: passportDetail.mimeType } : {}),
                       });
                     }
                   };
-
-                  const travelerDocRecord = Array.isArray(booking?.travellerDocuments)
-                    ? booking.travellerDocuments.find((t) => Number(t.travelerNo) === Number(travelerNo))
-                    : null;
                   const travelerVisaPath =
                     travelerDocRecord?.visaFilePath ||
                     (booking?.status === "approved" && booking?.visaFilePath ? booking.visaFilePath : "");
@@ -3483,8 +3491,6 @@ const ApplicationDetails = () => {
                       travelerStatus !== "cancelled");
                   const isTravelerRejected = !isTravelerApproved && travelerStatus === "rejected";
                   const isTravelerCancelled = !isTravelerApproved && travelerStatus === "cancelled";
-                  const isTravelerUnderReview =
-                    !isTravelerApproved && !isTravelerRejected && !isTravelerCancelled && travelerStatus === "review";
                   const isTravelerSubmitted =
                     !isTravelerApproved && !isTravelerRejected && !isTravelerCancelled && travelerStatus === "submitted";
                   const hasTravelerVisaFile = Boolean(travelerVisaPath);
@@ -3500,6 +3506,9 @@ const ApplicationDetails = () => {
                     : (hasSuccessfulUpload ? 1 : 0);
                   const totalDocCount = isFileMode ? docFields.length : 1;
                   const allTravelerDocsUploaded = submittedDocCount === totalDocCount && totalDocCount > 0;
+                  const isTravelerUploaded = isFileMode
+                    ? allTravelerDocsUploaded
+                    : (travelerDocsOk || hasSuccessfulUpload);
 
                   const handleDownloadReceipt = async () => {
     const appId = booking?._id || booking?.id;
@@ -3559,44 +3568,20 @@ const ApplicationDetails = () => {
                           <span className="ad-chip c-err">{dashCopy.rejectedFilterLabel || "Rejected"}</span>
                         ) : isTravelerCancelled ? (
                           <span className="ad-chip c-err">Cancelled</span>
-                        ) : isTravelerUnderReview ? (
-                          <span
-                            className={`ad-chip c-rev ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
-                            title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
-                            onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
-                          >
-                            {dashCopy.underReviewLabel || "Under Review"}
-                          </span>
                         ) : isTravelerSubmitted ? (
-                          <span
-                            className={`ad-chip c-ok ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
-                            title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
-                            onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
-                          >
+                          <span className="ad-chip c-ok">
                             {dashCopy.detailsTravelerSubmittedText || "Submitted"}
                           </span>
+                        ) : isTravelerUploaded ? (
+                          <span className="ad-chip c-rev">
+                            {dashCopy.underReviewLabel || "Under Review"}
+                          </span>
                         ) : (
-                          <span
-                            className={`ad-chip ${
-                              (isFileMode ? allTravelerDocsUploaded : (travelerDocsOk || hasSuccessfulUpload))
-                                ? "c-ok"
-                                : "c-doc"
-                            } ${!isFileMode && canPreview ? "cursor-pointer" : ""}`}
-                            title={!isFileMode && canPreview ? "Click to preview passport" : undefined}
-                            onClick={!isFileMode && canPreview ? openPassportPreview : undefined}
-                          >
-                            {isFileMode
-                              ? allTravelerDocsUploaded
-                                ? (dashCopy.detailsTravelerDocsSubmittedText || "Docs submitted")
-                                : (dashCopy.detailsPendingUploadDocText || "Pending Upload Doc")
-                              : travelerDocsOk
-                                ? (dashCopy.detailsTravelerDocsSubmittedText || "Docs submitted")
-                                : hasSuccessfulUpload
-                                  ? (dashCopy.passportUploadedText || "Passport uploaded")
-                                  : (dashCopy.detailsPendingUploadDocText || "Pending Upload Doc")}
+                          <span className="ad-chip c-doc">
+                            {dashCopy.detailsPendingUploadDocText || "Pending Upload Doc"}
                           </span>
                         )}
-                        <div className="ad-trb">
+                        <div className={`ad-trb ${!isFileMode && hasSuccessfulUpload && canPreview ? "has-view" : ""}`}>
                           {isTravelerApproved ? (
                             hasTravelerVisaFile && travelerCount > 1 ? (
                               <button
@@ -3692,6 +3677,16 @@ const ApplicationDetails = () => {
                                 </div>
                               ) : hasSuccessfulUpload && canUploadDocuments ? (
                                 <>
+                                  {canPreview && (
+                                    <button
+                                      type="button"
+                                      className="ad-btn sec sm ad-btn-view"
+                                      onClick={openPassportPreview}
+                                    >
+                                      <Eye size={14} />
+                                      {dashCopy.detailsViewDocButtonText || "View doc"}
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="ad-btn sec sm"
@@ -3708,6 +3703,15 @@ const ApplicationDetails = () => {
                                     {dashCopy.detailsReuploadButtonText || "Re-upload"}
                                   </label>
                                 </>
+                              ) : hasSuccessfulUpload && canPreview ? (
+                                <button
+                                  type="button"
+                                  className="ad-btn sec sm ad-btn-view"
+                                  onClick={openPassportPreview}
+                                >
+                                  <Eye size={14} />
+                                  {dashCopy.detailsViewDocButtonText || "View doc"}
+                                </button>
                               ) : !hasSuccessfulUpload && canUploadDocuments ? (
                                 <>
                                   <label

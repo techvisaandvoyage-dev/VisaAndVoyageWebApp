@@ -1300,6 +1300,7 @@ select.ca-input {
   transition: all 0.2s ease;
 }
 .ca-upload.is-uploading {
+  overflow: hidden;
   background: var(--dp-bg, #EEDFC7);
   border-color: color-mix(in srgb, var(--dp-accent, #607938) 55%, transparent);
   box-shadow: var(--master-inner-drop-shadow, inset 3px 3px 7px var(--dp-dark), inset -3px -3px 7px var(--dp-light)), 0 0 0 2px color-mix(in srgb, var(--dp-accent, #607938) 14%, transparent);
@@ -1322,7 +1323,7 @@ select.ca-input {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(110%); }
 }
-.ca-upload.has-file {
+.ca-upload.has-file:not(.is-uploading) {
   border-color: color-mix(in srgb, var(--dp-accent, #607938) 35%, transparent);
   padding: 6px 8px 6px 12px;
   gap: 8px;
