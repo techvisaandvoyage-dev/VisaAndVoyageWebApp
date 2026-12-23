@@ -865,6 +865,15 @@ const updateUserApplication = async (req, res) => {
     const updated = await Application.findByIdAndUpdate(application._id, updates, {
       returnDocument: 'after',
     });
+    if (updated) {
+      emitCollabActivitySignal({
+        kind: 'application_updated',
+        targetId: String(updated.applicationId || updated._id),
+        summary: `Applicant updated application #${updated.applicationId || updated._id}`,
+        requiredPermissions: ['applications.view', 'applications.manage', 'analytics.view'],
+        invalidateNamespaces: ['adminApps', 'adminAnalytics', 'adminUsers'],
+      });
+    }
     res.json({
       success: true,
       application: await serializeApplicationWithPricing(updated, { stripAdminInternal: true }),
@@ -1098,6 +1107,14 @@ const appendApplicationDocuments = async (req, res) => {
 
     await application.save();
 
+    emitCollabActivitySignal({
+      kind: 'application_updated',
+      targetId: String(application.applicationId || application._id),
+      summary: `Applicant uploaded documents for #${application.applicationId || application._id}`,
+      requiredPermissions: ['applications.view', 'applications.manage', 'analytics.view'],
+      invalidateNamespaces: ['adminApps', 'adminAnalytics'],
+    });
+
     res.json({ success: true, application: await serializeApplicationWithPricing(application, { stripAdminInternal: true }) });
   } catch (error) {
     console.error('appendApplicationDocuments:', error);
@@ -1225,9 +1242,17 @@ const getUserApplications = async (req, res) => {
  */
 const getAllApplications = async (req, res) => {
   try {
-    const applications = await Application.find()
+    let applications = await Application.find()
       .populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone')
       .sort({ createdAt: -1 });
+    if (applications.some((app) => app.user && !app.user.accountId)) {
+      const updatedCount = await User.backfillMissingAccountIds().catch(() => 0);
+      if (updatedCount > 0) {
+        applications = await Application.find()
+          .populate('user', 'name email phone age gender accountId profileImage isDeleted deletedAt deletedEmail deletedPhone')
+          .sort({ createdAt: -1 });
+      }
+    }
     res.json({
       success: true,
       applications: await Promise.all(

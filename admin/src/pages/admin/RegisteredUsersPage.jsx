@@ -146,7 +146,14 @@ const RegisteredUsersPage = ({
 
   useEffect(() => {
     const onSignal = (e) => {
-      if (e?.detail?.kind === "new_user") {
+      const kind = e?.detail?.kind;
+      if (
+        kind === "new_user" ||
+        kind === "user_updated" ||
+        kind === "new_application" ||
+        kind === "application_updated" ||
+        kind === "payment_updated"
+      ) {
         fetchUsers({ silent: true });
       }
     };

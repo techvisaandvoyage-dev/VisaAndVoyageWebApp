@@ -1236,6 +1236,13 @@ const completeUserProfile = async (req, res) => {
     user.profileCompleted = isProfileCompleteForUser(user);
 
     const updatedUser = await user.save();
+    emitCollabActivitySignal({
+      kind: 'user_updated',
+      targetId: String(updatedUser._id),
+      summary: `User updated profile (${updatedUser.name || updatedUser.email || updatedUser.phone || updatedUser._id})`,
+      requiredPermissions: ['users.view', 'applications.view', 'analytics.view'],
+      invalidateNamespaces: ['adminUsers', 'adminApps', 'adminAnalytics'],
+    });
     const { password, ...safeUser } = updatedUser.toObject();
     res.json({
       success: true,
@@ -2305,6 +2312,14 @@ const deleteUserAccount = async (req, res) => {
       } catch (sheetErr) {
         console.warn('[deleteUserAccount] Google Sheets sync skipped:', sheetErr?.message || sheetErr);
       }
+    });
+
+    emitCollabActivitySignal({
+      kind: 'user_updated',
+      targetId: String(userId),
+      summary: 'User deleted their account',
+      requiredPermissions: ['users.view', 'applications.view', 'analytics.view'],
+      invalidateNamespaces: ['adminUsers', 'adminApps', 'adminAnalytics'],
     });
 
     res.json({ success: true, message: 'Account deleted successfully' });

@@ -15,6 +15,7 @@ const resolveRequestApiOrigin = (req) =>
   ).replace(/\/+$/, '');
 const sendEmail = require('../utils/sendEmail');
 const { invalidateCache } = require('../middleware/cache');
+const { emitCollabActivitySignal } = require('../utils/adminCollabHub');
 
 const appendApplicationNote = (application, message) => {
   const line = String(message || '').trim();
@@ -229,6 +230,14 @@ const markApplicationPaidAndFinalize = async ({
       console.error('Failed to send payment receipt email:', mailErr?.message || mailErr);
     });
   }
+
+  emitCollabActivitySignal({
+    kind: 'payment_updated',
+    targetId: String(application.applicationId || application._id),
+    summary: `Payment completed for #${application.applicationId || application._id}`,
+    requiredPermissions: ['applications.view', 'applications.manage', 'applications.refund', 'analytics.view'],
+    invalidateNamespaces: ['adminApps', 'adminTx', 'adminAnalytics', 'adminUsers', 'userApps', 'userTx', 'userNotifFeed'],
+  });
 
   return { alreadyVerified: false, transaction };
 };
@@ -641,7 +650,15 @@ const cancelPayment = async (req, res) => {
       });
     }
 
-    await invalidateCache('userApps', 'userTx', 'userNotifFeed').catch(() => {});
+    await invalidateCache('userApps', 'userTx', 'userNotifFeed', 'adminApps', 'adminTx', 'adminAnalytics').catch(() => {});
+
+    emitCollabActivitySignal({
+      kind: 'payment_updated',
+      targetId: String(application.applicationId || application._id),
+      summary: `Payment cancelled for #${application.applicationId || application._id}`,
+      requiredPermissions: ['applications.view', 'applications.manage', 'analytics.view'],
+      invalidateNamespaces: ['adminApps', 'adminTx', 'adminAnalytics'],
+    });
 
     if (!isRecentSameOutcome) {
       dispatchPaymentAttemptEmail({
@@ -766,7 +783,15 @@ const failPayment = async (req, res) => {
       });
     }
 
-    await invalidateCache('userApps', 'userTx', 'userNotifFeed').catch(() => {});
+    await invalidateCache('userApps', 'userTx', 'userNotifFeed', 'adminApps', 'adminTx', 'adminAnalytics').catch(() => {});
+
+    emitCollabActivitySignal({
+      kind: 'payment_updated',
+      targetId: String(application.applicationId || application._id),
+      summary: `Payment ${outcome} for #${application.applicationId || application._id}`,
+      requiredPermissions: ['applications.view', 'applications.manage', 'analytics.view'],
+      invalidateNamespaces: ['adminApps', 'adminTx', 'adminAnalytics'],
+    });
 
     if (!isRecentSameOutcome) {
       dispatchPaymentAttemptEmail({

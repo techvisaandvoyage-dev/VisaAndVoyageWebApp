@@ -2535,7 +2535,7 @@ const ApplicationDetails = () => {
           )
         : !selectedDocs[`${tNoStr}-passport`] &&
           hasEffectiveTravelerDocument(tNo, "passport", savedDocs);
-      return tStatus === "review" || tStatus === "under_review" || (isPaymentDone && docsUploaded);
+      return isPaymentDone && (tStatus === "review" || tStatus === "under_review" || docsUploaded);
     });
   const useUnderReviewAsPrimary =
     hasAnyUnderReviewTraveler &&
@@ -3284,15 +3284,59 @@ const ApplicationDetails = () => {
                 : "c-ok";
 
               const statusBreakdownParts = [];
-              const reviewOrPendingCount = Math.max(
-                0,
-                travelerCount - approvedTravelersCount - rejectedTravelersCount - cancelledTravelersCount
-              );
+              let summarySubmittedCount = 0;
+              let summaryReviewCount = 0;
+              let summaryPendingDocCount = 0;
+              travelers.forEach((tr) => {
+                const tNo = tr.travelerNo;
+                const tNoStr = String(tNo);
+                const td = travellerDocsArr.find((d) => Number(d.travelerNo) === Number(tNo));
+                const tSt = String(td?.status || "").toLowerCase();
+                const isTApproved =
+                  tSt === "approved" ||
+                  Boolean(td?.visaFilePath) ||
+                  (booking?.status === "approved" &&
+                    !isPartiallyApproved &&
+                    !hasAnyPerTravelerDecision &&
+                    tSt !== "rejected" &&
+                    tSt !== "cancelled");
+                const isTRejected = !isTApproved && tSt === "rejected";
+                const isTCancelled = !isTApproved && tSt === "cancelled";
+                if (isTApproved || isTRejected || isTCancelled) return;
+                if (tSt === "submitted") {
+                  summarySubmittedCount += 1;
+                  return;
+                }
+                const savedDocs = getSavedTravelerDocuments(tNo);
+                const docsUploaded = uploadSettings.enableFileUpload
+                  ? docFields.every(
+                      (field) =>
+                        !selectedDocs[`${tNoStr}-${field.key}`] &&
+                        hasEffectiveTravelerDocument(tNo, field.key, savedDocs)
+                    )
+                  : !selectedDocs[`${tNoStr}-passport`] &&
+                    hasEffectiveTravelerDocument(tNo, "passport", savedDocs);
+                if (tSt === "review" || tSt === "under_review" || docsUploaded) {
+                  summaryReviewCount += 1;
+                } else {
+                  summaryPendingDocCount += 1;
+                }
+              });
+
               if (approvedTravelersCount > 0) statusBreakdownParts.push(`${approvedTravelersCount} Approved`);
               if (rejectedTravelersCount > 0) statusBreakdownParts.push(`${rejectedTravelersCount} Rejected`);
               if (cancelledTravelersCount > 0) statusBreakdownParts.push(`${cancelledTravelersCount} Cancelled`);
-              if (reviewOrPendingCount > 0 && (approvedTravelersCount > 0 || rejectedTravelersCount > 0 || cancelledTravelersCount > 0)) {
-                statusBreakdownParts.push(`${reviewOrPendingCount} Pending`);
+              if (summarySubmittedCount > 0) statusBreakdownParts.push(`${summarySubmittedCount} Submitted`);
+              if (summaryReviewCount > 0) statusBreakdownParts.push(`${summaryReviewCount} Under Review`);
+              if (
+                summaryPendingDocCount > 0 &&
+                (approvedTravelersCount > 0 ||
+                  rejectedTravelersCount > 0 ||
+                  cancelledTravelersCount > 0 ||
+                  summarySubmittedCount > 0 ||
+                  summaryReviewCount > 0)
+              ) {
+                statusBreakdownParts.push(`${summaryPendingDocCount} Pending`);
               }
 
               const travelerRowsForSummary = travelers.map((tr) => {
@@ -3439,12 +3483,6 @@ const ApplicationDetails = () => {
                         <div className="ad-ledger-row">
                           <span className="ad-ledger-lbl">Payment Transaction ID</span>
                           <span className="ad-ledger-val mono">{booking.transactionId}</span>
-                        </div>
-                      )}
-                      {booking.refundComponents?.label && (
-                        <div className="ad-ledger-row">
-                          <span className="ad-ledger-lbl">Fee components</span>
-                          <span className="ad-ledger-val">{booking.refundComponents.label}</span>
                         </div>
                       )}
                       {statusBreakdownParts.length > 0 && (
@@ -3697,9 +3735,15 @@ const ApplicationDetails = () => {
                             {dashCopy.detailsTravelerSubmittedText || "Submitted"}
                           </span>
                         ) : isTravelerUploaded ? (
-                          <span className="ad-chip c-rev">
-                            {dashCopy.underReviewLabel || "Under Review"}
-                          </span>
+                          isPaymentDone ? (
+                            <span className="ad-chip c-rev">
+                              {dashCopy.underReviewLabel || "Under Review"}
+                            </span>
+                          ) : (
+                            <span className="ad-chip c-pay">
+                              {dashCopy.pendingPaymentChipText || "Pending Payment"}
+                            </span>
+                          )
                         ) : (
                           <span className="ad-chip c-doc">
                             {dashCopy.detailsPendingUploadDocText || "Pending Upload Doc"}

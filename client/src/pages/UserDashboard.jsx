@@ -574,7 +574,7 @@ const UserDashboard = () => {
         pendingDocTravelerCount += 1;
       }
 
-      if (!isTRejected && !isTSubmitted && (tStatus === "review" || tStatus === "under_review" || (isPaid && docsUploaded))) {
+      if (!isTRejected && !isTSubmitted && isPaid && (tStatus === "review" || tStatus === "under_review" || docsUploaded)) {
         reviewTravelerCount += 1;
       }
     }

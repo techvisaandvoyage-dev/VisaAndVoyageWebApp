@@ -3656,9 +3656,25 @@ const Dashboard = () => {
 
   useEffect(() => {
     const syncUnseen = () => setUnseenAppsFeedState(getLiveUnseenState());
+    const refreshLiveApplications = () => {
+      if (!canReadAppsOrTx) return;
+      fetchAllApplications?.().catch(() => {});
+      api
+        .get("/admin/transactions")
+        .then(({ data }) => {
+          if (data?.success) setTransactions(Array.isArray(data.transactions) ? data.transactions : []);
+        })
+        .catch(() => {});
+    };
     const onSignal = (e) => {
-      if (e?.detail?.kind === "new_application" && canReadAppsOrTx) {
-        fetchAllApplications?.().catch(() => {});
+      const kind = e?.detail?.kind;
+      if (
+        kind === "new_application" ||
+        kind === "application_updated" ||
+        kind === "payment_updated" ||
+        kind === "user_updated"
+      ) {
+        refreshLiveApplications();
       }
     };
     const onCollabEvent = (e) => {
@@ -3674,13 +3690,23 @@ const Dashboard = () => {
         fetchCountries?.().catch(() => {});
       }
     };
+    let lastVisibleSync = 0;
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastVisibleSync < 5000) return;
+      lastVisibleSync = now;
+      refreshLiveApplications();
+    };
     window.addEventListener(ADMIN_UNSEEN_SYNC_EVENT, syncUnseen);
     window.addEventListener(ADMIN_ACTIVITY_SIGNAL_EVENT, onSignal);
     window.addEventListener(ADMIN_COLLAB_EVENT, onCollabEvent);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener(ADMIN_UNSEEN_SYNC_EVENT, syncUnseen);
       window.removeEventListener(ADMIN_ACTIVITY_SIGNAL_EVENT, onSignal);
       window.removeEventListener(ADMIN_COLLAB_EVENT, onCollabEvent);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [currentAdminUser?.email, canReadAppsOrTx, canReadCountries, fetchAllApplications, fetchCountries]);
 
@@ -8500,7 +8526,7 @@ const Dashboard = () => {
                               }`}
                             >
                               <td className="px-3 py-3 font-mono text-[12px] text-[#64748b] whitespace-nowrap">
-                                {b.user?.accountId || (b.user?._id || b.user?.id || b.userId || b.user || "-").toString().substring(0, 10)}
+                                {b.user?.accountId || "-"}
                               </td>
                               <td className="px-3 py-3 font-mono text-[12px] text-[#0b1220] font-semibold whitespace-nowrap">
                                 <div className="flex items-center gap-1.5">

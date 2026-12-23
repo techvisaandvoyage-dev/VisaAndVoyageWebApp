@@ -158,55 +158,102 @@ const UserSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
+const ACCOUNT_ID_COUNTER = 'accountId';
+const ACCOUNT_ID_START = 500901;
+
+const allocateNextAccountId = async (UserModel) => {
+  const Counter = require('./Counter');
+  const maxUser = UserModel
+    ? await UserModel.findOne({ accountId: { $gt: 0 } }).sort({ accountId: -1 }).select('accountId').lean()
+    : null;
+  const minFloor = Math.max(ACCOUNT_ID_START, Number(maxUser?.accountId || 0) + 1);
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let counter = await Counter.findOne({ name: ACCOUNT_ID_COUNTER });
+    if (!counter) {
+      try {
+        counter = await Counter.create({
+          name: ACCOUNT_ID_COUNTER,
+          value: minFloor,
+        });
+        return counter.value;
+      } catch (err) {
+        if (err.code === 11000 && attempt < 2) continue;
+        throw err;
+      }
+    }
+
+    if (counter.value < minFloor) {
+      counter = await Counter.findOneAndUpdate(
+        { name: ACCOUNT_ID_COUNTER },
+        { $set: { value: minFloor } },
+        { returnDocument: 'after' }
+      );
+      return counter.value;
+    }
+
+    counter = await Counter.findOneAndUpdate(
+      { name: ACCOUNT_ID_COUNTER },
+      { $inc: { value: 1 } },
+      { returnDocument: 'after' }
+    );
+    return counter.value;
+  }
+
+  return minFloor;
+};
+
 // Auto-increment accountId
 UserSchema.pre('save', async function () {
-  if (this.isNew && !this.accountId) {
+  if (!this.accountId) {
     try {
-      const Counter = require('./Counter');
-      const ACCOUNT_ID_COUNTER = 'accountId';
-      const ACCOUNT_ID_START = 500901;
-
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        let counter = await Counter.findOne({ name: ACCOUNT_ID_COUNTER });
-        if (!counter) {
-          try {
-            counter = await Counter.create({
-              name: ACCOUNT_ID_COUNTER,
-              value: ACCOUNT_ID_START,
-            });
-            this.accountId = counter.value;
-            return;
-          } catch (err) {
-            if (err.code === 11000 && attempt === 0) continue;
-            throw err;
-          }
-        }
-
-        if (counter.value < ACCOUNT_ID_START) {
-          counter = await Counter.findOneAndUpdate(
-            { name: ACCOUNT_ID_COUNTER },
-            { $set: { value: ACCOUNT_ID_START } },
-            { returnDocument: 'after' }
-          );
-          this.accountId = counter.value;
-          return;
-        }
-
-        counter = await Counter.findOneAndUpdate(
-          { name: ACCOUNT_ID_COUNTER },
-          { $inc: { value: 1 } },
-          { returnDocument: 'after' }
-        );
-        this.accountId = counter.value;
-        return;
-      }
+      this.accountId = await allocateNextAccountId(this.constructor);
     } catch (error) {
       console.error('Failed to generate accountId:', error);
       // Fallback if counter completely fails
-      this.accountId = 500000 + Math.floor(Math.random() * 9000); 
+      this.accountId = 500000 + Math.floor(Math.random() * 9000);
     }
   }
 });
+
+let backfillInFlight = null;
+
+UserSchema.statics.backfillMissingAccountIds = async function () {
+  if (backfillInFlight) return backfillInFlight;
+  const UserModel = this;
+  backfillInFlight = (async () => {
+    const missingFilter = {
+      $or: [{ accountId: { $exists: false } }, { accountId: null }, { accountId: { $lte: 0 } }],
+    };
+    const missingUsers = await UserModel.find(missingFilter)
+      .sort({ createdAt: 1, _id: 1 })
+      .select('_id accountId')
+      .lean();
+    if (!missingUsers.length) return 0;
+
+    let updatedCount = 0;
+    for (const entry of missingUsers) {
+      for (let retry = 0; retry < 3; retry += 1) {
+        try {
+          const nextId = await allocateNextAccountId(UserModel);
+          const result = await UserModel.updateOne(
+            { _id: entry._id, ...missingFilter },
+            { $set: { accountId: nextId } }
+          );
+          if (result.modifiedCount > 0) updatedCount += 1;
+          break;
+        } catch (err) {
+          if (err.code === 11000 && retry < 2) continue;
+          throw err;
+        }
+      }
+    }
+    return updatedCount;
+  })().finally(() => {
+    backfillInFlight = null;
+  });
+  return backfillInFlight;
+};
 
 UserSchema.pre('save', async function() {
   if (!this.isModified('password') || !this.password) return;

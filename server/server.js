@@ -1678,6 +1678,19 @@ const bootstrap = async () => {
   initRedis().catch(() => {});
   await connectDB();
 
+  // ── 4a.1. Ensure all existing users have a numeric accountId ────────────────
+  try {
+    const User = require('./models/User');
+    const backfilledCount = await User.backfillMissingAccountIds();
+    if (backfilledCount > 0) {
+      logger.startup(`Backfilled numeric accountId for ${backfilledCount} existing user(s).`);
+      const { invalidateCache } = require('./middleware/cache');
+      await invalidateCache('adminApps', 'adminUsers', 'adminAnalytics').catch(() => {});
+    }
+  } catch (err) {
+    logger.warn('Account ID backfill skipped:', err.message);
+  }
+
   // ── 4a.2. Start 15-Day Automated Database Backup Scheduler ──────────────────
   try {
     const { initBackupScheduler } = require('./services/backupSchedulerService');

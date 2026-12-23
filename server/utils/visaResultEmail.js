@@ -234,7 +234,6 @@ const buildRefundSummaryEmailBlock = ({ application, travelers = [], fontSans })
     detailRows.push(ledgerRow(allRefundIds.length > 1 ? 'Refund IDs' : 'Refund ID', allRefundIds.join(', '), { mono: true }));
   }
   if (hasRazorpayRefund && paymentTxnId) detailRows.push(ledgerRow('Payment Transaction ID', paymentTxnId, { mono: true }));
-  if (refundComponentsLabel) detailRows.push(ledgerRow('Fee components', refundComponentsLabel));
   if (statusBreakdownParts.length > 0) detailRows.push(ledgerRow('Traveler status', statusBreakdownParts.join(' · ')));
 
   return `<tr><td style="background:#f1e6d0;padding:14px 32px 6px">

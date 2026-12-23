@@ -13,7 +13,7 @@ import { Select } from "../ui/Input";
 import { StatusBadge, StatusDropdown } from "../ui/Badge";
 import { api, SERVER_URL, useAuthStore } from "../../store/authStore";
 import { hasAdminPermission } from "../../utils/adminPermissions";
-import { ADMIN_COLLAB_EVENT, markAppUpdateRead } from "../../utils/adminCollabClient";
+import { ADMIN_COLLAB_EVENT, ADMIN_ACTIVITY_SIGNAL_EVENT, markAppUpdateRead } from "../../utils/adminCollabClient";
 import SectionAuditStrip from "../admin/SectionAuditStrip";
 import { getApplicationProgress, getEffectiveTravellerCount, resolveApplicationStatus, getFurtherInfoEntries } from "../../utils/applicationProgress";
 import { fmtDate, fmtDateTime } from "../../utils/formatDate";
@@ -279,6 +279,14 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
   const [updatingAppStatus, setUpdatingAppStatus] = useState(false);
   const [appViewers, setAppViewers] = useState([]);
   const refundSectionRef = useRef(null);
+  const latestAppIdsRef = useRef({ mongoId: "", appId: "" });
+
+  useEffect(() => {
+    latestAppIdsRef.current = {
+      mongoId: String(fetchedApplication?._id || ""),
+      appId: String(fetchedApplication?.applicationId || ""),
+    };
+  }, [fetchedApplication?._id, fetchedApplication?.applicationId]);
 
   useEffect(() => {
     setRefundFailureInfo(null);
@@ -330,14 +338,41 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
       }
     };
 
+    const onSignal = async (e) => {
+      const sig = e?.detail;
+      if (!sig) return;
+      const kind = String(sig.kind || "");
+      if (!["new_application", "application_updated", "payment_updated", "user_updated"].includes(kind)) {
+        return;
+      }
+      const target = String(sig.targetId || "").trim();
+      const { mongoId, appId: seqAppId } = latestAppIdsRef.current;
+      const matchesApp =
+        !target ||
+        target === String(id) ||
+        (mongoId && target === mongoId) ||
+        (seqAppId && target === seqAppId);
+      if (!matchesApp && kind !== "user_updated") return;
+      try {
+        const { data } = await api.get(`/admin/applications/${id}`);
+        if (!cancelled && data?.success && data.application) {
+          setFetchedApplication((prev) => mergeApplicationPreservingPricing(prev, data.application));
+        }
+      } catch {
+        // non-blocking
+      }
+    };
+
     pingPresence();
     const timer = setInterval(pingPresence, 12000);
     window.addEventListener(ADMIN_COLLAB_EVENT, onCollabEvent);
+    window.addEventListener(ADMIN_ACTIVITY_SIGNAL_EVENT, onSignal);
 
     return () => {
       cancelled = true;
       clearInterval(timer);
       window.removeEventListener(ADMIN_COLLAB_EVENT, onCollabEvent);
+      window.removeEventListener(ADMIN_ACTIVITY_SIGNAL_EVENT, onSignal);
       api.delete(`/admin/collab/presence/app/${id}`).catch(() => {});
     };
   }, [id, adminUser?.email]);

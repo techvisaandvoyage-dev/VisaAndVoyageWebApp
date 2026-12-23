@@ -819,10 +819,19 @@ exports.getUnifiedApplications = async (req, res) => {
 
 exports.getRegisteredUsers = async (req, res) => {
   try {
-    const users = await User.find({})
+    let users = await User.find({})
       .select('accountId name firstName lastName email phone profileImage isVerified googleId firebaseUid authProvider isDeleted deletedAt deletedEmail deletedPhone deletedAuthProvider createdAt updatedAt')
       .sort({ createdAt: -1 })
       .lean();
+    if (users.some((u) => !u.accountId)) {
+      const updatedCount = await User.backfillMissingAccountIds().catch(() => 0);
+      if (updatedCount > 0) {
+        users = await User.find({})
+          .select('accountId name firstName lastName email phone profileImage isVerified googleId firebaseUid authProvider isDeleted deletedAt deletedEmail deletedPhone deletedAuthProvider createdAt updatedAt')
+          .sort({ createdAt: -1 })
+          .lean();
+      }
+    }
 
     const [appStats, travelerStats] = await Promise.all([
       Application.aggregate([
