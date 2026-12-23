@@ -116,6 +116,7 @@ const buildRefundSummaryEmailBlock = ({ application, travelers = [], fontSans })
   const approvedCount = travelers.filter((t) => t.status === 'approved').length;
   const rejectedCount = travelers.filter((t) => t.status === 'rejected').length;
   const cancelledCount = travelers.filter((t) => t.status === 'cancelled').length;
+  const submittedCount = travelers.filter((t) => t.status === 'submitted').length;
   const docPendingCount = travelers.filter((t) => t.status === 'doc_pending').length;
   const reviewCount = travelers.filter((t) => t.status === 'review').length;
 
@@ -123,6 +124,7 @@ const buildRefundSummaryEmailBlock = ({ application, travelers = [], fontSans })
   if (approvedCount > 0) statusBreakdownParts.push(`${approvedCount} Approved`);
   if (rejectedCount > 0) statusBreakdownParts.push(`${rejectedCount} Rejected`);
   if (cancelledCount > 0) statusBreakdownParts.push(`${cancelledCount} Cancelled`);
+  if (submittedCount > 0) statusBreakdownParts.push(`${submittedCount} Submitted`);
   if (reviewCount > 0) statusBreakdownParts.push(`${reviewCount} Under Review`);
   if (docPendingCount > 0) statusBreakdownParts.push(`${docPendingCount} Docs Pending`);
 
@@ -212,7 +214,9 @@ const buildRefundSummaryEmailBlock = ({ application, travelers = [], fontSans })
                 ? 'Rejected'
                 : t.status === 'cancelled'
                   ? 'Cancelled'
-                  : '';
+                  : t.status === 'submitted'
+                    ? 'Submitted'
+                    : '';
           return ledgerRow(t.name, formatInr(t.refundAmount || 0), { sub: stSub });
         })
       : [ledgerRow('Refund amount', formatInr(displayRefund))];
@@ -336,7 +340,9 @@ const buildVisaResultEmail = ({
       status = 'rejected';
     } else if (rawStatus === 'cancelled') {
       status = 'cancelled';
-    } else if (!hasPassport || (isMissingDocs && !['review', 'under_review', 'submitted'].includes(rawStatus))) {
+    } else if (rawStatus === 'submitted') {
+      status = 'submitted';
+    } else if (!hasPassport || (isMissingDocs && !['review', 'under_review'].includes(rawStatus))) {
       status = 'doc_pending';
     } else {
       status = 'review';
@@ -355,6 +361,7 @@ const buildVisaResultEmail = ({
 
   const approvedCount = travelers.filter((t) => t.status === 'approved').length;
   const rejectedTravelers = travelers.filter((t) => t.status === 'rejected');
+  const submittedCount = travelers.filter((t) => t.status === 'submitted').length;
   const docPendingCount = travelers.filter((t) => t.status === 'doc_pending').length;
   const reviewCount = travelers.filter((t) => t.status === 'review').length;
 
@@ -367,6 +374,11 @@ const buildVisaResultEmail = ({
   if (rejectedTravelers.length > 0) {
     summaryParts.push(
       `${rejectedTravelers.length} ${rejectedTravelers.length === 1 ? 'application was' : 'applications were'} not approved.`
+    );
+  }
+  if (submittedCount > 0) {
+    summaryParts.push(
+      `${submittedCount} ${submittedCount === 1 ? 'application has' : 'applications have'} been submitted to the embassy.`
     );
   }
   if (docPendingCount > 0) {
@@ -412,6 +424,10 @@ const buildVisaResultEmail = ({
         subtitle = t.refundAmount > 0 ? `Refunded ${formatInr(t.refundAmount)}` : 'Application cancelled';
         actionHtml =
           `<span style="display:inline-block;font-family:${fontSans};background:#eceae4;border:1px solid #d1cdc2;color:#575346;font-size:12px;font-weight:600;letter-spacing:0.2px;padding:7px 15px;border-radius:999px;white-space:nowrap;line-height:1.2">Cancelled</span>`;
+      } else if (t.status === 'submitted') {
+        subtitle = 'Submitted for processing';
+        actionHtml =
+          `<span style="display:inline-block;font-family:${fontSans};background:#f5f3ff;border:1px solid #ddd6fe;color:#6d28d9;font-size:12px;font-weight:600;letter-spacing:0.2px;padding:7px 14px;border-radius:999px;white-space:nowrap;line-height:1.2">Submitted</span>`;
       } else if (t.status === 'doc_pending') {
         subtitle = 'Documents pending upload';
         actionHtml =
@@ -563,6 +579,7 @@ const buildRefundStatusEmail = ({
   const approvedCount = base.travelers.filter((t) => t.status === 'approved').length;
   const rejectedCount = base.travelers.filter((t) => t.status === 'rejected').length;
   const cancelledCount = base.travelers.filter((t) => t.status === 'cancelled').length;
+  const submittedCount = base.travelers.filter((t) => t.status === 'submitted').length;
   const docPendingCount = base.travelers.filter((t) => t.status === 'doc_pending').length;
   const reviewCount = base.travelers.filter((t) => t.status === 'review').length;
   const refundedTravelerCount = base.travelers.filter((t) => Number(t.refundAmount || 0) > 0).length;
@@ -605,6 +622,7 @@ const buildRefundStatusEmail = ({
   if (approvedCount > 0) statusCountsText.push(`${approvedCount} approved`);
   if (rejectedCount > 0) statusCountsText.push(`${rejectedCount} rejected`);
   if (cancelledCount > 0) statusCountsText.push(`${cancelledCount} cancelled`);
+  if (submittedCount > 0) statusCountsText.push(`${submittedCount} submitted`);
   if (reviewCount > 0) statusCountsText.push(`${reviewCount} under review`);
   if (docPendingCount > 0) statusCountsText.push(`${docPendingCount} pending documents`);
   if (statusCountsText.length > 0) {

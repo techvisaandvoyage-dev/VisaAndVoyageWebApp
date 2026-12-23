@@ -9,8 +9,38 @@ const { buildTravelerSnapshot } = require('../utils/travelerProfile');
 const { loadSettingsDocument } = require('../utils/settingsDocument');
 const {
   areAllTravelersApproved,
+  hasUnapprovedOrPartialTravelers,
   resolveEffectiveApplicationStatus,
 } = require('../utils/applicationStatus');
+
+const canApplicantModifyTravelerDocs = (application, travelerNo = null) => {
+  if (!application || typeof application !== 'object') return false;
+  const appStatus = String(application.status || '').trim().toLowerCase();
+  const paymentStatus = String(application.paymentStatus || '').trim().toLowerCase();
+  if (appStatus === 'cancelled' || paymentStatus === 'refunded') return false;
+  if (areAllTravelersApproved(application)) return false;
+  if (appStatus === 'approved' && !hasUnapprovedOrPartialTravelers(application)) {
+    return false;
+  }
+  if (Number.isFinite(Number(travelerNo)) && Number(travelerNo) >= 1) {
+    const travellers = Array.isArray(application.travellerDocuments)
+      ? application.travellerDocuments
+      : [];
+    const td = travellers.find((entry) => Number(entry?.travelerNo) === Number(travelerNo));
+    if (td) {
+      const tdStatus = String(td.status || '').trim().toLowerCase();
+      if (
+        tdStatus === 'approved' ||
+        tdStatus === 'cancelled' ||
+        Boolean(td.visaFilePath) ||
+        Number(td.refundAmount || 0) > 0
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
 const { emitCollabActivitySignal } = require('../utils/adminCollabHub');
 const { signApplicationUploadUrls } = require('../utils/uploadUrlSigner');
 
@@ -560,10 +590,11 @@ const updateUserApplication = async (req, res) => {
     const canSaveApplicantNotes =
       application.status === 'pending' ||
       application.status === 'review' ||
+      application.status === 'rejected' ||
       application.detailsPending === true;
+    const requestedTravelerNo = req.body?.travelerUpdate?.travelerNo;
     const canUpdateUploadLinks =
-      application.status === 'pending' ||
-      application.status === 'review' ||
+      canApplicantModifyTravelerDocs(application, requestedTravelerNo) ||
       application.detailsPending === true;
 
     const updates = {};
@@ -866,9 +897,9 @@ const appendApplicationDocuments = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
 
+    const parsedTravelerNo = parseInt(req.body.travelerNo, 10);
     const canUpload =
-      application.status === 'pending' ||
-      application.status === 'review' ||
+      canApplicantModifyTravelerDocs(application, Number.isFinite(parsedTravelerNo) ? parsedTravelerNo : null) ||
       application.detailsPending === true;
     if (!canUpload) {
       return res.status(403).json({ success: false, message: 'Documents cannot be uploaded for this application' });
@@ -1041,9 +1072,12 @@ const appendApplicationDocuments = async (req, res) => {
           }
         }
         
-        if (travelerDocsUploaded && isPaymentCompleted) {
-          if (!tr.status || tr.status === 'pending' || tr.status === 'doc_pending') {
-             tr.status = 'review';
+        if (travelerDocsUploaded) {
+          if (
+            tr.status === 'rejected' ||
+            (isPaymentCompleted && (!tr.status || tr.status === 'pending' || tr.status === 'doc_pending'))
+          ) {
+            tr.status = isPaymentCompleted ? 'review' : 'pending';
           }
         }
       }
@@ -1457,6 +1491,15 @@ const uploadTravelerApprovedVisaFile = async (req, res) => {
       application.status !== 'cancelled'
     ) {
       application.status = 'approved';
+    } else if (
+      application.status === 'approved' &&
+      !areAllTravelersApproved(application)
+    ) {
+      const hasReviewOrSubmittedOrApproved = application.travellerDocuments.some((td) => {
+        const st = String(td?.status || '').trim().toLowerCase();
+        return st === 'review' || st === 'submitted' || st === 'approved' || Boolean(td?.visaFilePath);
+      });
+      application.status = hasReviewOrSubmittedOrApproved ? 'review' : 'pending';
     }
 
     await application.save();
@@ -1863,6 +1906,15 @@ const updateTravelerStatus = async (req, res) => {
       application.status !== 'cancelled'
     ) {
       application.status = 'approved';
+    } else if (
+      application.status === 'approved' &&
+      !areAllTravelersApproved(application)
+    ) {
+      const hasReviewOrSubmittedOrApproved = application.travellerDocuments.some((td) => {
+        const st = String(td?.status || '').trim().toLowerCase();
+        return st === 'review' || st === 'submitted' || st === 'approved' || Boolean(td?.visaFilePath);
+      });
+      application.status = hasReviewOrSubmittedOrApproved ? 'review' : 'pending';
     }
 
     await application.save();

@@ -1,7 +1,20 @@
+const crypto = require('crypto');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const sendEmail = require('./sendEmail');
 const { loadSettingsDocument } = require('./settingsDocument');
 const { resolveSiteLogoPng } = require('./siteLogoResolver');
+
+const signReceiptDownloadToken = (applicationId) => {
+  const secret = String(process.env.JWT_SECRET || '').trim();
+  if (!secret) {
+    throw new Error('JWT_SECRET is required to sign receipt download tokens');
+  }
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`receipt:${String(applicationId)}`)
+    .digest('hex')
+    .slice(0, 24);
+};
 
 const getSiteLogoPngBase64 = async () => {
   try {
@@ -402,7 +415,14 @@ const buildReceiptPdfBuffer = async (application, transaction = null, user = nul
 /**
  * Generates a Boarding Pass style HTML receipt email using the active Admin theme.
  */
-const buildReceiptEmailHtml = (application, transaction = null, user = null, theme = DEFAULT_THEME, logoSrc = 'cid:visavo-logo') => {
+const buildReceiptEmailHtml = (
+  application,
+  transaction = null,
+  user = null,
+  theme = DEFAULT_THEME,
+  logoSrc = 'cid:visavo-logo',
+  apiOrigin = ''
+) => {
   const t = theme || DEFAULT_THEME;
   const d = buildReceiptData(application, transaction, user);
 
@@ -414,6 +434,22 @@ const buildReceiptEmailHtml = (application, transaction = null, user = null, the
   const accentSoft = mixHex(t.buttonText, t.accent, 0.72);
   const clientBaseUrl = String(process.env.CLIENT_URL || 'https://visavo.in').replace(/\/+$/, '');
   const appUrl = `${clientBaseUrl}/dashboard/application/${encodeURIComponent(String(application?._id || d.appId))}`;
+  const resolvedApiOrigin = String(
+    apiOrigin ||
+      process.env.PUBLIC_API_URL ||
+      process.env.BACKEND_URL ||
+      (process.env.NODE_ENV === 'production' ? 'https://api.visavo.in' : 'http://localhost:5000')
+  ).replace(/\/+$/, '');
+  const appDbId = String(application?._id || '').trim();
+  let downloadReceiptUrl = appUrl;
+  if (appDbId && process.env.JWT_SECRET) {
+    try {
+      const sig = signReceiptDownloadToken(appDbId);
+      downloadReceiptUrl = `${resolvedApiOrigin}/api/users/applications/${encodeURIComponent(appDbId)}/receipt-download?sig=${sig}`;
+    } catch {
+      downloadReceiptUrl = appUrl;
+    }
+  }
   const toCode = String(application?.countryIso || d.countryName || 'VISA')
     .replace(/[^a-zA-Z]/g, '')
     .slice(0, 3)
@@ -520,7 +556,7 @@ ${feeRowsHtml.join('')}
 <td align="center" width="33%" valign="top"><div style="width:24px;height:24px;line-height:24px;border-radius:50%;border:2px dashed ${borderCol};margin:0 auto">&nbsp;</div><div style="font-size:12px;color:${t.muted};padding-top:6px">Visa issued</div></td>
 </tr></table></td></tr>
 
-<tr><td align="center" style="background:${cardBg};padding:24px 32px 8px"><a href="${appUrl}" style="display:inline-block;background:${t.accent};color:${t.buttonText};text-decoration:none;font-size:15px;font-weight:600;padding:14px 26px;border-radius:12px;margin:0 4px 8px">Download receipt</a><a href="${appUrl}" style="display:inline-block;background:transparent;color:${accentDark};text-decoration:none;font-size:15px;font-weight:600;padding:12px 24px;border-radius:12px;border:2px solid ${t.accent};margin:0 4px 8px">Track application</a></td></tr>
+<tr><td align="center" style="background:${cardBg};padding:24px 32px 8px"><a href="${downloadReceiptUrl}" style="display:inline-block;background:${t.accent};color:${t.buttonText};text-decoration:none;font-size:15px;font-weight:600;padding:14px 26px;border-radius:12px;margin:0 4px 8px">Download receipt</a><a href="${appUrl}" style="display:inline-block;background:transparent;color:${accentDark};text-decoration:none;font-size:15px;font-weight:600;padding:12px 24px;border-radius:12px;border:2px solid ${t.accent};margin:0 4px 8px">Track application</a></td></tr>
 
 <tr><td align="center" style="background:${mixHex(t.surfaceBg, t.bg, 0.65)};border-radius:0 0 24px 24px;padding:18px 32px;font-size:12px;line-height:1.6;color:${t.muted}">Official PDF receipt attached. Need help? <a href="${appUrl}" style="color:${accentDark};font-weight:600">Chat with us</a> or write to support@visaandvoyage.com<br>Payments are encrypted and secure</td></tr>
 
@@ -531,7 +567,7 @@ ${feeRowsHtml.join('')}
 /**
  * Sends a professional receipt email (with themed PDF attachment) via Resend, falling back to Nodemailer.
  */
-const sendPaymentReceiptEmail = async ({ application, transaction = null, user = null }) => {
+const sendPaymentReceiptEmail = async ({ application, transaction = null, user = null, apiOrigin = '' }) => {
   const toEmail = String(application?.email || user?.email || '').trim();
   if (!toEmail) {
     console.warn('[Receipt Email] Skipped: no recipient email found for application', application?._id);
@@ -543,7 +579,7 @@ const sendPaymentReceiptEmail = async ({ application, transaction = null, user =
   const subject = `Payment Receipt - ${d.countryName} Visa (${d.receiptNo})`;
   const logoPngBase64 = await getSiteLogoPngBase64();
   const logoSrc = logoPngBase64 ? 'cid:visavo-logo' : '';
-  const html = buildReceiptEmailHtml(application, transaction, user, theme, logoSrc);
+  const html = buildReceiptEmailHtml(application, transaction, user, theme, logoSrc, apiOrigin);
   const pdfBuffer = await buildReceiptPdfBuffer(application, transaction, user, theme);
   const pdfFilename = `Visa-Voyage-Receipt-${d.appId}.pdf`;
   const pdfBase64 = pdfBuffer.toString('base64');
@@ -625,6 +661,7 @@ const sendPaymentReceiptEmail = async ({ application, transaction = null, user =
 };
 
 module.exports = {
+  signReceiptDownloadToken,
   buildReceiptPdfBuffer,
   buildReceiptEmailHtml,
   sendPaymentReceiptEmail,

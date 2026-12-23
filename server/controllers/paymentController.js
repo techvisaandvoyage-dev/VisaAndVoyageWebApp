@@ -5,7 +5,14 @@ const Transaction = require('../models/Transaction');
 const Application = require('../models/Application');
 const { loadSettingsDocument } = require('../utils/settingsDocument');
 const { calculateCouponDiscount } = require('../utils/couponUtils');
-const { buildReceiptPdfBuffer, sendPaymentReceiptEmail } = require('../utils/paymentReceipt');
+const { signReceiptDownloadToken, buildReceiptPdfBuffer, sendPaymentReceiptEmail } = require('../utils/paymentReceipt');
+
+const resolveRequestApiOrigin = (req) =>
+  String(
+    process.env.PUBLIC_API_URL ||
+      process.env.BACKEND_URL ||
+      (req ? `${req.protocol}://${req.get('host')}` : '')
+  ).replace(/\/+$/, '');
 const sendEmail = require('../utils/sendEmail');
 const { invalidateCache } = require('../middleware/cache');
 
@@ -88,6 +95,7 @@ const markApplicationPaidAndFinalize = async ({
   razorpayPaymentId = '',
   amountRupees = 0,
   user,
+  apiOrigin = '',
 }) => {
   const normalizedPaymentId = String(razorpayPaymentId || '').trim();
   const normalizedOrderId = String(razorpayOrderId || '').trim();
@@ -216,6 +224,7 @@ const markApplicationPaidAndFinalize = async ({
       application,
       transaction,
       user,
+      apiOrigin,
     }).catch((mailErr) => {
       console.error('Failed to send payment receipt email:', mailErr?.message || mailErr);
     });
@@ -224,7 +233,7 @@ const markApplicationPaidAndFinalize = async ({
   return { alreadyVerified: false, transaction };
 };
 
-const reconcilePendingOrdersForApplication = async ({ application, instance, user }) => {
+const reconcilePendingOrdersForApplication = async ({ application, instance, user, apiOrigin = '' }) => {
   if (!application || !instance) return { reconciled: false };
   const recentOrderTxs = await Transaction.find({
     application: application._id,
@@ -250,6 +259,7 @@ const reconcilePendingOrdersForApplication = async ({ application, instance, use
           razorpayPaymentId: captured.id,
           amountRupees: Number(captured.amount || 0) / 100,
           user,
+          apiOrigin,
         });
         return { reconciled: true, transaction: result.transaction };
       }
@@ -305,6 +315,7 @@ const createOrder = async (req, res) => {
       application,
       instance,
       user: req.user,
+      apiOrigin: resolveRequestApiOrigin(req),
     });
     if (reconciled.reconciled) {
       return res.status(409).json({
@@ -497,6 +508,7 @@ const verifyPayment = async (req, res) => {
       razorpayPaymentId: razorpay_payment_id,
       amountRupees: amount,
       user: req.user,
+      apiOrigin: resolveRequestApiOrigin(req),
     });
 
     res.json({
@@ -806,6 +818,22 @@ const validateCoupon = async (req, res) => {
   }
 };
 
+const sendApplicationReceiptPdf = async (res, application, user) => {
+  const transaction = await Transaction.findOne({
+    application: application._id,
+    status: { $in: ['success', 'partial_refund', 'refunded'] },
+  }).sort({ createdAt: -1 });
+
+  const { serializeApplicationWithPricing } = require('./applicationController');
+  const serializedApp = await serializeApplicationWithPricing(application, { stripAdminInternal: true }).catch(() => application);
+  const pdfBuffer = await buildReceiptPdfBuffer(serializedApp, transaction, user);
+  const filename = `Visa-Voyage-Receipt-${application.applicationId || application._id}.pdf`;
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(pdfBuffer);
+};
+
 const downloadApplicationReceipt = async (req, res) => {
   try {
     const mongoose = require('mongoose');
@@ -822,22 +850,51 @@ const downloadApplicationReceipt = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Receipt is available only after payment is completed.' });
     }
 
-    const transaction = await Transaction.findOne({
-      application: application._id,
-      status: { $in: ['success', 'partial_refund', 'refunded'] },
-    }).sort({ createdAt: -1 });
-
-    const { serializeApplicationWithPricing } = require('./applicationController');
-    const serializedApp = await serializeApplicationWithPricing(application, { stripAdminInternal: true }).catch(() => application);
-    const pdfBuffer = await buildReceiptPdfBuffer(serializedApp, transaction, req.user);
-    const filename = `Visa-Voyage-Receipt-${application.applicationId || application._id}.pdf`;
-
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    return res.send(pdfBuffer);
+    return await sendApplicationReceiptPdf(res, application, req.user);
   } catch (error) {
     console.error('Error generating receipt PDF:', error);
     return res.status(500).json({ success: false, message: 'Could not generate payment receipt.' });
+  }
+};
+
+/**
+ * @route   GET /api/users/applications/:id/receipt-download
+ * @desc    Direct PDF receipt download from email link (HMAC signature verified)
+ * @access  Public (HMAC signature verified)
+ */
+const downloadSignedApplicationReceipt = async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const crypto = require('crypto');
+    const rawId = String(req.params.id || '').trim();
+    const query = mongoose.Types.ObjectId.isValid(rawId)
+      ? { _id: rawId }
+      : { applicationId: rawId };
+
+    const application = await Application.findOne(query).populate('user', 'name email phone');
+    if (!application) {
+      return res.status(404).send('Application not found');
+    }
+
+    const expectedSig = signReceiptDownloadToken(application._id);
+    const providedSig = String(req.query.sig || '').trim();
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    const providedBuf = Buffer.from(providedSig, 'utf8');
+    if (
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
+      return res.status(403).send('Invalid or expired receipt download link');
+    }
+
+    if (!['completed', 'partial_refund', 'refunded'].includes(application.paymentStatus)) {
+      return res.status(400).send('Receipt is available only after payment is completed.');
+    }
+
+    return await sendApplicationReceiptPdf(res, application, application.user || null);
+  } catch (error) {
+    console.error('Error generating signed receipt PDF:', error);
+    return res.status(500).send('Could not generate payment receipt.');
   }
 };
 
@@ -881,6 +938,7 @@ const reconcilePayment = async (req, res) => {
       application,
       instance,
       user: req.user,
+      apiOrigin: resolveRequestApiOrigin(req),
     });
 
     return res.json({
@@ -1382,4 +1440,5 @@ module.exports = {
   getAllTransactions,
   validateCoupon,
   downloadApplicationReceipt,
+  downloadSignedApplicationReceipt,
 };

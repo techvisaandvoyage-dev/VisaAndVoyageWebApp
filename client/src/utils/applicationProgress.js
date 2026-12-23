@@ -224,6 +224,24 @@ export const areAllTravelersApproved = (application) => {
   });
 };
 
+const hasUnapprovedOrPartialTravelers = (application) => {
+  if (!application || typeof application !== "object") return false;
+  const travellers = Array.isArray(application.travellerDocuments)
+    ? application.travellerDocuments
+    : [];
+  if (travellers.length === 0) return false;
+  const hasExplicitNonApproved = travellers.some((td) =>
+    ["pending", "review", "submitted", "rejected", "cancelled"].includes(
+      String(td?.status || "").trim().toLowerCase()
+    )
+  );
+  if (hasExplicitNonApproved) return true;
+  const hasAnyApproved = travellers.some(
+    (td) => String(td?.status || "").trim().toLowerCase() === "approved" || Boolean(td?.visaFilePath)
+  );
+  return hasAnyApproved && !areAllTravelersApproved(application);
+};
+
 export const resolveApplicationStatus = (
   application,
   derivedProgress = { allDocumentsUploaded: false, isFullySubmitted: false }
@@ -239,7 +257,10 @@ export const resolveApplicationStatus = (
     return application.status;
   }
 
-  if (application.status === "approved" || areAllTravelersApproved(application)) {
+  if (
+    areAllTravelersApproved(application) ||
+    (application.status === "approved" && !hasUnapprovedOrPartialTravelers(application))
+  ) {
     return "approved";
   }
 

@@ -516,11 +516,103 @@ const UserDashboard = () => {
     });
   };
 
-  const getBookingCategory = (booking, resolvedStatus, hasAnyApprovedTraveler = false) => {
+  const getBookingTravelerState = (booking, resolvedStatus = "", derivedProgress = null, uploadedSuccessMap = {}) => {
+    const isPaid =
+      booking?.paymentStatus === "completed" ||
+      booking?.paymentStatus === "partial_refund" ||
+      booking?.paymentStatus === "Paid";
+    const isRefunded = booking?.paymentStatus === "refunded";
+    if (!booking || booking.status === "cancelled" || isRefunded) {
+      return {
+        hasAnyUnderReviewTraveler: false,
+        reviewTravelerCount: 0,
+        pendingDocTravelerCount: 0,
+        hasPendingAction: false,
+      };
+    }
+
+    const travellers = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
+    const tCount = Math.max(1, Number(booking?.travellerCount || 1));
+    const appProgress = getApplicationProgress(
+      booking,
+      {
+        ...uploadSettings,
+        customRequiredDocs: getBookingRequiredDocuments(booking),
+      }
+    );
+    const missingMap = new Map(
+      (appProgress?.missingByTraveler || []).map((item) => [Number(item.travelerNo), item])
+    );
+
+    let reviewTravelerCount = 0;
+    let pendingDocTravelerCount = 0;
+    let approvedTravelerCountLocal = 0;
+    let rejectedTravelerCountLocal = 0;
+    let cancelledTravelerCountLocal = 0;
+
+    for (let tNo = 1; tNo <= tCount; tNo += 1) {
+      const td = travellers.find((t) => Number(t.travelerNo) === tNo);
+      const tStatus = String(td?.status || "").toLowerCase();
+      const isTApproved = tStatus === "approved" || Boolean(td?.visaFilePath);
+      const isTRejected = tStatus === "rejected";
+      const isTCancelled = tStatus === "cancelled";
+      const isTSubmitted = tStatus === "submitted";
+
+      if (isTApproved) approvedTravelerCountLocal += 1;
+      if (isTRejected) rejectedTravelerCountLocal += 1;
+      if (isTCancelled) cancelledTravelerCountLocal += 1;
+      if (isTApproved || isTCancelled) continue;
+
+      const missingInfo = missingMap.get(tNo);
+      const serverComplete = Boolean(missingInfo?.complete);
+      const passportUploadedLocally = Boolean(uploadedSuccessMap?.[`${tNo}-passport`]);
+      const docsUploaded = uploadSettings.enableFileUpload
+        ? serverComplete
+        : (serverComplete || passportUploadedLocally);
+
+      if (!docsUploaded) {
+        pendingDocTravelerCount += 1;
+      }
+
+      if (!isTRejected && !isTSubmitted && (tStatus === "review" || tStatus === "under_review" || (isPaid && docsUploaded))) {
+        reviewTravelerCount += 1;
+      }
+    }
+
+    const allApprovedLocal = tCount > 0 && approvedTravelerCountLocal === tCount;
+    const allRejectedLocal = tCount > 0 && rejectedTravelerCountLocal === tCount;
+    const allSettledCancelledLocal = tCount > 0 && cancelledTravelerCountLocal === tCount;
+
+    const hasAnyUnderReviewTraveler =
+      reviewTravelerCount > 0 ||
+      resolvedStatus === "review" ||
+      (booking.status === "review" && pendingDocTravelerCount === 0);
+
+    const hasPendingAction =
+      !allApprovedLocal &&
+      !allRejectedLocal &&
+      !allSettledCancelledLocal &&
+      booking.status !== "rejected" &&
+      (!isPaid || pendingDocTravelerCount > 0);
+
+    return {
+      hasAnyUnderReviewTraveler,
+      reviewTravelerCount,
+      pendingDocTravelerCount,
+      hasPendingAction,
+    };
+  };
+
+  const getBookingCategory = (
+    booking,
+    resolvedStatus,
+    hasAnyApprovedTraveler = false,
+    hasAnyUnderReviewTraveler = false
+  ) => {
     if (booking.status === "cancelled") return "cancelled";
     if (hasAnyApprovedTraveler || booking.status === "approved" || resolvedStatus === "approved") return "approved";
     if (booking.status === "rejected" || resolvedStatus === "rejected") return "rejected";
-    if (resolvedStatus === "review") return "review";
+    if (resolvedStatus === "review" || hasAnyUnderReviewTraveler) return "review";
     return "pending";
   };
 
@@ -578,8 +670,33 @@ const UserDashboard = () => {
         const td = travellers.find((t) => Number(t.travelerNo) === tNo);
         return td?.status === "approved" || Boolean(td?.visaFilePath);
       });
-    const category = getBookingCategory(booking, resolvedStatus, hasAnyApprovedTraveler);
-    return { booking, derivedProgress, resolvedStatus, category };
+    const {
+      hasAnyUnderReviewTraveler,
+      reviewTravelerCount,
+      pendingDocTravelerCount,
+      hasPendingAction,
+    } = getBookingTravelerState(
+      booking,
+      resolvedStatus,
+      derivedProgress,
+      uploadedDocSuccesses
+    );
+    const category = getBookingCategory(
+      booking,
+      resolvedStatus,
+      hasAnyApprovedTraveler,
+      hasAnyUnderReviewTraveler
+    );
+    return {
+      booking,
+      derivedProgress,
+      resolvedStatus,
+      category,
+      hasAnyUnderReviewTraveler,
+      reviewTravelerCount,
+      pendingDocTravelerCount,
+      hasPendingAction,
+    };
   });
 
   const toYmdString = (iso) => {
@@ -616,7 +733,7 @@ const UserDashboard = () => {
   };
 
   const filteredBookings = enrichedBookings
-    .filter(({ booking, derivedProgress, resolvedStatus, category }) => {
+    .filter(({ booking, derivedProgress, resolvedStatus, category, hasAnyUnderReviewTraveler, hasPendingAction }) => {
       const rawQ = searchQuery.trim().toLowerCase().replace(/#/g, "");
       let matchSearch = true;
       if (rawQ) {
@@ -673,7 +790,11 @@ const UserDashboard = () => {
           ? isBookingRefunded(booking)
           : statusFilter === "rejected"
             ? isBookingRejected(booking, resolvedStatus)
-            : category === statusFilter);
+            : statusFilter === "review"
+              ? hasAnyUnderReviewTraveler || category === "review"
+              : statusFilter === "pending"
+                ? hasPendingAction || category === "pending"
+                : category === statusFilter);
 
       let matchTravelRange = true;
       if (travelRange.from || travelRange.to) {
@@ -734,8 +855,8 @@ const UserDashboard = () => {
   const stats = {
     total: enrichedBookings.length,
     approved: enrichedBookings.filter((item) => item.category === "approved").length,
-    pending: enrichedBookings.filter((item) => item.category === "pending").length,
-    review: enrichedBookings.filter((item) => item.category === "review").length,
+    pending: enrichedBookings.filter((item) => item.hasPendingAction || item.category === "pending").length,
+    review: enrichedBookings.filter((item) => item.hasAnyUnderReviewTraveler || item.category === "review").length,
     rejected: enrichedBookings.filter(({ booking, resolvedStatus }) => isBookingRejected(booking, resolvedStatus)).length,
     refunded: enrichedBookings.filter(({ booking }) => isBookingRefunded(booking)).length,
   };
@@ -1272,7 +1393,7 @@ const UserDashboard = () => {
                   )}
                 </Card>
               ) : (
-                filteredBookings.map(({ booking, derivedProgress, resolvedStatus, category }, i) => {
+                filteredBookings.map(({ booking, derivedProgress, resolvedStatus, category, hasAnyUnderReviewTraveler, reviewTravelerCount, pendingDocTravelerCount, hasPendingAction }, i) => {
                   const bookingId = booking._id || booking.id;
                   const amount = Number(booking.totalAmount ?? booking.fee ?? 0);
                   const isPaid = booking.paymentStatus === "completed" || booking.paymentStatus === "partial_refund";
@@ -1315,15 +1436,26 @@ const UserDashboard = () => {
                     cancelledTravelerCount > 0 &&
                     cancelledTravelerCount < tCount;
 
-                  const isDocsDone =
-                    category === "review" ||
-                    category === "approved" ||
+                  const hasAllTravelersApproved =
                     allTravelersApproved ||
-                    isPartiallyApproved ||
-                    Boolean(booking.visaFilePath) ||
-                    (uploadSettings.enableFileUpload
-                      ? Boolean(derivedProgress.allDocumentsUploaded)
-                      : Boolean(derivedProgress.allPassportsUploaded));
+                    (booking.status === "approved" &&
+                      !isPartiallyApproved &&
+                      !hasAnyUnderReviewTraveler &&
+                      pendingDocTravelerCount === 0 &&
+                      rejectedTravelerCount === 0 &&
+                      cancelledTravelerCount === 0);
+                  const isVisaComplete =
+                    hasAllTravelersApproved ||
+                    (Boolean(booking.visaFilePath) && !isPartiallyApproved && approvedTravelerCount === 0);
+                  const isDocsDone =
+                    hasAllTravelersApproved ||
+                    isVisaComplete ||
+                    (pendingDocTravelerCount === 0 &&
+                      (category === "review" ||
+                        hasAnyUnderReviewTraveler ||
+                        (uploadSettings.enableFileUpload
+                          ? Boolean(derivedProgress.allDocumentsUploaded)
+                          : Boolean(derivedProgress.allPassportsUploaded))));
                   const isApproved = category === "approved" || allTravelersApproved || isPartiallyApproved;
                   const isSettledOrTerminal =
                     isPaidOrRefunded ||
@@ -1335,7 +1467,7 @@ const UserDashboard = () => {
                   const isTravelPassed = !isSettledOrTerminal && travelDelta < 0;
                   const canUpdateTravelDate = !isSettledOrTerminal && travelDelta <= 0;
                   const isPaymentStepDone = isPaidOrRefunded || isApproved;
-                  const stepDone = [true, isPaymentStepDone, isDocsDone, isApproved, isApproved];
+                  const stepDone = [true, isPaymentStepDone, isDocsDone, isVisaComplete, isVisaComplete];
                   const currentStepIndex = category === "rejected" && !isApproved ? -2 : stepDone.indexOf(false);
                   const stepLabels = [
                     dashCopy.stepAppliedLabel || "Applied",
@@ -1397,11 +1529,33 @@ const UserDashboard = () => {
                       ? { cls: "c-rej", text: `${cancelledTravelerCount}/${tCount} Cancelled` }
                       : null;
 
+                  const hasPendingDocForDashboardChip =
+                    booking.status !== "cancelled" &&
+                    !isRefunded &&
+                    !allTravelersApproved &&
+                    pendingDocTravelerCount > 0;
+                  const pendingDocChipText = dashCopy.detailsPendingUploadDocText || "Pending Upload Doc";
+                  const pendingFilterChip = !isPaid
+                    ? {
+                        cls: booking.paymentStatus === "failed" ? "c-rej" : "c-pend",
+                        text:
+                          booking.paymentStatus === "failed"
+                            ? "Payment Failed"
+                            : booking.lastPaymentAttempt?.status === "cancelled"
+                              ? "Payment Cancelled"
+                              : dashCopy.pendingPaymentChipText || "Pending payment",
+                      }
+                    : hasPendingDocForDashboardChip || category === "pending"
+                      ? { cls: "c-pend", text: pendingDocChipText }
+                      : null;
+
                   let displayedChips = [];
                   if (statusFilter === "approved" && approvedFilterChip) {
                     displayedChips = [approvedFilterChip];
                   } else if (statusFilter === "rejected" && rejectedFilterChip) {
                     displayedChips = [rejectedFilterChip];
+                  } else if (statusFilter === "pending" && pendingFilterChip) {
+                    displayedChips = [pendingFilterChip];
                   } else {
                     displayedChips = [statusChip];
                     if (isPartiallyApproved && rejectedFilterChip) {
@@ -1409,6 +1563,27 @@ const UserDashboard = () => {
                     }
                     if ((isPartiallyApproved || isPartiallyRejected) && cancelledFilterChip) {
                       displayedChips.push(cancelledFilterChip);
+                    }
+                    if (
+                      hasPendingDocForDashboardChip &&
+                      isPaid &&
+                      statusChip.text !== (dashCopy.documentsPendingChipText || "Documents pending") &&
+                      statusChip.text !== pendingDocChipText
+                    ) {
+                      displayedChips.push({ cls: "c-pend", text: pendingDocChipText });
+                    } else if (
+                      !hasPendingDocForDashboardChip &&
+                      isPaid &&
+                      hasAnyUnderReviewTraveler &&
+                      !allTravelersApproved &&
+                      booking.status !== "cancelled" &&
+                      !isRefunded &&
+                      statusChip.text !== (dashCopy.underReviewLabel || "Under Review")
+                    ) {
+                      displayedChips.push({
+                        cls: "c-rev",
+                        text: dashCopy.underReviewLabel || "Under Review",
+                      });
                     }
                     if (hasAnyRefund && statusChip.text !== "Refunded") {
                       displayedChips.push({ cls: "c-rev", text: refundChipLabel });

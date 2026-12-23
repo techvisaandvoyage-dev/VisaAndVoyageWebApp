@@ -47,7 +47,7 @@ const {
   getUserApplications,
   downloadTravelerVisaFile,
 } = require('../controllers/applicationController');
-const { createOrder, verifyPayment, cancelPayment, failPayment, reconcilePayment, getMyTransactions, downloadApplicationReceipt } = require('../controllers/paymentController');
+const { createOrder, verifyPayment, cancelPayment, failPayment, reconcilePayment, getMyTransactions, downloadApplicationReceipt, downloadSignedApplicationReceipt } = require('../controllers/paymentController');
 
 const handleDocumentUploadMiddleware = (req, res, next) => {
   uploadOptimizer.array('documents', 25)(req, res, (error) => {
@@ -154,6 +154,7 @@ router.post(
   appendApplicationDocuments
 );
 router.get('/applications/:id/travelers/:travelerNo/visa-download', downloadTravelerVisaFile);
+router.get('/applications/:id/receipt-download', downloadSignedApplicationReceipt);
 router.get('/applications/:id/receipt', protect, downloadApplicationReceipt);
 router.get('/applications/:id', protect, userAppsCache, getUserApplicationById);
 router.get('/applications', protect, userAppsCache, getUserApplications);

@@ -1122,14 +1122,29 @@ const ApplicationDetails = () => {
     }, 180);
     return () => window.clearTimeout(t);
   }, [hashRequestedPaySection, booking?._id]);
+  const rawTravellerDocs = Array.isArray(booking?.travellerDocuments) ? booking.travellerDocuments : [];
+  const hasAnyPerTravelerDecision = rawTravellerDocs.some(
+    (t) => Boolean(t?.status) || Boolean(t?.visaFilePath)
+  );
+  const allTravelersSettledApproved =
+    travelerCount > 0 &&
+    rawTravellerDocs.length > 0 &&
+    Array.from({ length: travelerCount }, (_, i) => i + 1).every((tNo) => {
+      const td = rawTravellerDocs.find((t) => Number(t?.travelerNo) === tNo);
+      const st = String(td?.status || "").toLowerCase();
+      return st === "approved" || Boolean(td?.visaFilePath);
+    });
+  const isWholeAppFullyApproved =
+    allTravelersSettledApproved ||
+    (booking?.status === "approved" && !hasAnyPerTravelerDecision);
   const canUploadDocuments =
-    booking?.status !== "approved" &&
-    booking?.status !== "rejected" &&
+    !isWholeAppFullyApproved &&
     booking?.status !== "cancelled" &&
     booking?.paymentStatus !== "refunded";
   const canSaveApplicantNotes =
     booking?.status === "pending" ||
     booking?.status === "review" ||
+    booking?.status === "rejected" ||
     booking?.detailsPending === true;
   const hashExpandedTravelerNo = hashRequestedUploadSection
     ? (progress.missingByTraveler.find((item) => !item.complete)?.travelerNo || 1)
@@ -2422,11 +2437,19 @@ const ApplicationDetails = () => {
   const travelDelta = getTravelDaysDelta(booking.travelDate);
   const isTravelDatePassed = !isTerminalOrSettled && travelDelta < 0;
   const canUpdateTravelDate = !isTerminalOrSettled && travelDelta <= 0;
-  const isDocsDone = allTravelersComplete || (uploadedPassportCount === travelerCount && (!uploadSettings.enableGDriveUpload || driveLinkSaved));
-  const isVisaStepComplete = Boolean(booking.visaFilePath) || allTravelersHaveVisa || allTravelersApproved || isPartiallyApproved;
-  const isDocsStepDone = isDocsDone || isApprovedOrVisaReady;
-  const isPaymentStepDone = isPaidOrRefunded || isApprovedOrVisaReady;
-  const progressStepsDone = [true, isPaymentStepDone, isDocsStepDone, isApprovedOrVisaReady, isVisaStepComplete];
+  const isAllApprovedForVisa =
+    allTravelersApproved ||
+    allTravelersHaveVisa ||
+    (effectiveBookingStatus === "approved" && !isPartiallyApproved) ||
+    (Boolean(booking.visaFilePath) && !isPartiallyApproved && !hasAnyPerTravelerDecision);
+  const isDocsDone =
+    allTravelersComplete ||
+    derivedApplicationProgress.allDocumentsUploaded ||
+    (uploadedPassportCount === travelerCount && (!uploadSettings.enableGDriveUpload || driveLinkSaved));
+  const isVisaStepComplete = isAllApprovedForVisa;
+  const isDocsStepDone = isDocsDone || isAllApprovedForVisa;
+  const isPaymentStepDone = isPaidOrRefunded || isAllApprovedForVisa || isPartiallyApproved;
+  const progressStepsDone = [true, isPaymentStepDone, isDocsStepDone, isAllApprovedForVisa, isVisaStepComplete];
   const activeProgressIndex = progressStepsDone.indexOf(false);
 
   const firstTravelerDoc = travellerDocsArr.find((t) => Number(t.travelerNo) === 1);
@@ -2481,6 +2504,91 @@ const ApplicationDetails = () => {
                         : detailsHeaderStatus === "review" || detailsHeaderStatus === "under_review"
                           ? dashCopy.underReviewLabel || "Under Review"
                           : dashCopy.detailsPendingUploadDocText || "Pending Upload Doc";
+  const underReviewLabel = dashCopy.underReviewLabel || "Under Review";
+  const pendingUploadLabel = dashCopy.detailsPendingUploadDocText || "Pending Upload Doc";
+  const hasAnyUnderReviewTraveler =
+    booking?.status !== "cancelled" &&
+    booking?.paymentStatus !== "refunded" &&
+    travelers.some((traveler) => {
+      const tNo = traveler.travelerNo;
+      const tNoStr = String(tNo);
+      const td = travellerDocsArr.find((t) => Number(t.travelerNo) === tNo);
+      const tStatus = String(td?.status || "").toLowerCase();
+      const isTApproved =
+        tStatus === "approved" ||
+        Boolean(td?.visaFilePath) ||
+        (booking?.status === "approved" &&
+          !isPartiallyApproved &&
+          !hasAnyPerTravelerDecision &&
+          tStatus !== "rejected" &&
+          tStatus !== "cancelled");
+      const isTRejected = !isTApproved && tStatus === "rejected";
+      const isTCancelled = !isTApproved && tStatus === "cancelled";
+      const isTSubmitted = !isTApproved && !isTRejected && !isTCancelled && tStatus === "submitted";
+      if (isTApproved || isTRejected || isTCancelled || isTSubmitted) return false;
+      const savedDocs = getSavedTravelerDocuments(tNo);
+      const docsUploaded = uploadSettings.enableFileUpload
+        ? docFields.every(
+            (field) =>
+              !selectedDocs[`${tNoStr}-${field.key}`] &&
+              hasEffectiveTravelerDocument(tNo, field.key, savedDocs)
+          )
+        : !selectedDocs[`${tNoStr}-passport`] &&
+          hasEffectiveTravelerDocument(tNo, "passport", savedDocs);
+      return tStatus === "review" || tStatus === "under_review" || (isPaymentDone && docsUploaded);
+    });
+  const useUnderReviewAsPrimary =
+    hasAnyUnderReviewTraveler &&
+    effectiveBookingStatus !== "approved" &&
+    effectiveBookingStatus !== "partial_approved" &&
+    effectiveBookingStatus !== "rejected" &&
+    effectiveBookingStatus !== "cancelled" &&
+    !isPartiallyRejected &&
+    !isPartiallyCancelled &&
+    isPaymentDone &&
+    !isPaymentFailed &&
+    !isPaymentCancelled;
+  const resolvedStatusChipClass = useUnderReviewAsPrimary ? "c-rev" : statusChipClass;
+  const resolvedStatusChipLabel = useUnderReviewAsPrimary ? underReviewLabel : statusChipLabel;
+  const hasPendingUnapprovedDoc = travelers.some((traveler) => {
+    const tNo = traveler.travelerNo;
+    const tNoStr = String(tNo);
+    const td = travellerDocsArr.find((t) => Number(t.travelerNo) === tNo);
+    const tStatus = String(td?.status || "").toLowerCase();
+    const isTApproved =
+      tStatus === "approved" ||
+      Boolean(td?.visaFilePath) ||
+      (booking?.status === "approved" &&
+        !isPartiallyApproved &&
+        !hasAnyPerTravelerDecision &&
+        tStatus !== "rejected" &&
+        tStatus !== "cancelled");
+    const isTCancelled = !isTApproved && tStatus === "cancelled";
+    if (isTApproved || isTCancelled) return false;
+    const savedDocs = getSavedTravelerDocuments(tNo);
+    if (uploadSettings.enableFileUpload) {
+      return docFields.some(
+        (field) =>
+          !selectedDocs[`${tNoStr}-${field.key}`] &&
+          !hasEffectiveTravelerDocument(tNo, field.key, savedDocs)
+      );
+    }
+    return (
+      !selectedDocs[`${tNoStr}-passport`] &&
+      !hasEffectiveTravelerDocument(tNo, "passport", savedDocs)
+    );
+  });
+  const showPendingUploadChip =
+    canUploadDocuments &&
+    hasPendingUnapprovedDoc &&
+    resolvedStatusChipLabel !== pendingUploadLabel;
+  const showUnderReviewAllDocsChip =
+    !hasPendingUnapprovedDoc &&
+    hasAnyUnderReviewTraveler &&
+    isPaymentDone &&
+    booking?.status !== "cancelled" &&
+    !isRefunded &&
+    resolvedStatusChipLabel !== underReviewLabel;
   const requiredDriveDocs = visibleRequiredDocFields.filter((field) => field.key !== "passport");
   const optionalDriveDocs = visibleOtherDocFields;
 
@@ -2602,8 +2710,14 @@ const ApplicationDetails = () => {
             </div>
 
             <div className="my-1.5 flex flex-wrap items-center gap-2">
-              <span className={`ad-chip ${statusChipClass}`}>{statusChipLabel}</span>
-              {hasRefund && statusChipLabel !== "Refunded" && (
+              <span className={`ad-chip ${resolvedStatusChipClass}`}>{resolvedStatusChipLabel}</span>
+              {showUnderReviewAllDocsChip && (
+                <span className="ad-chip c-rev">{underReviewLabel}</span>
+              )}
+              {showPendingUploadChip && (
+                <span className="ad-chip c-doc">{pendingUploadLabel}</span>
+              )}
+              {hasRefund && resolvedStatusChipLabel !== "Refunded" && (
                 <span className={`ad-chip ${booking.paymentStatus === "refund_pending" ? "c-pay" : "c-ok"}`}>
                   {booking.paymentStatus === "refund_pending"
                     ? "Refund Pending"
@@ -3469,7 +3583,13 @@ const ApplicationDetails = () => {
                   };
                   const travelerVisaPath =
                     travelerDocRecord?.visaFilePath ||
-                    (booking?.status === "approved" && booking?.visaFilePath ? booking.visaFilePath : "");
+                    (booking?.status === "approved" &&
+                    !isPartiallyApproved &&
+                    !anyTravelerHasOwnVisa &&
+                    !hasAnyPerTravelerDecision &&
+                    booking?.visaFilePath
+                      ? booking.visaFilePath
+                      : "");
                   const rawVisaFileRef =
                     travelerDocRecord?.visaFileName ||
                     (travelerVisaPath === booking?.visaFilePath ? booking?.visaFileName : "") ||
@@ -3487,6 +3607,8 @@ const ApplicationDetails = () => {
                     travelerStatus === "approved" ||
                     Boolean(travelerDocRecord?.visaFilePath) ||
                     (booking?.status === "approved" &&
+                      !isPartiallyApproved &&
+                      !hasAnyPerTravelerDecision &&
                       travelerStatus !== "rejected" &&
                       travelerStatus !== "cancelled");
                   const isTravelerRejected = !isTravelerApproved && travelerStatus === "rejected";
@@ -3494,6 +3616,8 @@ const ApplicationDetails = () => {
                   const isTravelerSubmitted =
                     !isTravelerApproved && !isTravelerRejected && !isTravelerCancelled && travelerStatus === "submitted";
                   const hasTravelerVisaFile = Boolean(travelerVisaPath);
+                  const canUploadForTraveler =
+                    canUploadDocuments && !isTravelerApproved && !isTravelerCancelled;
 
                   const showRemoveTraveler = !isTravelerApproved && !isTravelerRejected && !isTravelerCancelled && !isTerminalOrSettled && canUploadDocuments && travelerCount > 1;
                   const isFileMode = Boolean(uploadSettings.enableFileUpload);
@@ -3621,37 +3745,49 @@ const ApplicationDetails = () => {
                                 Refunded {"\u20B9"}{Number(traveler.refundAmount).toLocaleString("en-IN")}
                               </span>
                             ) : null
-                          ) : isTravelerRejected || isTravelerCancelled ? (
+                          ) : isTravelerCancelled ? (
                             Number(traveler?.refundAmount || 0) > 0 ? (
                               <span className="ad-chip c-ok">
                                 Refunded {"\u20B9"}{Number(traveler.refundAmount).toLocaleString("en-IN")}
                               </span>
                             ) : null
                           ) : isFileMode ? (
-                            <button
-                              type="button"
-                              className={`ad-doc-toggle ${isAccordionOpen ? "is-open" : ""} ${allTravelerDocsUploaded ? "is-complete" : ""}`}
-                              aria-expanded={isAccordionOpen}
-                              aria-controls={`ad-trav-panel-${travelerNoStr}`}
-                              onClick={() => setExpandedTravelerNo(isAccordionOpen ? 0 : travelerNo)}
-                            >
-                              {allTravelerDocsUploaded ? <CheckCircle size={14} /> : <Upload size={14} />}
-                              <span>
-                                {isAccordionOpen
-                                  ? `${dashCopy.detailsHideDocsPrefix || "Hide docs"} (${submittedDocCount}/${totalDocCount})`
-                                  : allTravelerDocsUploaded
-                                    ? `${dashCopy.detailsDocsReadyPrefix || "Docs ready"} (${submittedDocCount}/${totalDocCount})`
-                                    : `${dashCopy.detailsUploadDocsPrefix || "Upload docs"} (${submittedDocCount}/${totalDocCount})`}
-                              </span>
-                              <ChevronDown size={15} className="ad-doc-toggle-chev" />
-                            </button>
+                            <>
+                              {isTravelerRejected && Number(traveler?.refundAmount || 0) > 0 && (
+                                <span className="ad-chip c-ok">
+                                  Refunded {"\u20B9"}{Number(traveler.refundAmount).toLocaleString("en-IN")}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                className={`ad-doc-toggle ${isAccordionOpen ? "is-open" : ""} ${allTravelerDocsUploaded ? "is-complete" : ""}`}
+                                aria-expanded={isAccordionOpen}
+                                aria-controls={`ad-trav-panel-${travelerNoStr}`}
+                                onClick={() => setExpandedTravelerNo(isAccordionOpen ? 0 : travelerNo)}
+                              >
+                                {allTravelerDocsUploaded ? <CheckCircle size={14} /> : <Upload size={14} />}
+                                <span>
+                                  {isAccordionOpen
+                                    ? `${dashCopy.detailsHideDocsPrefix || "Hide docs"} (${submittedDocCount}/${totalDocCount})`
+                                    : allTravelerDocsUploaded
+                                      ? `${dashCopy.detailsDocsReadyPrefix || "Docs ready"} (${submittedDocCount}/${totalDocCount})`
+                                      : `${dashCopy.detailsUploadDocsPrefix || "Upload docs"} (${submittedDocCount}/${totalDocCount})`}
+                                </span>
+                                <ChevronDown size={15} className="ad-doc-toggle-chev" />
+                              </button>
+                            </>
                           ) : (
                             <>
+                              {isTravelerRejected && Number(traveler?.refundAmount || 0) > 0 && (
+                                <span className="ad-chip c-ok">
+                                  Refunded {"\u20B9"}{Number(traveler.refundAmount).toLocaleString("en-IN")}
+                                </span>
+                              )}
                               <input
                                 id={`passport-input-${travelerNoStr}`}
                                 type="file"
                                 accept={getFileValidationRules(uploadSettings?.allowedFileFormats).acceptString}
-                                disabled={isPassportUploading || !canUploadDocuments}
+                                disabled={isPassportUploading || !canUploadForTraveler}
                                 onChange={(e) => {
                                   const file = e.target.files?.[0] || null;
                                   if (file) handleDocFieldChange(travelerNo, "passport", file);
@@ -3659,7 +3795,7 @@ const ApplicationDetails = () => {
                                 }}
                                 className="sr-only"
                               />
-                              {canUploadDocuments && (isPassportOptimizing || isPassportUploading) ? (
+                              {canUploadForTraveler && (isPassportOptimizing || isPassportUploading) ? (
                                 <div className="ad-upload-busy-box">
                                   <div className="ad-upload-progress">
                                     <div className="ad-upload-progress-bar" />
@@ -3675,7 +3811,7 @@ const ApplicationDetails = () => {
                                     {isPassportOptimizing ? "Compressing" : "Saving"}
                                   </span>
                                 </div>
-                              ) : hasSuccessfulUpload && canUploadDocuments ? (
+                              ) : hasSuccessfulUpload && canUploadForTraveler ? (
                                 <>
                                   {canPreview && (
                                     <button
@@ -3712,7 +3848,7 @@ const ApplicationDetails = () => {
                                   <Eye size={14} />
                                   {dashCopy.detailsViewDocButtonText || "View doc"}
                                 </button>
-                              ) : !hasSuccessfulUpload && canUploadDocuments ? (
+                              ) : !hasSuccessfulUpload && canUploadForTraveler ? (
                                 <>
                                   <label
                                     htmlFor={`passport-input-${travelerNoStr}`}
@@ -3827,7 +3963,7 @@ const ApplicationDetails = () => {
                                         id={`ad-file-${inputKey}`}
                                         type="file"
                                         accept={getFileValidationRules(uploadSettings?.allowedFileFormats).acceptString}
-                                        disabled={fieldBusy || !canUploadDocuments}
+                                        disabled={fieldBusy || !canUploadForTraveler}
                                         onChange={(e) => {
                                           const f = e.target.files?.[0] || null;
                                           if (f) handleDocFieldChange(travelerNo, field.key, f);
@@ -3837,7 +3973,7 @@ const ApplicationDetails = () => {
                                       />
 
                                       <div className="ad-doc-item-actions">
-                                        {canUploadDocuments && fieldBusy ? (
+                                        {canUploadForTraveler && fieldBusy ? (
                                           <div className="ad-upload-busy-box" style={{ height: "36px" }}>
                                             <div className="ad-upload-progress">
                                               <div className="ad-upload-progress-bar" />
@@ -3887,7 +4023,7 @@ const ApplicationDetails = () => {
                                                 {dashCopy.detailsPreviewButtonText || "Preview"}
                                               </button>
                                             )}
-                                            {canUploadDocuments && (
+                                            {canUploadForTraveler && (
                                               <>
                                                 <label
                                                   htmlFor={`ad-file-${inputKey}`}
@@ -3917,7 +4053,7 @@ const ApplicationDetails = () => {
                                               </>
                                             )}
                                           </>
-                                        ) : canUploadDocuments ? (
+                                        ) : canUploadForTraveler ? (
                                           <label
                                             htmlFor={`ad-file-${inputKey}`}
                                             className="ad-btn pri sm ad-doc-act-btn"

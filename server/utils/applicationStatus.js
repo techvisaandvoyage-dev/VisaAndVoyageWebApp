@@ -23,18 +23,61 @@ const areAllTravelersApproved = (application) => {
   });
 };
 
+const NON_APPROVED_TRAVELER_STATUSES = new Set([
+  'pending',
+  'review',
+  'submitted',
+  'rejected',
+  'cancelled',
+]);
+
+/**
+ * Return true when explicit per-traveler records show that not all travelers are approved
+ * (for example, one traveler is approved while others remain pending, under review, or rejected).
+ */
+const hasUnapprovedOrPartialTravelers = (application) => {
+  if (!application || typeof application !== 'object') return false;
+  const travellers = Array.isArray(application.travellerDocuments)
+    ? application.travellerDocuments
+    : [];
+  if (travellers.length === 0) return false;
+  const hasExplicitNonApproved = travellers.some((td) =>
+    NON_APPROVED_TRAVELER_STATUSES.has(String(td?.status || '').trim().toLowerCase())
+  );
+  if (hasExplicitNonApproved) return true;
+  const hasAnyApproved = travellers.some(
+    (td) => String(td?.status || '').trim().toLowerCase() === 'approved' || Boolean(td?.visaFilePath)
+  );
+  return hasAnyApproved && !areAllTravelersApproved(application);
+};
+
 /**
  * Promote an application's status to 'approved' once all travelers are approved,
- * unless the overall application was explicitly rejected or cancelled.
+ * unless the overall application was explicitly rejected or cancelled, and avoid
+ * treating partially approved applications as fully approved.
  */
 const resolveEffectiveApplicationStatus = (application) => {
   const raw = String(application?.status || 'pending').trim() || 'pending';
   if (raw === 'rejected' || raw === 'cancelled') return raw;
-  if (raw === 'approved' || areAllTravelersApproved(application)) return 'approved';
+  if (areAllTravelersApproved(application)) return 'approved';
+  if (raw === 'approved') {
+    if (hasUnapprovedOrPartialTravelers(application)) {
+      const travellers = Array.isArray(application?.travellerDocuments)
+        ? application.travellerDocuments
+        : [];
+      const hasReviewOrSubmittedOrApproved = travellers.some((td) => {
+        const st = String(td?.status || '').trim().toLowerCase();
+        return st === 'review' || st === 'submitted' || st === 'approved' || Boolean(td?.visaFilePath);
+      });
+      return hasReviewOrSubmittedOrApproved ? 'review' : 'pending';
+    }
+    return 'approved';
+  }
   return raw;
 };
 
 module.exports = {
   areAllTravelersApproved,
+  hasUnapprovedOrPartialTravelers,
   resolveEffectiveApplicationStatus,
 };
