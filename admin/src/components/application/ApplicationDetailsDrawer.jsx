@@ -1026,6 +1026,31 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
     }
   };
 
+  const resolveAppPricingSummary = (app) => {
+    const paidFee = Number(app?.totalAmount ?? app?.fee ?? 0);
+    const govFee = Number(app?.governmentFeeTotal || 0);
+    const svcFee = Number(app?.serviceFeeTotal || 0);
+    const gstAmt = Number(app?.gstAmount || 0);
+    const rawSum = govFee + svcFee + gstAmt;
+    const explicitDiscount = Number(app?.discountAmount || 0);
+    const couponCode = String(app?.couponCode || "").trim();
+    const discountVal =
+      explicitDiscount > 0
+        ? explicitDiscount
+        : rawSum > paidFee && (Boolean(couponCode) || Number(app?.originalFee || 0) > paidFee)
+          ? Math.max(0, rawSum - paidFee)
+          : 0;
+    const originalTotal =
+      Number(app?.originalFee || 0) > paidFee
+        ? Number(app.originalFee)
+        : rawSum > paidFee
+          ? rawSum
+          : discountVal > 0
+            ? paidFee + discountVal
+            : paidFee;
+    return { paidFee, govFee, svcFee, gstAmt, rawSum, discountVal, originalTotal, couponCode };
+  };
+
   const computeSuggestedRefundAmount = ({
     app = application,
     scope = refundScope,
@@ -1035,26 +1060,25 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
     remainingRefundable,
   }) => {
     const tCount = Math.max(1, Number(totalCount || getEffectiveTravellerCount(app) || 1));
-    const paidFee = Number(app?.fee || app?.totalAmount || 0);
+    const { paidFee, govFee, svcFee, gstAmt, rawSum, discountVal } = resolveAppPricingSummary(app);
     const alreadyRef = Number(app?.refundAmount || 0);
     const remaining =
       remainingRefundable !== undefined ? Math.max(0, Number(remainingRefundable)) : Math.max(0, paidFee - alreadyRef);
 
-    const govtTotal = Number(app?.governmentFeeTotal || 0);
-    const serviceTotal = Number(app?.serviceFeeTotal || 0);
-    const gstTotal = Number(app?.gstAmount || 0);
-    const hasBreakdown = govtTotal + serviceTotal + gstTotal > 0;
-
+    const hasBreakdown = rawSum > 0;
     const selectedCount = scope === "specific" ? (Array.isArray(travelerNos) ? travelerNos.length : 0) : tCount;
     if (selectedCount <= 0 || remaining <= 0) return 0;
 
     const fraction = Math.min(1, selectedCount / tCount);
     if (hasBreakdown) {
-      const govtPart = components?.govtFee ? govtTotal * fraction : 0;
-      const servicePart = components?.serviceFee ? serviceTotal * fraction : 0;
-      const gstPart = components?.gst ? gstTotal * fraction : 0;
-      const sum = Math.round((govtPart + servicePart + gstPart) * 100) / 100;
-      return Math.min(remaining, sum);
+      const govtPart = components?.govtFee ? govFee * fraction : 0;
+      const servicePart = components?.serviceFee ? svcFee * fraction : 0;
+      const gstPart = components?.gst ? gstAmt * fraction : 0;
+      const selectedSum = govtPart + servicePart + gstPart;
+      const couponShare =
+        discountVal > 0 && rawSum > 0 ? Math.round((selectedSum / rawSum) * discountVal * 100) / 100 : 0;
+      const netSum = Math.max(0, Math.round((selectedSum - couponShare) * 100) / 100);
+      return Math.min(remaining, netSum);
     }
 
     const fallbackSum = Math.round((paidFee * fraction) * 100) / 100;
@@ -1126,7 +1150,13 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
     }, 80);
   };
 
+  const isTravelerAlreadyRefunded = (tNo) => {
+    const matched = travelerDocumentCards.find((card) => Number(card.travelerNo) === Number(tNo));
+    return Number(matched?.refundAmount || 0) > 0;
+  };
+
   const toggleRefundTraveler = (tNo, totalCount) => {
+    if (refundIssueMoney && isTravelerAlreadyRefunded(tNo)) return;
     setRefundTravelerNos((prev) => {
       const next = prev.includes(tNo) ? prev.filter((n) => n !== tNo) : [...prev, tNo];
       const suggested = computeSuggestedRefundAmount({
@@ -1179,6 +1209,16 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
       return;
     }
     if (refundIssueMoney) {
+      if (refundScope === "specific") {
+        const alreadyRefundedSelected = refundTravelerNos.filter((tNo) => isTravelerAlreadyRefunded(tNo));
+        if (alreadyRefundedSelected.length > 0) {
+          showToast(
+            `Traveler ${alreadyRefundedSelected.join(", ")} has already been refunded and cannot be refunded again.`,
+            "error"
+          );
+          return;
+        }
+      }
       const amt = Number(refundAmount);
       if (!Number.isFinite(amt) || amt <= 0) {
         showToast("Please enter a valid refund amount greater than ₹0.", "error");
@@ -2136,29 +2176,11 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                 <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
                   <span className="text-[#64748b]">Fee</span>
                   {(() => {
-                    const paidFee = Number(application.totalAmount ?? application.fee ?? 0);
-                    const govFee = Number(application.governmentFeeTotal || 0);
-                    const svcFee = Number(application.serviceFeeTotal || 0);
-                    const gstAmt = Number(application.gstAmount || 0);
-                    const rawSum = govFee + svcFee + gstAmt;
-                    const explicitDiscount = Number(application.discountAmount || 0);
-                    const discountVal =
-                      explicitDiscount > 0
-                        ? explicitDiscount
-                        : rawSum > paidFee &&
-                            (Boolean(application.couponCode) || Number(application.originalFee || 0) > paidFee)
-                          ? Math.max(0, rawSum - paidFee)
-                          : 0;
-                    const originalTotal =
-                      Number(application.originalFee || 0) > paidFee
-                        ? Number(application.originalFee)
-                        : rawSum > paidFee
-                          ? rawSum
-                          : discountVal > 0
-                            ? paidFee + discountVal
-                            : paidFee;
+                    const { paidFee, govFee, svcFee, gstAmt, rawSum, discountVal, originalTotal, couponCode } =
+                      resolveAppPricingSummary(application);
+                    const tCount = Math.max(1, getEffectiveTravellerCount(application));
                     return (
-                      <div>
+                      <div className="space-y-2 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <b className="font-semibold text-[#0b1220]">
                             ₹{paidFee.toLocaleString("en-IN")}.00
@@ -2169,21 +2191,55 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                                 ₹{originalTotal.toLocaleString("en-IN")}.00
                               </span>
                               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#ecfdf5] border border-[#a7f3d0] text-[#047857] text-[10.5px] font-bold">
-                                Coupon{application.couponCode ? ` ${application.couponCode}` : ""}: -₹
-                                {discountVal.toLocaleString("en-IN")}
+                                Coupon{couponCode ? ` ${couponCode}` : ""}: -₹{discountVal.toLocaleString("en-IN")}
                               </span>
                             </>
                           )}
                         </div>
-                        {rawSum > 0 && (
-                          <div className="text-[11px] text-[#64748b] mt-0.5">
-                            Govt ₹{govFee.toLocaleString("en-IN")} · Service ₹{svcFee.toLocaleString("en-IN")}
-                            {gstAmt > 0
-                              ? ` · GST (${Number(application.gstRate ?? 18)}%) ₹${gstAmt.toLocaleString("en-IN")}`
-                              : ""}
-                            {discountVal > 0
-                              ? ` · ₹${originalTotal.toLocaleString("en-IN")} - ₹${discountVal.toLocaleString("en-IN")} = ₹${paidFee.toLocaleString("en-IN")}`
-                              : ""}
+                        {(rawSum > 0 || discountVal > 0) && (
+                          <div className="rounded-[10px] border border-[#e9edf3] bg-[#f8fafc] px-3 py-2 text-[11.5px] space-y-1 max-w-[340px]">
+                            {rawSum > 0 && (
+                              <>
+                                <div className="flex items-center justify-between gap-3 text-[#475569]">
+                                  <span>Government Fee{tCount > 1 ? ` x${tCount}` : ""}</span>
+                                  <span className="font-semibold text-[#0b1220] tabular-nums">
+                                    ₹{govFee.toLocaleString("en-IN")}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-3 text-[#475569]">
+                                  <span>Service Fee{tCount > 1 ? ` x${tCount}` : ""}</span>
+                                  <span className="font-semibold text-[#0b1220] tabular-nums">
+                                    ₹{svcFee.toLocaleString("en-IN")}
+                                  </span>
+                                </div>
+                                {gstAmt > 0 && (
+                                  <div className="flex items-center justify-between gap-3 text-[#475569]">
+                                    <span>GST ({Number(application.gstRate ?? 18)}%)</span>
+                                    <span className="font-semibold text-[#0b1220] tabular-nums">
+                                      ₹{gstAmt.toLocaleString("en-IN")}
+                                    </span>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                            {discountVal > 0 && (
+                              <>
+                                <div className="border-t border-[#e2e8f0] pt-1 flex items-center justify-between gap-3 text-[#475569]">
+                                  <span>Subtotal</span>
+                                  <span className="font-semibold text-[#0b1220] tabular-nums">
+                                    ₹{originalTotal.toLocaleString("en-IN")}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-3 text-[#047857] font-semibold">
+                                  <span>Discount{couponCode ? ` (${couponCode})` : ""}</span>
+                                  <span className="tabular-nums">-₹{discountVal.toLocaleString("en-IN")}</span>
+                                </div>
+                              </>
+                            )}
+                            <div className="border-t border-[#e2e8f0] pt-1 flex items-center justify-between gap-3 font-bold text-[#0b1220]">
+                              <span>Total Amount</span>
+                              <span className="tabular-nums">₹{paidFee.toLocaleString("en-IN")}</span>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -2491,13 +2547,19 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                                 type="button"
                                 onClick={() => {
                                   setRefundScope("specific");
-                                  if (refundTravelerNos.length === 0) {
+                                  const cleanedTravelers = refundIssueMoney
+                                    ? refundTravelerNos.filter((tNo) => !isTravelerAlreadyRefunded(tNo))
+                                    : refundTravelerNos;
+                                  if (cleanedTravelers.length !== refundTravelerNos.length) {
+                                    setRefundTravelerNos(cleanedTravelers);
+                                  }
+                                  if (cleanedTravelers.length === 0) {
                                     setRefundAmount("");
                                   } else {
                                     const suggested = computeSuggestedRefundAmount({
                                       app: application,
                                       scope: "specific",
-                                      travelerNos: refundTravelerNos,
+                                      travelerNos: cleanedTravelers,
                                       components: refundComponents,
                                       totalCount: travelerTotal,
                                       remainingRefundable,
@@ -2520,11 +2582,33 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                             <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                               {travelerDocumentCards.map((tCard) => {
                                 const tNo = Number(tCard.travelerNo);
-                                const checked = refundTravelerNos.includes(tNo);
                                 const tRefundedAmt = Number(tCard.refundAmount || 0);
+                                const isAlreadyRefundedLocked = refundIssueMoney && tRefundedAmt > 0;
+                                const checked = !isAlreadyRefundedLocked && refundTravelerNos.includes(tNo);
                                 const tName =
                                   String(tCard.travelerName || "").trim() ||
                                   (tNo === 1 ? applicantName : `Traveler ${tNo}`);
+                                if (isAlreadyRefundedLocked) {
+                                  return (
+                                    <div
+                                      key={`refund-t-${tNo}`}
+                                      title="Already refunded — cannot be selected again"
+                                      className="flex items-center justify-between gap-2 rounded-[10px] border border-[#e9d5ff] bg-[#faf5ff]/60 px-3 py-2 text-[12px] opacity-75 cursor-not-allowed select-none"
+                                    >
+                                      <span className="flex items-center gap-2 min-w-0">
+                                        <CheckCircle size={14} className="text-[#7e22ce] shrink-0" />
+                                        <span className="font-semibold text-[#64748b] truncate">
+                                          {tNo}. {tName}
+                                        </span>
+                                      </span>
+                                      <span className="flex items-center gap-1.5 shrink-0">
+                                        <span className="px-1.5 py-0.5 rounded-full bg-[#f3e8ff] text-[#7e22ce] text-[10px] font-bold">
+                                          Refunded ₹{tRefundedAmt.toLocaleString("en-IN")}
+                                        </span>
+                                      </span>
+                                    </div>
+                                  );
+                                }
                                 return (
                                   <label
                                     key={`refund-t-${tNo}`}
@@ -2600,11 +2684,14 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
 
                         {/* Step 2: Refund Money */}
                         {canIssueRefund && (() => {
-                          const govtTotal = Number(application?.governmentFeeTotal || 0);
-                          const serviceTotal = Number(application?.serviceFeeTotal || 0);
-                          const gstTotal = Number(application?.gstAmount || 0);
+                          const {
+                            govFee: govtTotal,
+                            svcFee: serviceTotal,
+                            gstAmt: gstTotal,
+                            rawSum,
+                          } = resolveAppPricingSummary(application);
                           const gstRateVal = Number(application?.gstRate ?? 18);
-                          const hasBreakdown = govtTotal + serviceTotal + gstTotal > 0;
+                          const hasBreakdown = rawSum > 0;
                           const selectedCount =
                             refundScope === "specific" ? refundTravelerNos.length : travelerTotal;
                           const scopeRatio = Math.min(1, selectedCount / Math.max(1, travelerTotal));
@@ -2618,7 +2705,27 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                               <input
                                 type="checkbox"
                                 checked={refundIssueMoney}
-                                onChange={(e) => setRefundIssueMoney(e.target.checked)}
+                                onChange={(e) => {
+                                  const nextChecked = e.target.checked;
+                                  setRefundIssueMoney(nextChecked);
+                                  if (nextChecked && refundScope === "specific") {
+                                    const filtered = refundTravelerNos.filter(
+                                      (tNo) => !isTravelerAlreadyRefunded(tNo)
+                                    );
+                                    if (filtered.length !== refundTravelerNos.length) {
+                                      setRefundTravelerNos(filtered);
+                                      const suggested = computeSuggestedRefundAmount({
+                                        app: application,
+                                        scope: "specific",
+                                        travelerNos: filtered,
+                                        components: refundComponents,
+                                        totalCount: travelerTotal,
+                                        remainingRefundable,
+                                      });
+                                      setRefundAmount(filtered.length > 0 ? String(suggested) : "");
+                                    }
+                                  }
+                                }}
                                 className="h-4 w-4 accent-[#7e22ce]"
                               />
                               <span>2. Issue Money Refund (Remaining: ₹{remainingRefundable.toLocaleString("en-IN")})</span>

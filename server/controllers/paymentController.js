@@ -1126,6 +1126,21 @@ const refundAndCancelApplication = async (req, res) => {
         });
       }
 
+      if (scope === 'specific') {
+        const alreadyRefundedSelected = targetTravelerNos.filter((tNo) => {
+          const entry = (application.travellerDocuments || []).find(
+            (t) => Number(t.travelerNo) === Number(tNo)
+          );
+          return Number(entry?.refundAmount || 0) > 0;
+        });
+        if (alreadyRefundedSelected.length > 0) {
+          return res.status(400).json({
+            success: false,
+            message: `${alreadyRefundedSelected.map(getTravelerDisplayLabel).join(', ')} already refunded and cannot be selected again.`,
+          });
+        }
+      }
+
       const paidAmount = Number(application.fee || 0);
       const alreadyRefunded = Number(application.refundAmount || 0);
       const remainingRefundable = Math.max(0, paidAmount - alreadyRefunded);
@@ -1258,11 +1273,22 @@ const refundAndCancelApplication = async (req, res) => {
         });
       }
 
+      const refundCreditTargets =
+        scope === 'all'
+          ? targetTravelerNos.filter((tNo) => {
+              const e = (application.travellerDocuments || []).find(
+                (t) => Number(t.travelerNo) === Number(tNo)
+              );
+              return Number(e?.refundAmount || 0) <= 0;
+            })
+          : targetTravelerNos;
+      const effectiveCreditTargets =
+        refundCreditTargets.length > 0 ? refundCreditTargets : targetTravelerNos;
       const perSelectedShare =
-        targetTravelerNos.length > 0
-          ? Math.round((requestedAmount / targetTravelerNos.length) * 100) / 100
+        effectiveCreditTargets.length > 0
+          ? Math.round((requestedAmount / effectiveCreditTargets.length) * 100) / 100
           : requestedAmount;
-      targetTravelerNos.forEach((tNo) => {
+      effectiveCreditTargets.forEach((tNo) => {
         const entry = ensureTravelerDocEntry(tNo);
         entry.refundAmount = Number(entry.refundAmount || 0) + perSelectedShare;
         entry.refundId = resolvedRefundId;

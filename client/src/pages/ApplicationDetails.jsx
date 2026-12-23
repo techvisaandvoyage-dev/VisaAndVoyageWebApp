@@ -2808,7 +2808,7 @@ const ApplicationDetails = () => {
                   >
                     <Info size={11} />
                   </span>
-                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 ml-2.5 w-64 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-left text-[#1e293b] opacity-0 shadow-xl transition duration-200 peer-hover:visible peer-hover:opacity-100 peer-focus:visible peer-focus:opacity-100">
+                  <div className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-2 w-64 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-left text-[#1e293b] opacity-0 shadow-xl transition duration-200 peer-hover:visible peer-hover:opacity-100 peer-focus:visible peer-focus:opacity-100 sm:bottom-0 sm:left-full sm:mb-0 sm:ml-2.5">
                     <div className="space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-3 text-[#475569]">
                         <span>
