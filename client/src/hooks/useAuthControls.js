@@ -11,6 +11,7 @@ export const DEFAULT_AUTH_CONTROLS = {
   googleEnabled: true,
   facebookEnabled: false,
   phoneOtpEnabled: true,
+  smsOtpEnabled: false,
   emailOtpEnabled: true,
 };
 
@@ -19,6 +20,7 @@ const normalizeAuthControls = (value = {}) => ({
   googleEnabled: value.googleEnabled !== false,
   facebookEnabled: value.facebookEnabled === true,
   phoneOtpEnabled: value.phoneOtpEnabled !== false,
+  smsOtpEnabled: value.smsOtpEnabled === true,
   emailOtpEnabled: value.emailOtpEnabled !== false,
 });
 

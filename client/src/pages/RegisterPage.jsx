@@ -75,18 +75,22 @@ const FacebookMark = () => (
 // ─────────────────────────────────────────────────────────────
 const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
 
-const sanitizeAuthIdentifierInput = (value) => {
+const sanitizeAuthIdentifierInput = (value, allowPhone = true, allowEmail = true) => {
   const raw = String(value || "");
-  if (/[a-zA-Z@.]/.test(raw)) {
+  if (!allowPhone) {
+    return raw.trim();
+  }
+  if (allowEmail && /[a-zA-Z@.]/.test(raw)) {
     return raw.trim();
   }
   return raw.replace(/\D/g, "").slice(0, 10);
 };
 
-const buildAuthIdentifierValue = (value, countryCode) => {
+const buildAuthIdentifierValue = (value, countryCode, allowPhone = true) => {
   const trimmed = String(value || "").trim();
   if (!trimmed) return "";
   if (trimmed.includes("@")) return trimmed.toLowerCase();
+  if (!allowPhone) return trimmed.toLowerCase();
   const digits = trimmed.replace(/\D/g, "").slice(0, 10);
   if (!digits) return "";
   return `${countryCode || DEFAULT_PHONE_COUNTRY_CODE}${digits}`;
@@ -243,6 +247,12 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
   const [existingAccountMsg, setExistingAccountMsg] = useState("");
   const [existingAccountRecentlyDeleted, setExistingAccountRecentlyDeleted] = useState(false);
 
+  const isWhatsappOn = authControls.phoneOtpEnabled !== false;
+  const isSmsOn = authControls.smsOtpEnabled === true;
+  const otpPhoneEnabled = isWhatsappOn || isSmsOn;
+  const otpEmailEnabled = authControls.emailOtpEnabled !== false;
+  const otpAuthEnabled = otpPhoneEnabled || otpEmailEnabled;
+
   useEffect(() => {
     if (step !== 1) {
       setExistingAccountMsg("");
@@ -253,7 +263,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
     const digits = trimmed.replace(/\D/g, "");
     const shouldCheck = trimmed.includes("@")
       ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)
-      : digits.length === 10;
+      : otpPhoneEnabled && digits.length === 10;
 
     if (!shouldCheck) {
       setExistingAccountMsg("");
@@ -288,7 +298,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [identifier, phoneCountryCode, step]);
+  }, [identifier, phoneCountryCode, step, otpPhoneEnabled]);
 
   const { timeLeft, start: startTimer, canResend } = useResendTimer(30);
 
@@ -324,18 +334,17 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
   const strengthColor = ["", "bg-red-500", "bg-amber-500", "bg-amber-400", "bg-emerald-500"][strength];
 
   const contactParsedPreview = parseAuthContactInput(
-    buildAuthIdentifierValue(identifier, phoneCountryCode)
+    buildAuthIdentifierValue(identifier, phoneCountryCode, otpPhoneEnabled)
   );
   const otpPhonePreview = contactParsedPreview?.type === "phone" ? contactParsedPreview : null;
   const otpEmailPreview = contactParsedPreview?.type === "email" ? contactParsedPreview : null;
-  const isWhatsappOn = authControls.phoneOtpEnabled !== false;
-  const isSmsOn = authControls.smsOtpEnabled === true;
-  const otpPhoneEnabled = isWhatsappOn || isSmsOn;
-  const otpEmailEnabled = authControls.emailOtpEnabled !== false;
-  const otpAuthEnabled = otpPhoneEnabled || otpEmailEnabled;
 
   const phoneStr = isWhatsappOn && isSmsOn ? "WhatsApp/SMS" : isWhatsappOn ? "WhatsApp" : "SMS";
-  const phoneNoStr = isWhatsappOn && isSmsOn ? "Phone No. / WhatsApp no." : isWhatsappOn ? "WhatsApp no." : "Phone no.";
+  const phoneNoStr = "Phone no.";
+  const showOtpCountryCode =
+    otpPhoneEnabled && !(otpEmailEnabled && /[a-zA-Z@]/.test(identifier));
+  const showPasswordCountryCode =
+    otpPhoneEnabled && !/[a-zA-Z@]/.test(identifier);
 
   const otpSignupLabel =
     otpPhoneEnabled && otpEmailEnabled
@@ -467,15 +476,20 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
       showToast("Please enter your name", "error");
       return;
     }
-    const parsed = parseAuthContactInput(buildAuthIdentifierValue(identifier, phoneCountryCode));
+    const parsed = parseAuthContactInput(buildAuthIdentifierValue(identifier, phoneCountryCode, otpPhoneEnabled));
     const otpAllowed =
       parsed &&
-      (withPassword ||
-        (parsed.type === "phone" && otpPhoneEnabled) ||
-        (parsed.type === "email" && otpEmailEnabled));
+      (withPassword
+        ? parsed.type === "email" || (parsed.type === "phone" && otpPhoneEnabled)
+        : (parsed.type === "phone" && otpPhoneEnabled) ||
+          (parsed.type === "email" && otpEmailEnabled));
     if (!otpAllowed) {
       showToast(
-        otpPhoneEnabled && otpEmailEnabled
+        withPassword
+          ? otpPhoneEnabled
+            ? "Enter a valid email address or 10-digit mobile number."
+            : "Enter a valid email address."
+          : otpPhoneEnabled && otpEmailEnabled
             ? "Enter a valid email address or 10-digit mobile number."
             : otpPhoneEnabled
               ? "Enter a valid 10-digit mobile number."
@@ -545,11 +559,12 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
     }
     const nameTrim = signupUsesPassword ? name.trim() : "";
     if (signupUsesPassword && (!nameTrim || !SIGNUP_PASSWORD_REGEX.test(password))) return;
-    const parsed = parseAuthContactInput(buildAuthIdentifierValue(identifier, phoneCountryCode));
+    const parsed = parseAuthContactInput(buildAuthIdentifierValue(identifier, phoneCountryCode, otpPhoneEnabled));
     if (
       !parsed ||
-      (!signupUsesPassword &&
-        !((parsed.type === "phone" && otpPhoneEnabled) || (parsed.type === "email" && otpEmailEnabled)))
+      (signupUsesPassword
+        ? parsed.type === "phone" && !otpPhoneEnabled
+        : !((parsed.type === "phone" && otpPhoneEnabled) || (parsed.type === "email" && otpEmailEnabled)))
     ) return;
     const contact = parsed.value;
     const otpResult = await register(
@@ -757,14 +772,14 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                 )}
 
                 {otpAuthEnabled && (
-                <div className="rounded-3xl border-0 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-btn-outer-drop-shadow)] overflow-hidden transition-all">
+                <div className={`rounded-[26px] border-0 bg-[var(--bg,#EEDFC7)] ![box-shadow:var(--master-btn-outer-drop-shadow)] overflow-hidden transition-all has-[>.auth-action-btn:active]:translate-y-[1px] ${signupMethod === "otp" ? "" : "has-[>.auth-action-btn:active]:![box-shadow:none]"}`}>
                   <button
                     type="button"
                     onClick={() => {
                       setSignupMethod(signupMethod === "otp" ? "" : "otp");
                       clearError();
                     }}
-                    className="auth-action-btn w-full px-4 py-3.5 text-[15px] font-semibold text-[var(--ink,#2D2B22)] hover:bg-[color:color-mix(in_srgb,var(--ink,#2D2B22)_5%,transparent)] active:translate-y-[1px] active:![box-shadow:var(--master-inner-drop-shadow)] flex items-center justify-center gap-3 transition-all"
+                    className="auth-action-btn w-full h-[52px] px-4 rounded-[26px] bg-[var(--bg,#EEDFC7)] text-[15px] font-semibold text-[var(--ink,#2D2B22)] hover:brightness-95 active:![box-shadow:var(--master-inner-drop-shadow)] flex items-center justify-center gap-3 transition-all"
                   >
                     <Smartphone size={18} className="text-[#2D2B22]" />
                     {otpSignupLabel}
@@ -796,7 +811,7 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                             <div className="space-y-3">
                               <Input
                                 label=""
-                                type="text"
+                                type={otpEmailEnabled && !otpPhoneEnabled ? "email" : otpPhoneEnabled && !otpEmailEnabled ? "tel" : "text"}
                                 inputMode={otpEmailEnabled && !otpPhoneEnabled ? "email" : otpPhoneEnabled && !otpEmailEnabled ? "tel" : "text"}
                                 autoComplete={otpEmailEnabled && !otpPhoneEnabled ? "email" : otpPhoneEnabled && !otpEmailEnabled ? "tel" : "username"}
                                 placeholder={
@@ -808,13 +823,13 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                                 }
                                 value={identifier}
                                 onChange={(e) => {
-                                  setIdentifier(sanitizeAuthIdentifierInput(e.target.value));
+                                  setIdentifier(sanitizeAuthIdentifierInput(e.target.value, otpPhoneEnabled, otpEmailEnabled));
                                   setFieldErrors({});
                                   clearError();
                                 }}
                                 error={fieldErrors.email || fieldErrors.phone || fieldErrors.both}
-                                className={`h-[52px] w-full rounded-2xl border border-[color:color-mix(in_srgb,var(--ink,#2D2B22)_12%,transparent)] bg-[var(--bg,#EEDFC7)] pr-5 text-[15px] font-medium text-[var(--ink,#2D2B22)] placeholder:text-[var(--mu,#6E6A59)] ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none focus:ring-2 focus:ring-[#607938]/25 focus:border-[var(--ac,#607938)] ${otpPhoneEnabled ? "pl-14" : "pl-5"}`}
-                                leftIcon={otpPhoneEnabled ? <span className="font-medium text-text-primary ml-1.5">{phoneCountryCode}</span> : null}
+                                className={`h-[52px] w-full rounded-2xl border border-[color:color-mix(in_srgb,var(--ink,#2D2B22)_12%,transparent)] bg-[var(--bg,#EEDFC7)] pr-5 text-[15px] font-medium text-[var(--ink,#2D2B22)] placeholder:text-[var(--mu,#6E6A59)] ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none focus:ring-2 focus:ring-[#607938]/25 focus:border-[var(--ac,#607938)] ${showOtpCountryCode ? "pl-14" : "pl-5"}`}
+                                leftIcon={showOtpCountryCode ? <span className="font-medium text-text-primary ml-1.5">{phoneCountryCode}</span> : null}
                                 required
                               />
                               {identifier.trim() && (
@@ -890,26 +905,25 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                 <div className="space-y-3">
                   <Input
                     label=""
-                    type="text"
-                    autoComplete="username"
+                    type={otpPhoneEnabled ? "text" : "email"}
+                    inputMode={otpPhoneEnabled ? "text" : "email"}
+                    autoComplete={otpPhoneEnabled ? "username" : "email"}
                     placeholder={
-                      otpPhoneEnabled && otpEmailEnabled
+                      otpPhoneEnabled
                         ? `Enter ${phoneNoStr} or email`
-                        : otpEmailEnabled
-                          ? "Enter email"
-                           : `Enter ${phoneNoStr}`
+                        : "Enter email"
                     }
                     value={identifier}
                     onChange={(e) => {
-                      setIdentifier(sanitizeAuthIdentifierInput(e.target.value));
+                      setIdentifier(sanitizeAuthIdentifierInput(e.target.value, otpPhoneEnabled));
                       setFieldErrors({});
                       setExistingAccountMsg("");
                       setExistingAccountRecentlyDeleted(false);
                       clearError();
                     }}
                     error={fieldErrors.email || fieldErrors.phone || fieldErrors.both}
-                    className={`h-[52px] w-full rounded-2xl border border-[color:color-mix(in_srgb,var(--ink,#2D2B22)_12%,transparent)] bg-[var(--bg,#EEDFC7)] pr-5 text-[15px] font-medium text-[var(--ink,#2D2B22)] placeholder:text-[var(--mu,#6E6A59)] ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none focus:ring-2 focus:ring-[#607938]/25 focus:border-[var(--ac,#607938)] ${otpPhoneEnabled ? "pl-14" : "pl-5"}`}
-                    leftIcon={otpPhoneEnabled ? <span className="font-medium text-text-primary ml-1.5">{phoneCountryCode}</span> : null}
+                    className={`h-[52px] w-full rounded-2xl border border-[color:color-mix(in_srgb,var(--ink,#2D2B22)_12%,transparent)] bg-[var(--bg,#EEDFC7)] pr-5 text-[15px] font-medium text-[var(--ink,#2D2B22)] placeholder:text-[var(--mu,#6E6A59)] ![box-shadow:var(--master-inner-drop-shadow)] focus:outline-none focus:ring-2 focus:ring-[#607938]/25 focus:border-[var(--ac,#607938)] ${showPasswordCountryCode ? "pl-14" : "pl-5"}`}
+                    leftIcon={showPasswordCountryCode ? <span className="font-medium text-text-primary ml-1.5">{phoneCountryCode}</span> : null}
                     required
                   />
                   {identifier.trim() && existingAccountMsg ? (
@@ -931,16 +945,16 @@ const RegisterPage = ({ embedded = false, onClose, onSwitchToLogin, onAuthentica
                   ) : identifier.trim() && (
                     <p
                       className={`px-4 text-[12px] leading-snug ${
-                        contactParsedPreview
+                        contactParsedPreview && (otpPhoneEnabled || contactParsedPreview.type === "email")
                           ? "text-[#3f571d] font-semibold"
                           : "text-[#9a3412] font-semibold"
                       }`}
                     >
-                      {contactParsedPreview
+                      {contactParsedPreview && (otpPhoneEnabled || contactParsedPreview.type === "email")
                         ? contactParsedPreview.type === "phone"
                           ? `Mobile signup — we'll text a code to …${contactParsedPreview.value.slice(-4)}`
                           : "Email signup — we'll email a verification code to this address"
-                        : identifier.includes("@")
+                        : !otpPhoneEnabled || identifier.includes("@")
                           ? "Enter a valid email address"
                           : "Enter a valid 10-digit mobile number"}
                     </p>
