@@ -2,7 +2,7 @@
 //  App.jsx — Root Entry
 //  Sets up React Router and Providers
 // ============================================================
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BrowserRouter, useLocation, useNavigationType } from "react-router-dom";
 import Toast from "./components/ui/Toast";
 import ClientErrorBoundary from "./components/ClientErrorBoundary";
@@ -10,6 +10,7 @@ import AppRoutes from "./routes/AppRoutes";
 import SiteSeoManager from "./components/common/SiteSeoManager";
 import SiteThemeManager from "./components/common/SiteThemeManager";
 import { preloadClientConfigs } from "./utils/configCache";
+import { lazyWithRetry } from "./utils/lazyWithRetry";
 import {
   isJwtTokenExpired,
   isSessionInactivityExpired,
@@ -22,10 +23,10 @@ import {
 // Lazy loading removes their parse cost from the critical startup path.
 // FirebaseGoogleRedirectHandler: Google OAuth redirect is preserved because
 // the component still mounts immediately — Suspense only defers the JS parse.
-const FirebaseGoogleRedirectHandler = lazy(() =>
+const FirebaseGoogleRedirectHandler = lazyWithRetry(() =>
   import("./components/auth/FirebaseGoogleRedirectHandler")
 );
-const ExitIntentBanner = lazy(() =>
+const ExitIntentBanner = lazyWithRetry(() =>
   import("./components/common/ExitIntentBanner")
 );
 
@@ -217,19 +218,6 @@ function App() {
   const [loadDeferredShell, setLoadDeferredShell] = useState(() => hasGoogleOAuthRedirect);
 
   useEffect(() => {
-    const handleVitePreloadError = (event) => {
-      event?.preventDefault?.();
-      try {
-        const lastReload = Number(sessionStorage.getItem("vv_vite_reload_at") || 0);
-        if (Date.now() - lastReload < 15000) return;
-        sessionStorage.setItem("vv_vite_reload_at", String(Date.now()));
-      } catch {
-        /* ignore storage errors */
-      }
-      window.location.reload();
-    };
-    window.addEventListener("vite:preloadError", handleVitePreloadError);
-
     const syncAuthSession = ({ refreshProfile = true } = {}) => {
       const token = localStorage.getItem("token");
       const store = useAuthStore.getState();
@@ -290,7 +278,6 @@ function App() {
     return () => {
       cancelIdlePreload?.();
       window.clearInterval(inactivityTimer);
-      window.removeEventListener("vite:preloadError", handleVitePreloadError);
       window.removeEventListener("focus", handleRefresh);
       document.removeEventListener("visibilitychange", handleRefresh);
       window.removeEventListener("pointerdown", handleUserActivity);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { User, LayoutDashboard, LogOut, Menu, X, BookOpen, Search, ChevronRight, BadgeCheck, ArrowLeft } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
@@ -10,11 +10,12 @@ import { useDestinationSuggestions } from "../../hooks/useDestinationSuggestions
 import { getCountryRouteId } from "../../utils/countryRouting";
 import { getFileUrl } from "../../utils/fileUrl";
 import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../../utils/configCache";
-const NotificationBell = lazy(() => import("./NotificationBell"));
-const SearchResultsDropdown = lazy(() => import("../search/SearchResultsDropdown"));
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
+const NotificationBell = lazyWithRetry(() => import("./NotificationBell"));
+const SearchResultsDropdown = lazyWithRetry(() => import("../search/SearchResultsDropdown"));
 import brandLogo from "../../assets/visa-voyage-logo.webp";
 
-const AuthPageModal = lazy(() => import("../auth/AuthPageModal"));
+const AuthPageModal = lazyWithRetry(() => import("../auth/AuthPageModal"));
 
 const Navbar = ({ centerContent = null }) => {
   const navigate = useNavigate();

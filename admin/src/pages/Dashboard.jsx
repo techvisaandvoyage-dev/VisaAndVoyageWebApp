@@ -8562,10 +8562,7 @@ const Dashboard = () => {
                                 </div>
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-lg">{b.flagEmoji}</span>
-                                  <span className="text-[13px] font-semibold text-[#0b1220]">{b.countryName}</span>
-                                </div>
+                                <span className="text-[13px] font-semibold text-[#0b1220]">{b.countryName}</span>
                               </td>
                               <td className="px-3 py-3 whitespace-nowrap">
                                 <div className="space-y-0.5">

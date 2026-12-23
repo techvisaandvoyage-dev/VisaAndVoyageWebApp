@@ -1533,7 +1533,7 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
                   ["Age", applicantAge || "N/A"],
                   ["Gender", applicantGender || "N/A"],
                   ["Date of Birth", applicantDob],
-                  ["Destination", `${application.flagEmoji ? `${application.flagEmoji} ` : ""}${application.countryName || "N/A"}`],
+                  ["Destination", application.countryName || "N/A"],
                   ["Visa type", application.visaType || "N/A"],
                   ["Intended Arrival", fmtDate(application.travelDate)],
                   ["Intended Return", application.returnDate ? fmtDate(application.returnDate) : "Not Specified"],

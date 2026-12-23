@@ -6,7 +6,6 @@
 // ============================================================
 import {
   useEffect,
-  lazy,
   Suspense,
   useState,
   useRef,
@@ -32,11 +31,12 @@ import { fetchAndCacheConfig, readConfigCache, subscribeConfigCache } from "../u
 import { useUIStore } from "../store/uiStore";
 import { rankCountrySearchMatches } from "../utils/countrySearch";
 import { getCountryRouteId } from "../utils/countryRouting";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
 import popularCountriesSnapshot from "../data/popularCountriesSnapshot.json";
 
 const INITIAL_COUNTRY_CARD_COUNT = 10;
-const Footer = lazy(() => import("../components/layout/Footer"));
-const SearchResultsDropdown = lazy(() => import("../components/search/SearchResultsDropdown"));
+const Footer = lazyWithRetry(() => import("../components/layout/Footer"));
+const SearchResultsDropdown = lazyWithRetry(() => import("../components/search/SearchResultsDropdown"));
 
 const scheduleAfterPaint = (callback) => {
   if (typeof window === "undefined") return undefined;

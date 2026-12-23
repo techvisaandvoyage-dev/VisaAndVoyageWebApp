@@ -8,6 +8,15 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 // remixicon CSS is lazy-loaded only in CountryDetails.jsx where it is used
 import App from "./App.jsx";
+import { triggerStaleAssetReload } from "./utils/lazyWithRetry";
+
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    if (triggerStaleAssetReload()) {
+      event?.preventDefault?.();
+    }
+  });
+}
 
 /**
  * Mobile browsers (Chrome on Android, Safari on iOS, WhatsApp/Instagram in-app

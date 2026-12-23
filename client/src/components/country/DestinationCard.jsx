@@ -1,7 +1,8 @@
-import { lazy, memo, Suspense, useEffect, useState } from "react";
+import { memo, Suspense, useEffect, useState } from "react";
 import MobileStaticCountryCard from "./MobileStaticCountryCard";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
 
-const DesktopAnimatedCountryCard = lazy(() => import("./DesktopAnimatedCountryCard"));
+const DesktopAnimatedCountryCard = lazyWithRetry(() => import("./DesktopAnimatedCountryCard"));
 const DESKTOP_QUERY = "(min-width: 768px)";
 
 const getIsDesktop = () => {

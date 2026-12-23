@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { MessageSquare } from "lucide-react";
 import { readConfigCache, subscribeConfigCache } from "../../utils/configCache";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
 
-const SupportChatWidget = lazy(() => import("./SupportChatWidget"));
+const SupportChatWidget = lazyWithRetry(() => import("./SupportChatWidget"));
 
 export default function SupportChatLauncher() {
   const location = useLocation();

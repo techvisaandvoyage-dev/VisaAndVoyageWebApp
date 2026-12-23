@@ -1,25 +1,26 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import ProtectedRoute from "./ProtectedRoute";
 import AtlasLoader from "../components/ui/AtlasLoader";
 import { getAdminAppUrl } from "../utils/adminAppUrl";
 import { fetchAndCacheConfig } from "../utils/configCache";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
 import LandingPage from "../pages/LandingPage";
 
 // ── Lazy loaded Pages ───────────────────────────────────────────
-const LoginPage           = lazy(() => import("../pages/LoginPage"));
-const RegisterPage        = lazy(() => import("../pages/RegisterPage"));
-const UserDashboard       = lazy(() => import("../pages/UserDashboard"));
-const ProfilePage         = lazy(() => import("../pages/ProfilePage"));
-const ApplicationDetails  = lazy(() => import("../pages/ApplicationDetails"));
-const ApplicationSummaryPage = lazy(() => import("../pages/ApplicationSummaryPage"));
-const ApplicationForm     = lazy(() => import("../pages/ApplicationForm"));
-const CountryDetails      = lazy(() => import("../pages/CountryDetails"));
-const StaticPage          = lazy(() => import("../pages/StaticPage"));
-const BlogListingPage     = lazy(() => import("../pages/BlogListingPage"));
-const BlogDetailsPage     = lazy(() => import("../pages/BlogDetailsPage"));
-const MaintenancePage     = lazy(() => import("../pages/MaintenancePage"));
-const SupportChatLauncher = lazy(() => import("../components/common/SupportChatLauncher"));
+const LoginPage              = lazyWithRetry(() => import("../pages/LoginPage"));
+const RegisterPage           = lazyWithRetry(() => import("../pages/RegisterPage"));
+const UserDashboard          = lazyWithRetry(() => import("../pages/UserDashboard"));
+const ProfilePage            = lazyWithRetry(() => import("../pages/ProfilePage"));
+const ApplicationDetails     = lazyWithRetry(() => import("../pages/ApplicationDetails"));
+const ApplicationSummaryPage = lazyWithRetry(() => import("../pages/ApplicationSummaryPage"));
+const ApplicationForm        = lazyWithRetry(() => import("../pages/ApplicationForm"));
+const CountryDetails         = lazyWithRetry(() => import("../pages/CountryDetails"));
+const StaticPage             = lazyWithRetry(() => import("../pages/StaticPage"));
+const BlogListingPage        = lazyWithRetry(() => import("../pages/BlogListingPage"));
+const BlogDetailsPage        = lazyWithRetry(() => import("../pages/BlogDetailsPage"));
+const MaintenancePage        = lazyWithRetry(() => import("../pages/MaintenancePage"));
+const SupportChatLauncher    = lazyWithRetry(() => import("../components/common/SupportChatLauncher"));
 
 const scheduleAfterPaint = (callback) => {
   if (typeof window === "undefined") return undefined;

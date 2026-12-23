@@ -612,7 +612,6 @@ const UserDetailsDrawer = ({
                                           <span className="inline-flex items-center justify-center rounded-md bg-[#eff4ff] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#2563eb]">
                                             #{idx + 1}
                                           </span>
-                                          {app.flagEmoji && <span className="text-base leading-none">{app.flagEmoji}</span>}
                                           <h4 className="text-[14.5px] font-extrabold text-[#0b1220]">
                                             {app.countryName || "Visa"} Application
                                           </h4>

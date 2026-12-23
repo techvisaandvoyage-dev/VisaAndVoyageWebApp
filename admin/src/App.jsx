@@ -28,7 +28,6 @@ function App() {
   // Recover automatically if a cached browser tab tries to load stale Vite chunks after a deploy
   useEffect(() => {
     const handleVitePreloadError = (event) => {
-      event?.preventDefault?.();
       try {
         const lastReload = Number(sessionStorage.getItem("vv_admin_vite_reload_at") || 0);
         if (Date.now() - lastReload < 15000) return;
@@ -36,6 +35,7 @@ function App() {
       } catch {
         /* ignore storage errors */
       }
+      event?.preventDefault?.();
       window.location.reload();
     };
     window.addEventListener("vite:preloadError", handleVitePreloadError);

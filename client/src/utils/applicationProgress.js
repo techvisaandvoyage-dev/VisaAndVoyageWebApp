@@ -243,6 +243,10 @@ export const resolveApplicationStatus = (
     return "approved";
   }
 
+  if (!derivedProgress.allDocumentsUploaded) {
+    return "doc_pending";
+  }
+
   if (application.status === "review" || application.status === "under_review" || application.status === "submitted") {
     return isPaid ? "review" : "pending_payment";
   }
@@ -251,9 +255,5 @@ export const resolveApplicationStatus = (
     return isPaid ? "review" : "pending_payment";
   }
 
-  if (derivedProgress.allDocumentsUploaded) {
-    return "drive_link_pending";
-  }
-
-  return "doc_pending";
+  return "drive_link_pending";
 };
