@@ -79,6 +79,7 @@ export default function DashboardPaySummaryModal({
   const govFee = Number(booking.governmentFeeTotal || 0);
   const serviceFee = Number(booking.serviceFeeTotal || 0);
   const gst = Number(booking.gstAmount || 0);
+  const discountVal = Number(booking.discountAmount || 0);
   const travellerCount = Math.max(1, Number(booking.travellerCount || 1));
   const serviceWithGst = serviceFee + gst;
 
@@ -241,6 +242,17 @@ export default function DashboardPaySummaryModal({
               </div>
               <span className="font-semibold text-text-primary">₹{serviceWithGst.toLocaleString("en-IN")}</span>
             </div>
+
+            {discountVal > 0 && (
+              <div className="flex items-center justify-between text-emerald-700">
+                <span>
+                  Discount{booking.couponCode ? ` (${booking.couponCode})` : ""}
+                </span>
+                <span className="font-semibold">
+                  -₹{discountVal.toLocaleString("en-IN")}
+                </span>
+              </div>
+            )}
 
             <div className="border-t border-[var(--nl)] pt-3 flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">

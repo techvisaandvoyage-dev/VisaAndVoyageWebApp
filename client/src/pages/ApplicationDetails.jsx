@@ -2834,6 +2834,47 @@ const ApplicationDetails = () => {
                           {"\u20B9"}{Number(booking.gstAmount || 0).toLocaleString("en-IN")}
                         </span>
                       </div>
+                      {(() => {
+                        const rawFeeSum =
+                          Number(booking.governmentFeeTotal || 0) +
+                          Number(booking.serviceFeeTotal || 0) +
+                          Number(booking.gstAmount || 0);
+                        const finalPaid = Number(booking.totalAmount ?? booking.fee ?? 0);
+                        const explicitDiscount = Number(booking.discountAmount || 0);
+                        const discountVal =
+                          explicitDiscount > 0
+                            ? explicitDiscount
+                            : rawFeeSum > finalPaid &&
+                                (Boolean(booking.couponCode) || Number(booking.originalFee || 0) > finalPaid)
+                              ? Math.max(0, rawFeeSum - finalPaid)
+                              : 0;
+                        if (discountVal <= 0) return null;
+                        const originalTotal =
+                          Number(booking.originalFee || 0) > finalPaid
+                            ? Number(booking.originalFee)
+                            : rawFeeSum > finalPaid
+                              ? rawFeeSum
+                              : finalPaid + discountVal;
+                        return (
+                          <>
+                            <div className="border-t border-slate-100 pt-1.5 flex items-center justify-between gap-3 text-[#475569]">
+                              <span>Subtotal</span>
+                              <span className="font-semibold text-[#0f172a]">
+                                {"\u20B9"}{originalTotal.toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-3 text-emerald-700">
+                              <span>
+                                {dashCopy.couponDiscountLabel || "Discount"}
+                                {booking.couponCode ? ` (${booking.couponCode})` : ""}
+                              </span>
+                              <span className="font-semibold">
+                                -{"\u20B9"}{discountVal.toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                          </>
+                        );
+                      })()}
                       <div className="border-t border-slate-200 pt-2 flex items-center justify-between gap-3 font-bold text-[#0f172a]">
                         <span>{dashCopy.totalAmountLabel || "Total Amount"}</span>
                         <span>{"\u20B9"}{Number(booking.totalAmount ?? booking.fee ?? 0).toLocaleString("en-IN")}</span>

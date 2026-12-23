@@ -418,6 +418,9 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
       gstAmount: nextApp.gstAmount ?? prev?.gstAmount,
       gstRate: nextApp.gstRate ?? prev?.gstRate,
       gstEnabled: nextApp.gstEnabled ?? prev?.gstEnabled,
+      discountAmount: nextApp.discountAmount ?? prev?.discountAmount,
+      couponCode: nextApp.couponCode ?? prev?.couponCode,
+      originalFee: nextApp.originalFee ?? prev?.originalFee,
       totalAmount: nextApp.totalAmount ?? prev?.totalAmount,
     };
   };
@@ -2132,25 +2135,60 @@ const ApplicationDetailsDrawer = ({ appId: id, onClose, applications, onSelectAp
               <div className="divide-y divide-[#e9edf3] text-[13px]">
                 <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
                   <span className="text-[#64748b]">Fee</span>
-                  <div>
-                    <b className="font-semibold text-[#0b1220]">
-                      ₹{Number(application.fee || 0).toLocaleString("en-IN")}.00
-                    </b>
-                    {Number(application.governmentFeeTotal || 0) +
-                      Number(application.serviceFeeTotal || 0) +
-                      Number(application.gstAmount || 0) >
-                      0 && (
-                      <div className="text-[11px] text-[#64748b] mt-0.5">
-                        Govt ₹{Number(application.governmentFeeTotal || 0).toLocaleString("en-IN")} · Service ₹
-                        {Number(application.serviceFeeTotal || 0).toLocaleString("en-IN")}
-                        {Number(application.gstAmount || 0) > 0
-                          ? ` · GST (${Number(application.gstRate ?? 18)}%) ₹${Number(
-                              application.gstAmount || 0
-                            ).toLocaleString("en-IN")}`
-                          : ""}
+                  {(() => {
+                    const paidFee = Number(application.totalAmount ?? application.fee ?? 0);
+                    const govFee = Number(application.governmentFeeTotal || 0);
+                    const svcFee = Number(application.serviceFeeTotal || 0);
+                    const gstAmt = Number(application.gstAmount || 0);
+                    const rawSum = govFee + svcFee + gstAmt;
+                    const explicitDiscount = Number(application.discountAmount || 0);
+                    const discountVal =
+                      explicitDiscount > 0
+                        ? explicitDiscount
+                        : rawSum > paidFee &&
+                            (Boolean(application.couponCode) || Number(application.originalFee || 0) > paidFee)
+                          ? Math.max(0, rawSum - paidFee)
+                          : 0;
+                    const originalTotal =
+                      Number(application.originalFee || 0) > paidFee
+                        ? Number(application.originalFee)
+                        : rawSum > paidFee
+                          ? rawSum
+                          : discountVal > 0
+                            ? paidFee + discountVal
+                            : paidFee;
+                    return (
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <b className="font-semibold text-[#0b1220]">
+                            ₹{paidFee.toLocaleString("en-IN")}.00
+                          </b>
+                          {discountVal > 0 && (
+                            <>
+                              <span className="text-[12px] text-[#94a3b8] line-through">
+                                ₹{originalTotal.toLocaleString("en-IN")}.00
+                              </span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#ecfdf5] border border-[#a7f3d0] text-[#047857] text-[10.5px] font-bold">
+                                Coupon{application.couponCode ? ` ${application.couponCode}` : ""}: -₹
+                                {discountVal.toLocaleString("en-IN")}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {rawSum > 0 && (
+                          <div className="text-[11px] text-[#64748b] mt-0.5">
+                            Govt ₹{govFee.toLocaleString("en-IN")} · Service ₹{svcFee.toLocaleString("en-IN")}
+                            {gstAmt > 0
+                              ? ` · GST (${Number(application.gstRate ?? 18)}%) ₹${gstAmt.toLocaleString("en-IN")}`
+                              : ""}
+                            {discountVal > 0
+                              ? ` · ₹${originalTotal.toLocaleString("en-IN")} - ₹${discountVal.toLocaleString("en-IN")} = ₹${paidFee.toLocaleString("en-IN")}`
+                              : ""}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    );
+                  })()}
                 </div>
                 <div className="grid grid-cols-[130px_1fr] gap-3 py-2.5">
                   <span className="text-[#64748b]">Status</span>
